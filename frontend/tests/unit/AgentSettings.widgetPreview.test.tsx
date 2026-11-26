@@ -5,7 +5,7 @@
  *
  * The preview is not a screenshot: it is the shipped widget's markup order and
  * metrics, painted with the widget's own token mirror (`widget/src/theme.ts`,
- * which `widget/src/theme.test.ts` pins to `frontend-nextjs/src/index.css`).
+ * which `widget/src/theme.test.ts` pins to `frontend/src/index.css`).
  * These tests assert the three properties that make "what I picked" and "what
  * ships" impossible to diverge:
  *

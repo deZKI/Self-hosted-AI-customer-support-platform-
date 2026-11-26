@@ -187,7 +187,7 @@ def test_file_row_renders_upstream_cause_and_not_the_generic_fallback():
 
     component = (
         Path(__file__).resolve().parents[2]
-        / "frontend-nextjs"
+        / "frontend"
         / "src"
         / "views"
         / "FileUploadManagement.tsx"
@@ -212,7 +212,7 @@ def test_file_row_renders_upstream_cause_and_not_the_generic_fallback():
     # Both locales must still define the fallback (it is the empty-cause path).
     import json
 
-    locales = Path(__file__).resolve().parents[2] / "frontend-nextjs" / "src" / "locales"
+    locales = Path(__file__).resolve().parents[2] / "frontend" / "src" / "locales"
     for locale in ("en-US", "zh-CN"):
         catalog = json.loads(
             (locales / locale / "common.json").read_text(encoding="utf-8")

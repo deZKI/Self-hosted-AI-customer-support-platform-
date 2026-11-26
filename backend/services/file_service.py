@@ -1,4 +1,4 @@
-"""File knowledge source service (extracted from endpoints.py per AGENTS.md)."""
+"""File knowledge source service."""
 
 from fastapi import HTTPException, UploadFile
 from sqlalchemy import delete, func, select

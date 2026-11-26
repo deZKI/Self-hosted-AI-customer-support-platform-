@@ -1,7 +1,12 @@
-"""Built-in example content: one demo agent plus the knowledge base it reads from.
+"""Optional example content: one demo agent plus the knowledge base it reads from.
 
-A freshly installed Basjoo ships exactly ONE example agent so that a new super
-admin sees something useful immediately after creating the account:
+Login, registration and startup do not call this module. A new workspace stays
+empty until an operator creates an agent and a knowledge base.
+``ensure_example_agent`` remains for tests and for any workspace that already
+has the example from an older install. Deleting that agent or its knowledge
+base still marks the workspace ``declined``.
+
+When invoked, the seed creates exactly one example:
 
 * a knowledge base (``EXAMPLE_KB_NAME``) on the ``local`` embedding provider —
   the self-hosted TEI container, no API key involved;
@@ -10,23 +15,22 @@ admin sees something useful immediately after creating the account:
   KB's content.
 
 Indexing IS scheduled here, but never inline: after the KB + agent + URL row are
-committed, ``process_url_refetch`` is queued with ``asyncio.create_task`` so login
-stays cheap and a slow/unreachable embedding provider cannot hold the request.
+committed, ``process_url_refetch`` is queued with ``asyncio.create_task`` so the
+caller is not blocked by a slow or unreachable embedding provider.
 When the lock is already held (another refetch running for that KB) the row simply
 stays ``pending``; the scheduler's never-fetched catch-all picks it up within the
 hour. A failed fetch writes ``status="failed"`` and ``last_error`` — a fetched
 row is never left silently ``pending`` with no error.
 
-Failure policy — this runs inside the login and registration request paths:
+Failure policy when ``ensure_example_agent`` is invoked directly:
 
 * the embedding probe is wrapped in try/except and only logs; an unreachable TEI
-  container must never turn into a failed login,
+  container must not raise out of the seed,
 * everything is written in a single session and committed once; any error rolls
   back and is logged,
 * completion is recorded on ``workspaces.example_seed_state`` (``pending`` →
-  ``seeded``), never re-derived from "does an agent exist". While the state is
-  ``pending`` every login retries, which is what makes a failed embedding probe
-  self-healing; ``seeded`` and ``declined`` never retry,
+  ``seeded``), never re-derived from "does an agent exist". A later call retries
+  while the state is ``pending``; ``seeded`` and ``declined`` do not,
 * the remaining guard is "this workspace already has a KB named
   ``EXAMPLE_KB_NAME``", so the example can appear next to a user-created agent.
   Deleting the example agent or its KB flips the state to ``declined``.

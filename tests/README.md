@@ -41,7 +41,7 @@ pytest -v -x --tb=short       # 组合使用
 | 后端契约测试 | `backend/tests/contracts/` | pytest | `cd backend && pytest tests/contracts/` |
 | 后端集成测试 | `backend/tests/integration/` | pytest | `cd backend && pytest tests/integration/` |
 | 后端安全/压力/健壮性 | `backend/tests/` 根目录 | pytest | `cd backend && pytest tests/test_*.py` |
-| 前端类型检查 + 测试 | `frontend-nextjs/` | tsc + vitest | `npm run typecheck && npm run test` |
+| 前端类型检查 + 测试 | `frontend/` | tsc + vitest | `npm run typecheck && npm run test` |
 | Widget 类型检查 + 测试 | `widget/` | tsc + vitest | `npm run typecheck && npm run test` |
 | E2E 测试（根目录） | `tests/e2e/` | Playwright | `npm run test:e2e` |
 

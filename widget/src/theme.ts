@@ -1,7 +1,7 @@
 /**
  * Widget design-token mirror (issue #48, spec contract C7).
  *
- * The admin console's design system lives in `frontend-nextjs/src/index.css`
+ * The admin console's design system lives in `frontend/src/index.css`
  * and is the single source of truth for colour, radius, spacing, elevation and
  * type. The widget is a separate npm package embedded on someone else's site,
  * so it cannot read that stylesheet at runtime — it mirrors the subset it

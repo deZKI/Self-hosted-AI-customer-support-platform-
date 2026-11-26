@@ -13,7 +13,7 @@ that same 422 as "AI API call failed".
 The fix is a single source of truth per client, checked against the schema
 below rather than restated: `backend/api/v1/schemas.py` (`ChatRequest.message`),
 `widget/src/BasjooWidget.tsx` (`MAX_MESSAGE_LENGTH`) and
-`frontend-nextjs/src/lib/limits.ts` (`MAX_MESSAGE_LENGTH`). A literal `2000`
+`frontend/src/lib/limits.ts` (`MAX_MESSAGE_LENGTH`). A literal `2000`
 reappearing in either UI fails this test.
 """
 
@@ -33,9 +33,9 @@ from api.v1.schemas import ChatRequest
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 REPO_ROOT = BACKEND_DIR.parent
 WIDGET_SOURCE = REPO_ROOT / "widget" / "src" / "BasjooWidget.tsx"
-CONSOLE_LIMITS = REPO_ROOT / "frontend-nextjs" / "src" / "lib" / "limits.ts"
-PLAYGROUND = REPO_ROOT / "frontend-nextjs" / "src" / "views" / "Playground.tsx"
-AUTH_CONTEXT = REPO_ROOT / "frontend-nextjs" / "src" / "context" / "AuthContext.tsx"
+CONSOLE_LIMITS = REPO_ROOT / "frontend" / "src" / "lib" / "limits.ts"
+PLAYGROUND = REPO_ROOT / "frontend" / "src" / "views" / "Playground.tsx"
+AUTH_CONTEXT = REPO_ROOT / "frontend" / "src" / "context" / "AuthContext.tsx"
 
 
 def _schema_max_length() -> int:

@@ -1,10 +1,10 @@
 /**
  * Widget token parity gate (issue #48, spec contract C7).
  *
- * `widget/src/theme.ts` is a *mirror* of `frontend-nextjs/src/index.css`. A
+ * `widget/src/theme.ts` is a *mirror* of `frontend/src/index.css`. A
  * mirror drifts, so this file parses the console stylesheet as text and fails
  * the moment a mirrored value stops matching it. The console already has the
- * same harness (`frontend-nextjs/tests/unit/designTokens.test.ts`); the parsing
+ * same harness (`frontend/tests/unit/designTokens.test.ts`); the parsing
  * helpers below are copied from it on purpose — the widget is a separate npm
  * package and must not import across the package boundary.
  *
@@ -110,7 +110,7 @@ function declarationMap(declarations: string): Map<string, string> {
 }
 
 /** The console stylesheet, one directory up from `widget/`. */
-const CSS_PATH = resolve(__dirname, '../../frontend-nextjs/src/index.css');
+const CSS_PATH = resolve(__dirname, '../../frontend/src/index.css');
 const CSS = stripComments(readFileSync(CSS_PATH, 'utf8'));
 const RULES = parseRules(CSS).filter((rule) => rule.atMedia.length === 0);
 

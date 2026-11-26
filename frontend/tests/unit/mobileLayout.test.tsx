@@ -146,7 +146,7 @@ vi.mock("../../src/components/HelpTooltip", () => ({
 /* --------------------------------------------------------- CSS extraction */
 
 // `import.meta.url` is http(s) under the jsdom environment, so resolve from
-// the vitest root (frontend-nextjs/) instead of from the module URL.
+// the vitest root (frontend/) instead of from the module URL.
 const INDEX_CSS_PATH = resolve(process.cwd(), "src/index.css");
 
 interface CssRule {

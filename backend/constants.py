@@ -17,7 +17,7 @@ FILE_UPLOAD_BODY_LIMIT = (
 # --- Widget ---
 # The console accent — `hsl(48 96% 49%)`, the logo's yellow — declared once for
 # the backend. The single source of truth for the value is
-# `frontend-nextjs/src/index.css` (`--color-accent-primary`); this constant, the
+# `frontend/src/index.css` (`--color-accent-primary`); this constant, the
 # `Agent.widget_color` default, the widget's `DEFAULT_ACCENT` and the settings
 # page's `DEFAULT_WIDGET_COLOR` must all agree (spec contract C1,
 # `backend/tests/test_widget_palette.py` asserts it).
@@ -40,6 +40,6 @@ EXT_TO_MIME = {
 # consumers that must agree (asserted by tests/test_widget_palette.py):
 #   backend/models.py:Agent.widget_color
 #   widget/src/theme.ts:ACCENT
-#   frontend-nextjs/src/views/AgentSettings.tsx:DEFAULT_WIDGET_COLOR
-# hsl(48 96% 49%) — frontend-nextjs/src/index.css --color-accent-primary.
+#   frontend/src/views/AgentSettings.tsx:DEFAULT_WIDGET_COLOR
+# hsl(48 96% 49%) — frontend/src/index.css --color-accent-primary.
 DEFAULT_WIDGET_COLOR = "#F9CA02"

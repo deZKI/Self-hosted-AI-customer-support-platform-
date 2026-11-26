@@ -1,17 +1,17 @@
 #!/usr/bin/env node
 /**
- * Generate `frontend-nextjs/src/design/widgetTheme.ts` from the widget's own
+ * Generate `frontend/src/design/widgetTheme.ts` from the widget's own
  * token mirror, `widget/src/theme.ts`.
  *
  * Why a copy and not an import: the SPA is built and served from a container
- * that mounts ONLY `frontend-nextjs` (docker-compose `frontend-dev`:
- * `./frontend-nextjs:/app`), and the production Dockerfile copies only the SPA
+ * that mounts ONLY `frontend` (docker-compose `frontend-dev`:
+ * `./frontend:/app`), and the production Dockerfile copies only the SPA
  * package. `widget/` is a sibling of the SPA package, so a relative
  * `../../../widget/src/theme` import — or a Vite alias pointing at it —
  * resolves in tsc and vitest but is *absent at runtime*, which is exactly the
  * blank-page failure this replaces.
  *
- * This script therefore lives inside the package (`frontend-nextjs/scripts`)
+ * This script therefore lives inside the package (`frontend/scripts`)
  * so the image always has it; when `widget/` is not on disk it prints that and
  * leaves the committed copy alone.
  *
@@ -36,7 +36,7 @@ const HEADER = `/**
  *
  * Source: \`widget/src/theme.ts\` (run \`npm run sync-widget-theme\` to refresh).
  *
- * This is the widget's mirror of \`frontend-nextjs/src/index.css\`, copied into
+ * This is the widget's mirror of \`frontend/src/index.css\`, copied into
  * the SPA package because the SPA's dev container and production image do not
  * contain \`widget/\`. \`backend/tests/test_widget_palette.py\` asserts this file
  * is byte-identical to the source apart from this header, so the preview and
@@ -49,7 +49,7 @@ let source;
 try {
 	source = readFileSync(SOURCE, 'utf8');
 } catch {
-	// The production image and the dev container mount only `frontend-nextjs`,
+	// The production image and the dev container mount only `frontend`,
 	// so the widget source is not on disk there. The generated file is
 	// committed, so building from it is correct — but never silently: say so,
 	// and fail only if there is nothing to build from at all.

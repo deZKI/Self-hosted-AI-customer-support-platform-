@@ -175,7 +175,6 @@ async def init_db():
             else:
                 print(f"✓ 默认工作空间已存在(ID={existing_workspace.id})")
                 print("✓ 未自动创建Agent，等待管理员在后台创建")
-                # The built-in example is seeded from the login/register paths only
-                # (`api/endpoints/auth.py` -> `ensure_example_agent`). Seeding it here
-                # gave the unused bootstrap workspace (id=1, no admin) its own example
-                # KB, and startup is not a user action.
+                # Startup does not create a demo agent or knowledge base. An operator
+                # creates both from the console. CREATE_DEFAULT_AGENT_ON_BOOTSTRAP
+                # remains the only opt-in that inserts an agent during init.

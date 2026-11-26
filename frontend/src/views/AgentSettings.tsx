@@ -62,7 +62,7 @@ function normalizePrechatMode(value: string | null | undefined): PrechatMode {
  * The preview is not a second palette: every colour, radius, shadow, spacing
  * and type value below is read out of `WIDGET_THEMES` — the widget's own token
  * mirror (`widget/src/theme.ts`), which `widget/src/theme.test.ts` pins to
- * `frontend-nextjs/src/index.css`. Element order, radii and metrics copy
+ * `frontend/src/index.css`. Element order, radii and metrics copy
  * `widget/src/BasjooWidget.tsx` `createStyles()` one-for-one, so "what I picked"
  * and "what ships" cannot diverge. Only the operator's own `widget_color`
  * arrives as a value (it is the same `formData.widget_color` the embed reads).

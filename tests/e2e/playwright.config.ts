@@ -30,7 +30,7 @@ export default defineConfig({
 	ignoreSnapshots: false,
 	reporter: [["html", { outputFolder: "../playwright-report" }], ["list"]],
 	// Avoid picking up non-playwright test files (e.g. frontend vitest tests)
-	testIgnore: ["**/frontend-nextjs/**", "**/widget/**", "**/backend/**"],
+	testIgnore: ["**/frontend/**", "**/widget/**", "**/backend/**"],
 	use: {
 		baseURL,
 		trace: "on-first-retry",

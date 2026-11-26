@@ -3,7 +3,7 @@
  * 可嵌入的智能聊天组件
  *
  * Colours, radii, spacing, shadows and type come from `./theme`, which is the
- * widget's mirror of `frontend-nextjs/src/index.css` (the console's single
+ * widget's mirror of `frontend/src/index.css` (the console's single
  * source of truth). `theme.test.ts` fails if the mirror drifts.
  *
  * Never add a colour / radius / shadow / font literal to this file: paint with

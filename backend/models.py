@@ -209,7 +209,7 @@ class Agent(Base):
     # Widget 配置
     widget_title = Column(String(100), nullable=True, default="AI 客服")
     # One default, defined once in constants.py: the console accent
-    # (hsl(48 96% 49%) == #F9CA02, frontend-nextjs/src/index.css).
+    # (hsl(48 96% 49%) == #F9CA02, frontend/src/index.css).
     widget_color = Column(
         String(20), nullable=True, default=DEFAULT_WIDGET_COLOR
     )

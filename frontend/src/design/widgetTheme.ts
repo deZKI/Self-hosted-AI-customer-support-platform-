@@ -3,7 +3,7 @@
  *
  * Source: `widget/src/theme.ts` (run `npm run sync-widget-theme` to refresh).
  *
- * This is the widget's mirror of `frontend-nextjs/src/index.css`, copied into
+ * This is the widget's mirror of `frontend/src/index.css`, copied into
  * the SPA package because the SPA's dev container and production image do not
  * contain `widget/`. `backend/tests/test_widget_palette.py` asserts this file
  * is byte-identical to the source apart from this header, so the preview and
@@ -13,7 +13,7 @@
 /**
  * Widget design-token mirror (issue #48, spec contract C7).
  *
- * The admin console's design system lives in `frontend-nextjs/src/index.css`
+ * The admin console's design system lives in `frontend/src/index.css`
  * and is the single source of truth for colour, radius, spacing, elevation and
  * type. The widget is a separate npm package embedded on someone else's site,
  * so it cannot read that stylesheet at runtime — it mirrors the subset it

@@ -276,29 +276,6 @@ def validate_admin_role(role: str):
             detail="Invalid role",
         )
 
-async def _ensure_example_agent_quietly(workspace_id: Optional[int]) -> None:
-    """Seed the built-in example agent, never at the cost of the request.
-
-    Called after a successful registration/login. The local embedding container may
-    be down (or still downloading the model), so any exception — including an
-    import failure — is logged and swallowed: the caller still returns a token.
-    The seed itself is idempotent, so the next login simply retries.
-    """
-    if not workspace_id:
-        return
-    try:
-        from services.example_seed import ensure_example_agent
-
-        await ensure_example_agent(workspace_id)
-    except Exception as exc:
-        logger.warning(
-            "Example agent seed skipped for workspace %s (%s: %s)",
-            workspace_id,
-            type(exc).__name__,
-            exc,
-        )
-
-
 @router.post("/register", response_model=LoginResponse)
 async def register(
     request: Request, req: RegisterRequest, db: AsyncSession = Depends(get_db)
@@ -355,8 +332,6 @@ async def register(
         )
 
     access_token = auth_service.create_access_token(data={"sub": str(admin.id)})
-
-    await _ensure_example_agent_quietly(admin.workspace_id)
 
     return LoginResponse(
         access_token=access_token,
@@ -632,10 +607,6 @@ async def login(
         )
 
     access_token = auth_service.create_access_token(data={"sub": str(admin.id)})
-
-    # A brand-new deployment has no agent yet: this is where the built-in example
-    # appears for the very first super admin. Non-fatal by design.
-    await _ensure_example_agent_quietly(admin.workspace_id)
 
     return LoginResponse(
         access_token=access_token,

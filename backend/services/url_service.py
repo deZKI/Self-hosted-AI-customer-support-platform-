@@ -1,4 +1,4 @@
-"""URL knowledge source service (extracted from endpoints.py per AGENTS.md).
+"""URL knowledge source service.
 
 Everything in this module is keyed by ``kb_id``: a URL source belongs to a
 knowledge base, and a KB exists with or without an agent bound to it. Agents are

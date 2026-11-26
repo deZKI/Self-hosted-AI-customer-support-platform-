@@ -119,6 +119,14 @@ async def test_register_first_admin(public_client):
     assert data["admin"]["name"] == "Test Admin"
     assert data["admin"]["role"] == "super_admin"
 
+    listed = await public_client.get(
+        "/api/v1/agents",
+        headers={"Authorization": f"Bearer {data['access_token']}"},
+    )
+    assert listed.status_code == 200
+    assert listed.json()["agents"] == []
+    assert listed.json()["total"] == 0
+
 
 @pytest.mark.asyncio
 async def test_register_second_admin_fails(public_client):
@@ -166,6 +174,13 @@ async def test_login(public_client):
     assert "access_token" in data
     assert data["token_type"] == "bearer"
     assert data["admin"]["role"] == "super_admin"
+
+    listed = await public_client.get(
+        "/api/v1/agents",
+        headers={"Authorization": f"Bearer {data['access_token']}"},
+    )
+    assert listed.status_code == 200
+    assert listed.json()["total"] == 0
 
 
 @pytest.mark.asyncio

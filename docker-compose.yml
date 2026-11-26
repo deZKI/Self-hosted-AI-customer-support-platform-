@@ -194,7 +194,7 @@ services:
 
   frontend-prod:
     build:
-      context: ./frontend-nextjs
+      context: ./frontend
       dockerfile: Dockerfile
     container_name: basjoo-frontend
     restart: unless-stopped
@@ -306,7 +306,7 @@ services:
 
   frontend-dev:
     build:
-      context: ./frontend-nextjs
+      context: ./frontend
       dockerfile: Dockerfile.dev
     container_name: basjoo-frontend-dev
     ports:
@@ -316,7 +316,7 @@ services:
       - VITE_WS_BASE_URL=
       - BACKEND_PROXY_TARGET=http://backend-dev:8000
     volumes:
-      - ./frontend-nextjs:/app
+      - ./frontend:/app
       - /app/node_modules
     depends_on:
       - backend-dev
@@ -326,13 +326,13 @@ services:
     profiles: ["dev"]
     develop:
       watch:
-        - path: ./frontend-nextjs
+        - path: ./frontend
           target: /app
           action: sync
           ignore:
             - node_modules/
             - dist/
-        - path: ./frontend-nextjs/package.json
+        - path: ./frontend/package.json
           action: rebuild
 
   # ============================================

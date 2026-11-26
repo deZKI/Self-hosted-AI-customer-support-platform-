@@ -10,13 +10,13 @@ different languages / packages:
     backend/constants.py                      DEFAULT_WIDGET_COLOR
     backend/models.py                         Agent.widget_color default (the constant)
     widget/src/theme.ts                       ACCENT / DEFAULT_ACCENT
-    frontend-nextjs/src/views/AgentSettings.tsx   DEFAULT_WIDGET_COLOR
+    frontend/src/views/AgentSettings.tsx   DEFAULT_WIDGET_COLOR
 
 These tests parse those files as *text* — no imports of the SPA, the widget or
 the app itself — so a drift is caught even when the surface is not on the
 import path of anything. The same file also asserts that the widget source
 holds no colour literal at all: every colour it paints comes from the mirror of
-``frontend-nextjs/src/index.css`` (spec contract C7).
+``frontend/src/index.css`` (spec contract C7).
 """
 
 from __future__ import annotations
@@ -30,17 +30,17 @@ CONSTANTS_PY = REPO_ROOT / "backend" / "constants.py"
 MODELS_PY = REPO_ROOT / "backend" / "models.py"
 THEME_TS = REPO_ROOT / "widget" / "src" / "theme.ts"
 # The SPA cannot import above its own package root (the dev container mounts
-# only `frontend-nextjs`, and the production image copies only `src public
+# only `frontend`, and the production image copies only `src public
 # index.html *.json *.ts`), so `scripts/sync-widget-theme.mjs` copies the mirror
 # in. This path is the copy; THEME_TS stays the single source of truth.
-SPA_THEME_TS = REPO_ROOT / "frontend-nextjs" / "src" / "design" / "widgetTheme.ts"
+SPA_THEME_TS = REPO_ROOT / "frontend" / "src" / "design" / "widgetTheme.ts"
 AGENT_SETTINGS_TSX = (
-    REPO_ROOT / "frontend-nextjs" / "src" / "views" / "AgentSettings.tsx"
+    REPO_ROOT / "frontend" / "src" / "views" / "AgentSettings.tsx"
 )
 WIDGET_TSX = REPO_ROOT / "widget" / "src" / "BasjooWidget.tsx"
 
 # The console accent: `--color-accent-primary` of the dark theme in
-# frontend-nextjs/src/index.css, `hsl(48, 96%, 49%)`, the logo's yellow.
+# frontend/src/index.css, `hsl(48, 96%, 49%)`, the logo's yellow.
 EXPECTED_COLOUR = "#F9CA02"
 
 # Any CSS colour literal: hex, hsl()/hsla(), rgb()/rgba().
@@ -68,7 +68,7 @@ def test_backend_constant_is_the_console_accent():
     # The comment has to name where the value comes from, or the next reader
     # will "fix" it to whatever blue their brand uses.
     block = source[: match.start()]
-    assert "index.css" in block, "the constant must name frontend-nextjs/src/index.css"
+    assert "index.css" in block, "the constant must name frontend/src/index.css"
     assert "hsl" in block.lower(), "the constant must name the hsl() form"
 
 
@@ -158,7 +158,7 @@ def test_all_surfaces_agree_on_one_value():
     found = {
         "backend/constants.py": constants and constants.group(1),
         "widget/src/theme.ts": theme and theme.group(1),
-        "frontend-nextjs/src/views/AgentSettings.tsx": settings and settings.group(1),
+        "frontend/src/views/AgentSettings.tsx": settings and settings.group(1),
     }
     assert all(found.values()), f"every surface must declare a colour: {found}"
     assert {value.upper() for value in found.values()} == {EXPECTED_COLOUR}, (
@@ -293,7 +293,7 @@ def test_theme_mirror_and_parity_gate_exist():
 def test_spa_copy_is_byte_identical_to_the_widget_mirror():
     """The SPA gets a copy, not an import — so the copy must not drift.
 
-    `frontend-nextjs` is built and served from a container that contains only
+    `frontend` is built and served from a container that contains only
     the SPA package, so `widget/src/theme.ts` genuinely cannot be imported at
     runtime there. The generated copy is therefore the app's only definition;
     allowing it to diverge would quietly restore the second palette this issue
@@ -308,9 +308,9 @@ def test_spa_copy_is_byte_identical_to_the_widget_mirror():
         "tell which of the two files to edit"
     )
     assert copy.endswith(source), (
-        "frontend-nextjs/src/design/widgetTheme.ts must end with the exact "
+        "frontend/src/design/widgetTheme.ts must end with the exact "
         "contents of widget/src/theme.ts — run `npm run sync-widget-theme` "
-        "from the repo root (or `npm run build` in frontend-nextjs)"
+        "from the repo root (or `npm run build` in frontend)"
     )
 
     # The header is the only permitted difference, and it must say so.
@@ -323,17 +323,17 @@ def test_generator_and_its_hooks_exist():
     """A copy that is not regenerated is just a second palette again."""
 
     # It must live inside the SPA package: the production image copies only
-    # `frontend-nextjs`, so a repo-root script would not exist at build time.
-    generator = REPO_ROOT / "frontend-nextjs" / "scripts" / "sync-widget-theme.mjs"
+    # `frontend`, so a repo-root script would not exist at build time.
+    generator = REPO_ROOT / "frontend" / "scripts" / "sync-widget-theme.mjs"
     assert generator.is_file(), (
-        "frontend-nextjs/scripts/sync-widget-theme.mjs must exist (inside the "
+        "frontend/scripts/sync-widget-theme.mjs must exist (inside the "
         "package, because the production image does not contain the repo root)"
     )
     gen_source = _read(generator)
     assert "widget/src/theme.ts" in gen_source
     assert "widgetTheme.ts" in gen_source
 
-    package = _read(REPO_ROOT / "frontend-nextjs" / "package.json")
+    package = _read(REPO_ROOT / "frontend" / "package.json")
     assert '"predev"' in package, "dev must regenerate the copy before starting"
     assert '"prebuild"' in package, "build must regenerate the copy before bundling"
     assert package.count("sync-widget-theme.mjs") >= 2, (

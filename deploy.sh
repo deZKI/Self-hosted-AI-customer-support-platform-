@@ -14,7 +14,7 @@ has_swap() {
   [ -r /proc/swaps ] && [ "$(wc -l < /proc/swaps)" -gt 1 ]
 }
 
-# Swap is an optimisation for the Next.js build, never a requirement: on hosts
+# Swap is an optimisation for the frontend image build, never a requirement: on hosts
 # where swapon is not permitted (containers, restricted VMs) the deploy must still
 # proceed.
 ensure_swap() {
