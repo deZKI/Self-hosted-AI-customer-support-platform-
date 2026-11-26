@@ -115,6 +115,7 @@ def test_retrieve_takes_no_tenant_id():
 
 # ---- KB-owned embedding config --------------------------------------------
 
+@pytest.mark.integration
 @pytest.mark.asyncio
 async def test_retrieval_uses_the_kbs_embedding_config(setup_test_db):
     workspace_id = await _workspace("retrieval-config@example.com")
@@ -139,6 +140,7 @@ async def test_retrieval_uses_the_kbs_embedding_config(setup_test_db):
     assert qdrant.calls[0]["kb_id"] == kb_id
     assert results[0]["text"] == "chunk text"
 
+@pytest.mark.integration
 @pytest.mark.asyncio
 async def test_retrieval_embeds_the_query_once(setup_test_db):
     workspace_id = await _workspace("retrieval-once@example.com")
@@ -153,6 +155,7 @@ async def test_retrieval_embeds_the_query_once(setup_test_db):
     assert len(parser.calls) == 1
     assert parser.calls[0]["texts"] == ["one query"]
 
+@pytest.mark.integration
 @pytest.mark.asyncio
 async def test_retrieval_fetches_extra_candidates_for_filtering(setup_test_db):
     workspace_id = await _workspace("retrieval-overfetch@example.com")
@@ -191,6 +194,7 @@ async def test_empty_agent_id_returns_empty(setup_test_db):
     results = await _service().retrieve(agent_id="", query="q")
     assert results == []
 
+@pytest.mark.integration
 @pytest.mark.asyncio
 async def test_embed_failure_returns_empty(setup_test_db):
     workspace_id = await _workspace("retrieval-embed-fail@example.com")
@@ -205,6 +209,7 @@ async def test_embed_failure_returns_empty(setup_test_db):
     assert results == []
     assert qdrant.calls == []
 
+@pytest.mark.integration
 @pytest.mark.asyncio
 async def test_empty_embeddings_return_empty(setup_test_db):
     workspace_id = await _workspace("retrieval-empty-embed@example.com")
@@ -221,6 +226,7 @@ async def test_empty_embeddings_return_empty(setup_test_db):
 
 # ---- threshold handling ----------------------------------------------------
 
+@pytest.mark.integration
 @pytest.mark.asyncio
 async def test_explicit_threshold_overrides_agent_threshold(setup_test_db):
     workspace_id = await _workspace("retrieval-explicit@example.com")
@@ -242,6 +248,7 @@ async def test_explicit_threshold_overrides_agent_threshold(setup_test_db):
 
     assert [r["text"] for r in results] == ["high"]
 
+@pytest.mark.integration
 @pytest.mark.asyncio
 async def test_agent_threshold_is_used_when_no_argument_is_given(setup_test_db):
     workspace_id = await _workspace("retrieval-agent-threshold@example.com")
@@ -313,6 +320,7 @@ def test_service_default_threshold_is_a_usable_fallback():
     assert isinstance(service.default_threshold, float)
     assert 0.0 <= service.default_threshold <= 1.0
 
+@pytest.mark.integration
 @pytest.mark.asyncio
 async def test_results_are_capped_at_top_k(setup_test_db):
     workspace_id = await _workspace("retrieval-cap@example.com")
@@ -331,6 +339,7 @@ async def test_results_are_capped_at_top_k(setup_test_db):
 
 # ---- result shape and isolation -------------------------------------------
 
+@pytest.mark.integration
 @pytest.mark.asyncio
 async def test_results_carry_display_metadata(setup_test_db):
     workspace_id = await _workspace("retrieval-shape@example.com")
@@ -364,6 +373,7 @@ async def test_results_carry_display_metadata(setup_test_db):
     assert hit["source_title"] == "Guide"
     assert isinstance(hit["score"], float)
 
+@pytest.mark.integration
 @pytest.mark.asyncio
 async def test_each_agent_searches_only_its_own_kbs_collection(setup_test_db):
     """Two workspaces, two KBs, two agents: no cross-KB hit is possible."""
@@ -383,6 +393,7 @@ async def test_each_agent_searches_only_its_own_kbs_collection(setup_test_db):
     assert searched == [kb_a, kb_b]
     assert kb_a != kb_b
 
+@pytest.mark.integration
 @pytest.mark.asyncio
 async def test_retrieval_ignores_a_deleted_kbs_row(setup_test_db):
     """A dangling agent.kb_id must degrade to empty, not crash."""

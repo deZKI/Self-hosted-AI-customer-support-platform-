@@ -6,7 +6,6 @@ from sqlalchemy.ext.asyncio import (
 from sqlalchemy.orm import declarative_base
 from sqlalchemy.pool import NullPool
 from sqlalchemy import event
-import os
 
 from config import (
     settings,
@@ -111,7 +110,8 @@ async def init_db():
     run_sqlite_migrations(settings.database_url)
 
     async with engine.begin() as conn:
-        from models import (
+        # Importing the models registers their tables. The names are unused here.
+        from models import (  # noqa: F401
             Workspace,
             Agent,
             WorkspaceQuota,

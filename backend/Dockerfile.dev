@@ -9,11 +9,11 @@ RUN apt-get update && apt-get install -y \
     curl \
     && rm -rf /var/lib/apt/lists/*
 
-# 复制依赖文件
-COPY requirements.txt .
+# 复制依赖文件. Dev image includes pytest and ruff; the prod image does not.
+COPY requirements.txt requirements-dev.txt ./
 
 # 安装Python依赖
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir -r requirements-dev.txt
 
 # 创建非root用户和数据目录
 RUN groupadd -r basjoo && useradd -r -g basjoo basjoo \

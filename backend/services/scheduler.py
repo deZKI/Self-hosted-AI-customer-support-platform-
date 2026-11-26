@@ -314,7 +314,7 @@ class HistoryCleanupScheduler:
 
         根据 Agent 的 history_days 设置删除过期会话
         """
-        from models import ChatSession, ChatMessage
+        from models import ChatSession
 
         try:
             logger.info("Starting cleanup of expired chat sessions...")

@@ -20,7 +20,7 @@ Self-hosted платформа AI-консультантов для бизнес
 
 | Часть | Технологии |
 |---|---|
-| API | Python 3.11, FastAPI, SQLAlchemy, SQLite |
+| API | Python 3.11–3.12, FastAPI, SQLAlchemy, SQLite |
 | Очереди и лимиты | Redis |
 | Векторы | Qdrant, эмбеддинги через OpenAI-совместимый API или локальный TEI |
 | Загрузка страниц | Отдельный сервис на crawl4ai, запасной путь curl_cffi / readability |
@@ -71,9 +71,11 @@ docker compose --profile dev up -d
 ```bash
 cd backend
 python3 -m venv venv && source venv/bin/activate
-pip install -r requirements.txt
+pip install -r requirements-dev.txt
 python3 main.py
 ```
+
+`requirements-dev.txt` ставит runtime-зависимости и инструменты разработки. Для образа production достаточно `pip install -r requirements.txt`. Поддерживаются Python 3.11 и 3.12. Команды из корня репозитория собраны в `Makefile` (`make install`, `make dev`, `make test`).
 
 ```bash
 cd frontend && npm install && npm run dev
@@ -85,18 +87,14 @@ cd widget && npm install && npm run dev
 ## Тесты
 
 ```bash
-cd backend && source venv/bin/activate && pytest
-cd frontend && npm run build && npm run typecheck && npm run test
-cd widget && npm run build && npm test
-npm run typecheck:e2e
-npm run test:e2e
+make test
+make test-integration   # нужен Qdrant на localhost:6333
+make test-e2e           # нужен Docker
 ```
 
-`npm run test:e2e` поднимает dev-стек и гоняет smoke-набор Playwright. `npm run test:e2e:prod` требует уже запущенный `docker compose --profile prod`. Подробности режимов — в [tests/README.md](tests/README.md).
+`make test` запускает изолированный backend, frontend и widget. Тесты с маркером `integration` создают коллекцию в Qdrant и в этот набор не входят. `make test-e2e` поднимает dev-стек и гоняет smoke-набор Playwright. Подробности — в [tests/README.md](tests/README.md).
 
 После изменений виджета: `npm run sync-widget`. Команда пересобирает бандл и копирует его в `backend/static/sdk.js`. Этот файл отдаётся backend и должен совпадать с `widget/dist/basjoo-widget.min.js`.
-
-Часть тестов retrieval обращается к Qdrant. Без запущенного Qdrant они завершаются ошибкой соединения, остальные тесты backend от внешнего Qdrant не зависят. Для asyncio SQLAlchemy нужен пакет `greenlet` (на части платформ он не ставится как жёсткая зависимость SQLAlchemy 2.0.35).
 
 ## Production
 

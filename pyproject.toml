@@ -1,0 +1,26 @@
+[project]
+name = "ai-consultant-platform"
+requires-python = ">=3.11,<3.13"
+description = "Self-hosted AI consultant platform"
+
+[tool.ruff]
+target-version = "py311"
+extend-exclude = [
+    "backend/venv",
+    "backend/.venv",
+    "backend/.pytest_dbs",
+    "backend/.pytest_uploads",
+]
+
+[tool.ruff.lint]
+# E4/E7/E9/F is Ruff's default. Three rules are ignored because they are not
+# style nits here: SQLAlchemy filters use `== True`, conftest.py must set
+# environment variables before it imports the app, and the gettext helper
+# uses the name `l`.
+select = ["E4", "E7", "E9", "F"]
+ignore = ["E712", "E402", "E741"]
+
+[tool.ruff.lint.per-file-ignores]
+# Tests still carry unused imports, shadowed reimports, and unused locals.
+# Application code is clean under the rules above. Do not extend this list.
+"backend/tests/**" = ["F401", "F541", "F811", "F841"]

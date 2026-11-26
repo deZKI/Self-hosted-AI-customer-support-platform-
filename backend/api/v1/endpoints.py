@@ -14,7 +14,7 @@ from fastapi import (
     BackgroundTasks,
 )
 from fastapi.responses import Response, StreamingResponse
-from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from fastapi.security import HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, case, delete, distinct, or_
 from sqlalchemy.exc import IntegrityError, OperationalError
@@ -41,7 +41,6 @@ from models import (
     URLSource,
     ChatSession,
     ChatMessage,
-    Workspace,
     WorkspaceQuota,
     AdminUser,
     AgentMember,
@@ -84,12 +83,11 @@ from api.v1.schemas import (
     SessionListResponse,
     normalize_widget_origin,
 )
-from services import URLNormalizer, TaskType, task_lock
+from services import TaskType, task_lock
 from core.encryption import encrypt_api_key, decrypt_api_key
 from services.llm_service import get_llm_service
 from services.auth_service import AuthService
 from services.kb_retrieval_service import KbRetrievalService
-from services.kb_service import KbService
 from services.qa_service import QaService
 from services.keyword_fallback import KeywordHit, match_for_kb
 from services.procedure_service import resolve_active_procedure
@@ -3506,7 +3504,6 @@ async def list_available_models(
 
     根据提供商类型和API Key获取可用的模型列表
     """
-    from api.v1.schemas import ModelsListRequest, ModelsListResponse
     from services.llm_service import OpenAINativeProvider
 
     api_key = request.api_key

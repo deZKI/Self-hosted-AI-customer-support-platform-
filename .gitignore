@@ -97,6 +97,7 @@ coverage/
 *.cover
 .hypothesis/
 .pytest_cache/
+.ruff_cache/
 .coverage
 htmlcov/
 
@@ -137,20 +138,6 @@ temp/
 # 上传的文件（仅仓库根目录）
 /uploads/
 /files/
-
-# 临时和测试文件
-*_test.py
-test_*.py
-init_test.py
-*_old.py
-*_old_*.py
-*_new.py
-*_new_*.py
-
-# 保留后端正式测试套件
-!backend/tests/test_*.py
-!backend/tests/*_test.py
-!backend/tests/init_test.py
 
 # OS生成的文件
 .Spotlight-V100

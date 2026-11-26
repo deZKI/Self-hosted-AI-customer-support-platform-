@@ -8,8 +8,6 @@ import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select
 
-from config import DEFAULT_AGENT_SIMILARITY_THRESHOLD
-
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 TEST_DB_DIR = BACKEND_DIR / ".pytest_dbs"
 TEST_UPLOAD_DIR = BACKEND_DIR / ".pytest_uploads"
@@ -57,7 +55,6 @@ def mock_llm_service(monkeypatch, request):
 
 async def reset_quota():
     async with database.AsyncSessionLocal() as session:
-        from datetime import datetime, timezone
         from models import WorkspaceQuota
 
         result = await session.execute(select(WorkspaceQuota))

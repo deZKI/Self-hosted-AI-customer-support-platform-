@@ -8,7 +8,7 @@ the scoping key.
 
 import asyncio
 import logging
-from typing import Dict, Any, List, Optional
+from typing import List, Optional
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, delete
 from sqlalchemy.exc import IntegrityError

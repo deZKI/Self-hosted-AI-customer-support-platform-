@@ -79,7 +79,7 @@ def migrate():
         print(f"❌ 迁移失败: {e}")
         conn.rollback()
         shutil.copy2(backup_path, db_path)
-        print(f"已从备份恢复数据库")
+        print("已从备份恢复数据库")
         return False
 
     finally:

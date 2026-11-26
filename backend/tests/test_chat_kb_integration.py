@@ -195,6 +195,7 @@ async def _agent(
         await session.commit()
         return agent.id
 
+@pytest.mark.integration
 @pytest.mark.asyncio
 async def test_chat_kb_context_needs_no_tenant(setup_test_db):
     """Retrieval reaches the right KB with no tenant identity anywhere.
@@ -236,6 +237,7 @@ async def test_chat_kb_context_needs_no_tenant(setup_test_db):
     assert [call["kb_id"] for call in qdrant.calls] == [kb_id]
     assert all("tenant_id" not in call for call in qdrant.calls)
 
+@pytest.mark.integration
 @pytest.mark.asyncio
 async def test_chat_threshold_filtering_uses_agent_config(setup_test_db):
     """Similarity threshold from agent config should filter results appropriately.

@@ -5,8 +5,7 @@
 
 import json
 import logging
-from typing import Any, Optional, Dict, List
-from datetime import timedelta
+from typing import Any, Optional, Dict
 
 from config import settings
 

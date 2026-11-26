@@ -52,6 +52,7 @@ def _patch_probe(monkeypatch, dimension: int, record: list | None = None):
     )
 
 
+@pytest.mark.integration
 @pytest.mark.asyncio
 async def test_create_list_and_detail(client, monkeypatch):
     probe_calls: list[dict] = []

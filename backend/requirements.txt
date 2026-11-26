@@ -1,3 +1,6 @@
+# Python 3.11 or 3.12. The production image is 3.11.
+# Dev tools (pytest, ruff) live in requirements-dev.txt.
+
 # FastAPI 和服务器
 fastapi==0.115.0
 uvicorn[standard]==0.32.0
@@ -5,6 +8,9 @@ python-multipart==0.0.12
 
 # 数据库 - SQLite
 sqlalchemy==2.0.35
+# Declared explicitly: SQLAlchemy 2.0.35 only requires greenlet on aarch64/x86_64,
+# so a macOS arm64 install (platform_machine == "arm64") otherwise has no async driver.
+greenlet==3.1.1
 aiosqlite==0.20.0
 
 # 认证和安全
@@ -22,10 +28,6 @@ redis==5.2.1
 
 # CORS - starlette由fastapi自动管理，移除版本锁定
 # starlette==0.41.2
-
-# 测试
-pytest==8.3.3
-pytest-asyncio==0.24.0
 
 # 工具
 pydantic==2.10.1

@@ -27,8 +27,6 @@ from api.v1.endpoints import (
     require_agent_for_admin,
 )
 from api.v1.schemas import (
-    LEAD_MESSAGE_MAX_LENGTH,
-    LEAD_NAME_MAX_LENGTH,
     LeadContactedRequest,
     LeadListResponse,
     LeadPayload,

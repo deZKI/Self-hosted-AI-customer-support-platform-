@@ -284,6 +284,7 @@ async def _agent(workspace_id: int, name: str, kb_id: str | None = None) -> str:
         await session.commit()
         return agent.id
 
+@pytest.mark.integration
 @pytest.mark.asyncio
 async def test_chat_kb_retrieval_needs_no_tenant(setup_test_db):
     """Retrieval is scoped by kb_id only — no tenant anywhere on the call path.

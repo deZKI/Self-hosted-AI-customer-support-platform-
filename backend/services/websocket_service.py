@@ -3,7 +3,7 @@
 import asyncio
 import json
 import logging
-from typing import Dict, Set
+from typing import Set
 
 from fastapi import WebSocket
 
