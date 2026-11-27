@@ -7,7 +7,7 @@ import pytest
 from sqlalchemy import select
 
 import app.core.database as database
-from app.modules.chat import transcript_service
+from app.modules.chat.exports import transcript_service
 
 
 def _same_instant(left: str, right: str) -> bool:
@@ -60,7 +60,7 @@ def smtp_unconfigured(monkeypatch):
     monkeypatch.setattr("app.modules.chat.router.send_transcript_email", _explode)
 
 async def _agent_id() -> str:
-    from app.modules.agents.models import Agent
+    from app.modules.agents.exports import Agent
 
     async with database.AsyncSessionLocal() as session:
         agent = (
@@ -80,7 +80,10 @@ async def _session_with_contact(agent_id: str, email_address="visitor@example.co
     from httpx import ASGITransport, AsyncClient
 
     from app.main import app
-    from app.modules.chat.models import ChatMessage, ChatSession
+    from app.modules.chat.exports import (
+        ChatMessage,
+        ChatSession,
+    )
 
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as ac:
@@ -171,7 +174,7 @@ async def test_unconfigured_smtp_is_503_not_500(client, smtp_unconfigured):
     assert "SMTP" in response.text
 
     # Сессию ещё можно отправить по почте: 503 не должен сжечь единственную попытку.
-    from app.modules.chat.models import ChatSession
+    from app.modules.chat.exports import ChatSession
 
     async with database.AsyncSessionLocal() as db:
         session = await db.scalar(
@@ -192,7 +195,7 @@ async def test_failed_send_releases_the_claim(client, smtp_configured, monkeypat
     failed = await client.post(f"/api/v1/admin/sessions/{session_id}/email-transcript")
     assert failed.status_code == 502, failed.text
 
-    from app.modules.chat.models import ChatSession
+    from app.modules.chat.exports import ChatSession
 
     async with database.AsyncSessionLocal() as db:
         session = await db.scalar(
@@ -219,7 +222,7 @@ async def test_session_without_contact_email_is_409(client, smtp_configured):
         response = await ac.post(
             "/api/v1/chat", json={"agent_id": agent_id, "message": "hello"}
         )
-    from app.modules.chat.models import ChatSession
+    from app.modules.chat.exports import ChatSession
 
     async with database.AsyncSessionLocal() as db:
         internal_id = await db.scalar(
@@ -251,7 +254,7 @@ async def test_transcript_requires_operator_auth(public_client, smtp_configured)
 @pytest.mark.asyncio(loop_scope="function")
 async def test_body_is_plain_text_and_carries_the_transcript(client, smtp_configured):
     """Plain text, обе стороны, без HTML."""
-    from app.modules.chat.models import ChatSession
+    from app.modules.chat.exports import ChatSession
 
     agent_id = await _agent_id()
     session_id = await _session_with_contact(agent_id)

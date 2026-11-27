@@ -8,7 +8,10 @@ import pytest
 from sqlalchemy import select
 
 import app.core.database as database
-from app.modules.knowledge.models import KbDocument, URLSource
+from app.modules.knowledge.exports import (
+    KbDocument,
+    URLSource,
+)
 from app.common import compute_item_hash, normalise_page_text
 
 #: Long enough for the parser to produce at least one chunk.
@@ -112,7 +115,7 @@ async def _release_locks(kb_id: str) -> None:
 
 
 async def _refetch(kb_id: str, url_id: int, job_id: str) -> None:
-    from app.modules.knowledge.services.url import process_url_refetch
+    from app.modules.knowledge.exports import process_url_refetch
 
     await process_url_refetch(
         kb_id=kb_id,
@@ -245,7 +248,7 @@ async def test_force_refetch_still_re_embeds_even_when_unchanged(
         await _refetch(bound_kb_id, url_id, "job-force-1")
         calls_after_first = embedder.call_count
 
-        from app.modules.knowledge.services.url import process_url_refetch
+        from app.modules.knowledge.exports import process_url_refetch
 
         await process_url_refetch(
             kb_id=bound_kb_id,
@@ -283,7 +286,7 @@ async def test_scheduler_reports_unchanged_page(
     bound_kb_id, default_agent_id, hermetic_refetch_seams, monkeypatch
 ):
     """`URLFetchScheduler.report_unchanged_urls` называет пропуски."""
-    from app.modules.knowledge.scheduler import URLFetchScheduler
+    from app.modules.knowledge.exports import URLFetchScheduler
 
     monkeypatch.setattr(
         "app.modules.knowledge.scheduler.AsyncSessionLocal", database.AsyncSessionLocal

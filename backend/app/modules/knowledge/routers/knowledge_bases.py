@@ -6,17 +6,19 @@ from typing import Any, Optional
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.modules.auth.router import (
+from app.modules.auth.exports import (
     get_current_admin,
     require_admin_or_super_admin,
     require_super_admin,
+)
+from app.modules.knowledge.entities import (
+    KbDetail,
 )
 from app.modules.knowledge.schemas import (
     KbBindRequest,
     KbBindResponse,
     KbCreateRequest,
     KbDeleteResponse,
-    KbDetail,
     KbEmbeddingTestRequest,
     KbEmbeddingTestResponse,
     KbListResponse,
@@ -27,7 +29,7 @@ from app.modules.knowledge.schemas import (
 from app.common import clip_text
 from app.core.encryption import decrypt_api_key, encrypt_api_key
 from app.core.database import get_db
-from app.modules.users.models import AdminUser
+from app.modules.users.exports import AdminUser
 from app.modules.knowledge.models import KnowledgeBase
 from app.modules.knowledge.constants import (
     PROBE_TEXT,
@@ -137,7 +139,7 @@ async def _bound_agents_by_kb(
     db: AsyncSession, kb_ids: list[str]
 ) -> dict[str, dict[str, str]]:
     """Привязанный агент на KB одним запросом (без N+1)."""
-    from app.modules.agents.repository import AgentRepository
+    from app.modules.agents.exports import AgentRepository
 
     return await AgentRepository(db).map_bound_by_kb(kb_ids)
 
@@ -398,13 +400,16 @@ async def bind_agent_knowledge_base(
     workspace_id = require_workspace(current_user)
 
     # Локальный import — модуль грузится без всего v1 router.
-    from app.modules.agents.deps import build_agent_config_with_stats, require_workspace_super_for_agent
+    from app.modules.agents.exports import (
+        build_agent_config_with_stats,
+        require_workspace_super_for_agent,
+    )
 
     await require_workspace_super_for_agent(db, agent_id, current_user)
 
     agent = await KbService(session=db).bind_agent(agent_id, workspace_id, payload.kb_id)
     # Перечитать в этой сессии: сервис мог закрыть handle; ответ — committed binding.
-    from app.modules.agents.repository import AgentRepository
+    from app.modules.agents.exports import AgentRepository
 
     agent = await AgentRepository(db).get_by_id(agent_id)
     if agent is None:

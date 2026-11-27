@@ -7,7 +7,7 @@ import pytest_asyncio
 
 import app.core.database as database
 from app.core.encryption import encrypt_api_key
-from app.modules.agents.models import Agent
+from app.modules.agents.exports import Agent
 
 LIMIT = 2
 RESTRICTED = "Limited"

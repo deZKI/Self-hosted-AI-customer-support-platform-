@@ -28,9 +28,15 @@ from sqlalchemy import select
 
 import app.core.database as database
 from app.core.encryption import encrypt_api_key
-from app.modules.agents.models import Agent
-from app.modules.chat.models import ChatMessage, ChatSession
-from app.modules.knowledge.models import KnowledgeBase, QaItem
+from app.modules.agents.exports import Agent
+from app.modules.chat.exports import (
+    ChatMessage,
+    ChatSession,
+)
+from app.modules.knowledge.exports import (
+    KnowledgeBase,
+    QaItem,
+)
 
 # Отдельная строка, чтобы доказать ответ из пары.
 PAIR_QUESTION = "你们的退款窗口是多长时间？"
@@ -414,7 +420,7 @@ async def test_an_unset_fallback_mode_reads_as_off_for_a_keyless_agent(
     # in-memory row could still carry (NULL from a legacy SELECT, junk from a
     # hand-edited database). #62 retired `llm` / `llm_then_keyword`: they read
     # as `off` now, because the #44 model they named is gone.
-    from app.modules.agents.deps import fallback_mode
+    from app.modules.agents.exports import fallback_mode
 
     class _Row:
         def __init__(self, value: Any) -> None:
@@ -592,8 +598,8 @@ async def test_fallback_mode_round_trips_through_the_agent_api(client, default_a
 
 def test_the_agent_payload_defaults_to_off_without_the_column():
     """build_agent_config не отдаёт fallback_mode, который чат не понимает."""
-    from app.modules.agents.deps import build_agent_config
-    from app.modules.agents.models import Agent
+    from app.modules.agents.exports import build_agent_config
+    from app.modules.agents.exports import Agent
 
     # A detached row: SQLAlchemy applies the column default at INSERT, so
     # `fallback_mode` is genuinely unset here — the legacy/upgrade shape.

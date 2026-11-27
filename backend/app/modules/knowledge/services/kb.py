@@ -14,8 +14,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import app.core.database as database
-from app.modules.agents.models import Agent
-from app.modules.agents.repository import AgentRepository
+from app.modules.agents.exports import Agent
+from app.modules.agents.exports import AgentRepository
 from app.modules.knowledge.constants import (
     EMBEDDING_FIELDS,
     UPDATABLE_FIELDS,

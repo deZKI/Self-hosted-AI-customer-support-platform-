@@ -6,11 +6,11 @@ from passlib.context import CryptContext
 from sqlalchemy.ext.asyncio import AsyncSession
 import logging
 
-from app.modules.agents.repository import AgentRepository
-from app.modules.users.models import AdminUser
-from app.modules.users.repository import UserRepository
-from app.modules.workspaces.models import Workspace
-from app.modules.workspaces.repository import WorkspaceRepository
+from app.modules.agents.exports import AgentRepository
+from app.modules.users.exports import AdminUser
+from app.modules.users.exports import UserRepository
+from app.modules.workspaces.exports import Workspace
+from app.modules.workspaces.exports import WorkspaceRepository
 from app.core.config import settings
 
 logger = logging.getLogger(__name__)

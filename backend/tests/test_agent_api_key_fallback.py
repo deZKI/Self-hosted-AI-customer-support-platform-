@@ -4,7 +4,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from app.modules.agents.deps import get_agent_plaintext_keys
+from app.modules.agents.exports import get_agent_plaintext_keys
 
 
 class TestGetAgentPlaintextKeys:

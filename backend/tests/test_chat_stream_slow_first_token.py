@@ -12,9 +12,9 @@ import pytest
 import pytest_asyncio
 
 import app.core.database as database
-from app.modules.chat import router as endpoints
+from app.modules.chat.exports import router as endpoints
 from app.core.encryption import encrypt_api_key
-from app.modules.agents.models import Agent
+from app.modules.agents.exports import Agent
 
 
 @pytest_asyncio.fixture(autouse=True, loop_scope="function")

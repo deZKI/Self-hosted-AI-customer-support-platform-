@@ -40,7 +40,7 @@ def captured_prompts(monkeypatch):
     return captured
 
 async def _agent_id() -> str:
-    from app.modules.agents.models import Agent
+    from app.modules.agents.exports import Agent
 
     async with database.AsyncSessionLocal() as session:
         agent = (
@@ -87,8 +87,8 @@ async def test_prechat_values_are_stored_on_the_session(
     public_client, captured_prompts
 ):
     """They are not dropped either: the operator and the transcript need them."""
-    from app.modules.chat.models import ChatSession
-    from app.modules.leads.models import Lead
+    from app.modules.chat.exports import ChatSession
+    from app.modules.leads.exports import Lead
 
     agent_id = await _agent_id()
     response = await public_client.post(
@@ -126,7 +126,10 @@ async def test_prechat_values_never_enter_the_transcript_messages(
     The transcript email and the admin view both read `chat_messages`, so a
     value smuggled into a message row would leak through a second door.
     """
-    from app.modules.chat.models import ChatMessage, ChatSession
+    from app.modules.chat.exports import (
+        ChatMessage,
+        ChatSession,
+    )
 
     agent_id = await _agent_id()
     response = await public_client.post(
@@ -159,7 +162,7 @@ async def test_multi_turn_conversation_still_carries_history(
     public_client, captured_prompts
 ):
     """На втором ходе identity тоже вне промпта."""
-    from app.modules.agents.models import Agent
+    from app.modules.agents.exports import Agent
 
     agent_id = await _agent_id()
     # Turn history is only assembled when the agent enables it; the default
@@ -231,7 +234,7 @@ async def test_prechat_does_not_change_the_answer(public_client, captured_prompt
 @pytest.mark.asyncio(loop_scope="function")
 async def test_blank_prechat_writes_nothing(public_client, captured_prompts):
     """Пустая отправка формы — не лид."""
-    from app.modules.leads.models import Lead
+    from app.modules.leads.exports import Lead
 
     agent_id = await _agent_id()
     response = await public_client.post(

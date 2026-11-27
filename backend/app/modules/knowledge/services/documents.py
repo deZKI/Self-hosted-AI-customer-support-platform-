@@ -28,7 +28,7 @@ from app.modules.knowledge.constants import (
 )
 from app.modules.knowledge.models import KbChunk, KbDocument, KnowledgeBase
 from app.modules.knowledge.repositories import DocumentRepository
-from app.modules.webhooks.service import enqueue_webhook_for_agent_id
+from app.modules.webhooks.exports import enqueue_webhook_for_agent_id
 
 logger = logging.getLogger(__name__)
 

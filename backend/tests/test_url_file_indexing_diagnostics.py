@@ -14,8 +14,12 @@ import pytest
 from sqlalchemy import select
 
 import app.core.database as database
-from app.modules.agents.models import Agent
-from app.modules.knowledge.models import KnowledgeBase, KbDocument, URLSource
+from app.modules.agents.exports import Agent
+from app.modules.knowledge.exports import (
+    KnowledgeBase,
+    KbDocument,
+    URLSource,
+)
 
 
 @pytest.mark.asyncio
@@ -31,7 +35,7 @@ async def test_url_list_exposes_indexing_error_when_fetch_succeeds_but_processin
     Expected: URL list response should include indexing_error or similar field
     when is_indexed=False but status='success'.
     """
-    from app.modules.knowledge.models import URLSource
+    from app.modules.knowledge.exports import URLSource
     import uuid
 
     async with database.AsyncSessionLocal() as session:

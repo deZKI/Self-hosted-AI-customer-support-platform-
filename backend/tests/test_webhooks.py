@@ -29,11 +29,11 @@ from sqlalchemy import select
 
 import app.core.database as database
 from app.core.encryption import decrypt_api_key, encrypt_api_key
-from app.modules.agents.models import Agent
-from app.modules.chat.models import ChatSession
-from app.modules.webhooks.models import WebhookDelivery
-from app.modules.webhooks import service as webhook_service
-from app.modules.webhooks.service import (
+from app.modules.agents.exports import Agent
+from app.modules.chat.exports import ChatSession
+from app.modules.webhooks.exports import WebhookDelivery
+from app.modules.webhooks.exports import service as webhook_service
+from app.modules.webhooks.exports import (
     SIGNATURE_HEADER,
     WEBHOOK_MAX_ATTEMPTS,
     WEBHOOK_TIMEOUT_SECONDS,
@@ -443,7 +443,7 @@ async def test_document_indexed_is_queued_by_the_real_processor(
     emitted when the index is" is a property of the shipped code, not of a helper.
     """
     from app.integrations.embeddings.document_parser import DocumentParser
-    from app.modules.knowledge.services.documents import KbDocumentProcessor
+    from app.modules.knowledge.exports import KbDocumentProcessor
     from app.integrations.qdrant.service import QdrantKbService
 
     await _agent_with_webhook(default_agent_id)
@@ -466,7 +466,7 @@ async def test_document_indexed_is_queued_by_the_real_processor(
     )
 
     async with database.AsyncSessionLocal() as session:
-        from app.modules.knowledge.models import KnowledgeBase
+        from app.modules.knowledge.exports import KnowledgeBase
 
         kb = await session.get(KnowledgeBase, bound_kb_id)
         workspace_id = int(kb.workspace_id)
@@ -519,7 +519,7 @@ async def test_document_indexed_is_queued_by_the_real_processor(
 @pytest.mark.asyncio
 async def test_lead_created_uses_the_same_queue(default_agent_id):
     """`lead.created` (C5) is queued like every other event, never posted."""
-    from app.modules.leads.models import Lead
+    from app.modules.leads.exports import Lead
 
     agent = await _agent_with_webhook(default_agent_id)
     async with database.AsyncSessionLocal() as session:
@@ -554,7 +554,7 @@ async def test_handoff_requested_is_queued_by_the_visitor_escalation(
     public_client, default_agent_id, no_inline_http
 ):
     """`handoff.requested` is an INSERT in the escalation transaction itself."""
-    from app.modules.chat.models import ChatSession
+    from app.modules.chat.exports import ChatSession
 
     await _agent_with_webhook(default_agent_id)
 

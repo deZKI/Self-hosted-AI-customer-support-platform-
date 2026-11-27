@@ -25,19 +25,19 @@ from fastapi import (
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.modules.agents.deps import (
+from app.modules.agents.exports import (
     AGENT_PAUSED_DETAIL,
     enforce_signed_visitor_identity,
     enforce_widget_origin_whitelist,
 )
-from app.api.schemas import (
+from app.modules.chat.entities import ChatAttachmentPayload
+from app.modules.chat.schemas import (
     ATTACHMENT_MAX_FILE_BYTES,
     ATTACHMENT_MAX_FILES,
-    ChatAttachmentPayload,
     ChatRequest,
 )
 from app.core.database import get_db
-from app.modules.agents.models import Agent
+from app.modules.agents.exports import Agent
 from app.modules.chat.models import ChatAttachment, ChatSession
 from app.modules.chat.attachment_service import (
     ALLOWED_ATTACHMENT_EXTENSIONS,

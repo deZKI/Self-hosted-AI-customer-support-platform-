@@ -17,13 +17,16 @@ import pytest
 from sqlalchemy import select
 
 import app.core.database as database
-from app.modules.agents.models import Agent
-from app.modules.knowledge.models import KbDocument, URLSource
+from app.modules.agents.exports import Agent
+from app.modules.knowledge.exports import (
+    KbDocument,
+    URLSource,
+)
 
 # Захвачено при импорте, ДО того как autouse-фикстура `hermetic_url_network`
 # подменит атрибут модуля на заглушку без сети. Нужно тесту контракта сигнатуры,
 # который должен видеть реально поставляемую функцию.
-from app.modules.knowledge.services.url import process_url_refetch as _real_process_url_refetch
+from app.modules.knowledge.exports import process_url_refetch as _real_process_url_refetch
 
 # ========== Герметичный каркас ==========
 #
@@ -348,7 +351,7 @@ async def test_url_fetching_uses_url_safety(client, default_agent_id, bound_kb_i
     """Fetch URL проходит валидацию url_safety."""
     # Валидация URL на уровне схемы при разборе запроса
     # Валидные принимаются, невалидные отклоняются
-    with patch("app.api.schemas.validate_url_safe") as mock_validate:
+    with patch("app.common.urls.validate_url_safe") as mock_validate:
         mock_validate.return_value = (True, "")
 
         # Создать URL
@@ -496,7 +499,7 @@ async def test_store_crawl_error_stores_error_message(client, default_agent_id, 
     2. last_error = текст ошибки
     3. status = failed
     """
-    from app.modules.knowledge.services.url import _store_crawl_error
+    from app.modules.knowledge.exports import _store_crawl_error
 
     test_url = "https://example-crawl-error.com/page"
     error_message = "Crawl failed: connection timeout"
@@ -538,7 +541,7 @@ async def test_store_crawl_error_stores_error_message(client, default_agent_id, 
 @pytest.mark.asyncio
 async def test_store_crawl_error_updates_existing_url(client, default_agent_id, bound_kb_id):
     """_store_crawl_error обновляет существующий URLSource, без дубликата."""
-    from app.modules.knowledge.services.url import _store_crawl_error
+    from app.modules.knowledge.exports import _store_crawl_error
 
     test_url = "https://example-existing-url.com/page"
     original_error = "Original error"
@@ -595,7 +598,7 @@ async def test_store_crawl_error_updates_existing_url(client, default_agent_id, 
 @pytest.mark.asyncio
 async def test_store_crawl_error_retrievable_via_url_list(client, default_agent_id, bound_kb_id):
     """Ошибки _store_crawl_error видны в urls:list после commit."""
-    from app.modules.knowledge.services.url import _store_crawl_error
+    from app.modules.knowledge.exports import _store_crawl_error
 
     test_url = "https://example-api-visible.com/page"
     error_message = "Site crawl failed: SSL certificate error"
@@ -644,7 +647,7 @@ async def test_cancel_url_tasks_endpoint_exists(client, default_agent_id, bound_
 @pytest.mark.asyncio
 async def test_is_indexed_true_on_process_success(client, default_agent_id):
     """При doc.status ready → is_indexed True (логика после process_document)."""
-    from app.modules.knowledge.models import KbDocument
+    from app.modules.knowledge.exports import KbDocument
     import uuid
 
     async with database.AsyncSessionLocal() as session:
@@ -681,8 +684,8 @@ async def test_is_indexed_true_on_process_success(client, default_agent_id):
 @pytest.mark.asyncio
 async def test_is_indexed_false_on_process_failure(client, default_agent_id):
     """При внутреннем провале process_document is_indexed остаётся False (регресс фикса)."""
-    from app.modules.knowledge.models import KbDocument
-    from app.modules.knowledge.services.documents import KbDocumentProcessor
+    from app.modules.knowledge.exports import KbDocument
+    from app.modules.knowledge.exports import KbDocumentProcessor
     import uuid
 
     # Создать URL source and ensure agent has KB
@@ -758,7 +761,7 @@ async def test_is_indexed_false_on_process_failure(client, default_agent_id):
 async def test_process_url_refetch_in_syntax(client, default_agent_id, bound_kb_id):
     """process_url_refetch: SQL с .in_(list) компилируется (фикс TypeError на позиционных args)."""
     from sqlalchemy import select
-    from app.modules.knowledge.models import URLSource
+    from app.modules.knowledge.exports import URLSource
 
     # Запрос как в process_url_refetch после фикса
     query = select(URLSource).where(
@@ -972,7 +975,10 @@ async def test_clear_all_urls_does_not_touch_another_kb(
     client, bound_kb_id, unbound_kb_id
 ):
     """Очистка одной KB не трогает URL/документы другой."""
-    from app.modules.knowledge.models import KbDocument, URLSource
+    from app.modules.knowledge.exports import (
+        KbDocument,
+        URLSource,
+    )
 
     async with database.AsyncSessionLocal() as session:
         gone = KbDocument(kb_id=bound_kb_id, filename="url_gone.txt", status="ready")
@@ -1188,7 +1194,7 @@ async def test_scheduler_catch_all_fetches_never_fetched_pending_rows(
     default_agent_id, bound_kb_id, monkeypatch
 ):
     """Catch-all: pending + last_fetch_at IS NULL fetchится даже при auto-fetch OFF."""
-    from app.modules.knowledge.scheduler import URLFetchScheduler
+    from app.modules.knowledge.exports import URLFetchScheduler
 
     # scheduler биндит sessionmaker при импорте; suite
     # перенастраивает AsyncSessionLocal — указываем на живой.
@@ -1263,7 +1269,7 @@ async def test_scheduler_recurring_refetch_is_scoped_to_bound_kb(
     default_agent_id, bound_kb_id, monkeypatch
 ):
     """Путь stale-success фильтрует по URLSource.kb_id, не по agent."""
-    from app.modules.knowledge.scheduler import URLFetchScheduler
+    from app.modules.knowledge.exports import URLFetchScheduler
 
     monkeypatch.setattr(
         "app.modules.knowledge.scheduler.AsyncSessionLocal", database.AsyncSessionLocal

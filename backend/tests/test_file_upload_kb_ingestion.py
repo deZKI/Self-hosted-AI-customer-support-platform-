@@ -10,8 +10,8 @@ import pytest
 from sqlalchemy import select
 
 import app.core.database as database
-from app.modules.agents.models import Agent
-from app.modules.knowledge.models import KbDocument
+from app.modules.agents.exports import Agent
+from app.modules.knowledge.exports import KbDocument
 
 pytestmark = pytest.mark.asyncio
 
@@ -111,7 +111,7 @@ class TestFileUploadKbIngestion:
 
     async def test_upload_to_a_missing_kb_is_404_and_binds_nothing(self, client):
         """Upload на KB; missing id не создаёт/не биндит."""
-        from app.modules.workspaces.models import Workspace
+        from app.modules.workspaces.exports import Workspace
 
         async with database.AsyncSessionLocal() as session:
             workspace = (

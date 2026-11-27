@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import AsyncSessionLocal
 from app.core.logging import safe_error_message
-from app.modules.agents.repository import AgentRepository
+from app.modules.agents.exports import AgentRepository
 from app.modules.chat.outcome_classifier import (
     CLASSIFY_QUIET_MINUTES,
     DEFAULT_CLASSIFIER,
@@ -21,7 +21,7 @@ from app.modules.chat.outcome_classifier import (
     snapshot_from_rows,
 )
 from app.modules.chat.repositories import ChatMessageRepository, ChatSessionRepository
-from app.modules.webhooks.service import enqueue_webhook_for_agent_id
+from app.modules.webhooks.exports import enqueue_webhook_for_agent_id
 
 logger = logging.getLogger(__name__)
 

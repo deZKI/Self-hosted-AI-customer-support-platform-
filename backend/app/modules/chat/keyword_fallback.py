@@ -28,7 +28,7 @@ from typing import Any, Iterable
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.modules.knowledge.models import QaItem
+from app.modules.knowledge.exports import QaItem
 
 # Всё, что не буква, цифра или underscore — разделитель.
 _NON_WORD = re.compile(r"[^\w]+", re.UNICODE)

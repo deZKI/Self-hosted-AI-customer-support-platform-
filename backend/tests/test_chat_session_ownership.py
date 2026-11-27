@@ -8,8 +8,11 @@ from sqlalchemy import func, select
 
 import app.core.database as database
 from app.core.encryption import encrypt_api_key
-from app.modules.agents.models import Agent
-from app.modules.chat.models import ChatMessage, ChatSession
+from app.modules.agents.exports import Agent
+from app.modules.chat.exports import (
+    ChatMessage,
+    ChatSession,
+)
 
 OWNING_VISITOR = "visitor-owner-1"
 OTHER_VISITOR = "visitor-attacker-1"

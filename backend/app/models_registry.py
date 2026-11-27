@@ -3,19 +3,34 @@
 Импортировать один раз при старте. Бизнес-логики здесь быть не должно.
 """
 
-from app.modules.workspaces.models import Workspace, WorkspaceQuota
-from app.modules.users.models import AdminUser
-from app.modules.agents.models import Agent, AgentMember, Procedure
-from app.modules.knowledge.models import (
+from app.modules.workspaces.exports import (
+    Workspace,
+    WorkspaceQuota,
+)
+from app.modules.users.exports import AdminUser
+from app.modules.agents.exports import (
+    Agent,
+    AgentMember,
+    Procedure,
+)
+from app.modules.knowledge.exports import (
     KnowledgeBase,
     KbDocument,
     KbChunk,
     URLSource,
     QaItem,
 )
-from app.modules.chat.models import ChatSession, ChatMessage, ChatAttachment, ReplyMacro
-from app.modules.leads.models import Lead
-from app.modules.webhooks.models import Webhook, WebhookDelivery
+from app.modules.chat.exports import (
+    ChatSession,
+    ChatMessage,
+    ChatAttachment,
+    ReplyMacro,
+)
+from app.modules.leads.exports import Lead
+from app.modules.webhooks.exports import (
+    Webhook,
+    WebhookDelivery,
+)
 
 __all__ = [
     "Workspace",

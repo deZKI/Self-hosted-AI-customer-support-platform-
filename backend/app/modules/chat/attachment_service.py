@@ -31,7 +31,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.constants import EXT_TO_MIME
 from app.modules.chat.models import ChatAttachment
 from app.integrations.embeddings.document_parser import DocumentParser
-from app.modules.knowledge.services.documents import sanitise_upload_filename
+from app.modules.knowledge.exports import sanitise_upload_filename
 
 logger = logging.getLogger(__name__)
 

@@ -6,8 +6,8 @@ import pytest
 from sqlalchemy import select
 
 import app.core.database as database
-from app.modules.agents.models import Agent
-from app.modules.workspaces.models import WorkspaceQuota
+from app.modules.agents.exports import Agent
+from app.modules.workspaces.exports import WorkspaceQuota
 
 # A distinct marker so "the model answered" is provable.
 MOCK_REPLY_PIECE = None  # set lazily; the MockLLMService speaks for itself.
@@ -16,7 +16,7 @@ MOCK_REPLY_PIECE = None  # set lazily; the MockLLMService speaks for itself.
 
 def test_workspace_quota_has_no_message_columns():
     """Три колонки daily-message убраны из модели."""
-    from app.modules.workspaces.models import WorkspaceQuota as Q
+    from app.modules.workspaces.exports import WorkspaceQuota as Q
 
     columns = {c.name for c in Q.__table__.columns}
     for retired in (
@@ -150,7 +150,7 @@ async def test_more_than_1500_messages_in_a_day_keeps_answering(
 async def test_the_agent_limit_still_enforces(client, default_agent_id, monkeypatch):
     """`max_agents` — storage guard, не биллинг — по-прежнему режет."""
     async with database.AsyncSessionLocal() as session:
-        from app.modules.workspaces.models import Workspace
+        from app.modules.workspaces.exports import Workspace
 
         workspace_id = await session.scalar(select(Workspace.id).limit(1))
         quota = await session.scalar(
@@ -172,9 +172,9 @@ async def test_the_agent_limit_still_enforces(client, default_agent_id, monkeypa
 @pytest.mark.asyncio
 async def test_the_qa_item_limit_still_enforces(bound_kb_id):
     """`max_qa_items` читает quota; cap 0 = reached."""
-    from app.modules.knowledge.services.qa import QaService
+    from app.modules.knowledge.exports import QaService
 
-    from app.modules.knowledge.models import KnowledgeBase
+    from app.modules.knowledge.exports import KnowledgeBase
 
     async with database.AsyncSessionLocal() as session:
         kb = await session.get(KnowledgeBase, bound_kb_id)

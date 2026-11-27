@@ -4,7 +4,7 @@
 
 import time
 
-from app.modules.chat.keyword_fallback import match
+from app.modules.chat.exports import match
 
 PAIR_COUNT = 1000
 MESSAGE_LENGTH = 200

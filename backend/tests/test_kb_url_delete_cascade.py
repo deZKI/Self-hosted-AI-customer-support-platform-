@@ -8,7 +8,11 @@ import pytest
 from sqlalchemy import select
 
 import app.core.database as database
-from app.modules.knowledge.models import KbChunk, KbDocument, URLSource
+from app.modules.knowledge.exports import (
+    KbChunk,
+    KbDocument,
+    URLSource,
+)
 
 pytestmark = pytest.mark.asyncio
 

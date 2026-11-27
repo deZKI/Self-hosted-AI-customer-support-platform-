@@ -11,7 +11,7 @@ from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.chat.models import ChatAttachment, ChatMessage, ChatSession
-from app.modules.leads.models import Lead
+from app.modules.leads.exports import Lead
 
 
 class VisitorDataRepository:

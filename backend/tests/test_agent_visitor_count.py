@@ -7,9 +7,9 @@ distinct без фильтра — 3.
 
 import app.core.database as database
 from sqlalchemy import select
-from app.modules.agents.deps import build_agent_config_with_stats
-from app.modules.agents.models import Agent
-from app.modules.chat.models import ChatSession
+from app.modules.agents.exports import build_agent_config_with_stats
+from app.modules.agents.exports import Agent
+from app.modules.chat.exports import ChatSession
 
 
 async def test_visitor_count_counts_distinct_non_empty_visitors(setup_test_db):

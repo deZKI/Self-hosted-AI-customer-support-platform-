@@ -7,9 +7,15 @@ import pytest_asyncio
 from sqlalchemy import select
 
 import app.core.database as database
-from app.modules.agents.models import Agent
-from app.modules.knowledge.models import KbDocument, URLSource
-from app.modules.workspaces.models import Workspace, WorkspaceQuota
+from app.modules.agents.exports import Agent
+from app.modules.knowledge.exports import (
+    KbDocument,
+    URLSource,
+)
+from app.modules.workspaces.exports import (
+    Workspace,
+    WorkspaceQuota,
+)
 from tests.conftest import make_test_kb
 
 @pytest_asyncio.fixture(loop_scope="function")

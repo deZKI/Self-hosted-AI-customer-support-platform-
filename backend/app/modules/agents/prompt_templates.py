@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from app.modules.chat.prompt_templates import load_prompt
+from app.modules.chat.exports import load_prompt
 
 _PROMPTS_DIR = Path(__file__).resolve().parent / "prompts"
 

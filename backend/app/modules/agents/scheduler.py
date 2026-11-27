@@ -11,8 +11,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import AsyncSessionLocal
 from app.modules.agents.models import Agent
 from app.modules.agents.repository import AgentRepository
-from app.modules.chat.repositories import ChatMessageRepository, ChatSessionRepository
-from app.modules.workspaces.repository import WorkspaceRepository
+from app.modules.chat.exports import (
+    ChatMessageRepository,
+    ChatSessionRepository,
+)
+from app.modules.workspaces.exports import WorkspaceRepository
 
 logger = logging.getLogger(__name__)
 

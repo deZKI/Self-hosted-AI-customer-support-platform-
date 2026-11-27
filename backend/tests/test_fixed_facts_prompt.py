@@ -8,7 +8,7 @@ import pytest
 from sqlalchemy import update
 
 import app.core.database as database
-from app.modules.agents.models import Agent
+from app.modules.agents.exports import Agent
 from tests.qa_fakes import fake_qa_index, make_http_request, recording_embeddings
 
 HEADER = (
@@ -21,9 +21,8 @@ FACT_TWO = "预约链接：https://booking.example.com/new?ref=basjoo ，必须�
 CONTRADICTING_CHUNK = "门店已于 2020 年搬迁至北京，上海没有任何门店。"
 
 async def _system_content(agent_id: str, message: str = "你们门店在哪里？") -> str:
-    from app.modules.chat.router import prepare_chat_request
-    from app.api.schemas import ChatRequest
-
+    from app.modules.chat.exports import prepare_chat_request
+    from app.modules.chat.exports import ChatRequest
     request = ChatRequest(agent_id=agent_id, message=message, session_id=None, params={})
     async with database.AsyncSessionLocal() as db:
         result = await prepare_chat_request(request, make_http_request(), db)
@@ -154,8 +153,8 @@ async def test_fixed_facts_403_for_a_foreign_workspace_agent(
     client, fake_qa_index
 ):
     """Запись fixed-facts ограничена workspace, как любая запись агента."""
-    from app.modules.agents.models import Agent
-    from app.modules.workspaces.models import Workspace
+    from app.modules.agents.exports import Agent
+    from app.modules.workspaces.exports import Workspace
 
     async with database.AsyncSessionLocal() as session:
         other = Workspace(name="Other", owner_email="other-facts@example.com")

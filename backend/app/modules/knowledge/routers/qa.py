@@ -17,40 +17,49 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.common import parse_iso_datetime
 
-from app.modules.auth.router import (
+from app.modules.auth.exports import (
     get_current_admin,
     require_admin_or_super_admin,
     require_chat_operator,
 )
-from app.modules.agents.deps import require_bound_kb
+from app.modules.agents.exports import require_bound_kb
+from app.modules.knowledge.entities import (
+    QaItemPayload,
+    UnansweredItem,
+)
 from app.modules.knowledge.schemas import (
     QaFromMessageResponse,
     QaImportRequest,
     QaImportResponse,
     QaItemCreateRequest,
     QaItemListResponse,
-    QaItemPayload,
     QaItemUpdateRequest,
     QaMatchRequest,
     QaMatchResponse,
     ReviseAnswerRequest,
     ReviseAnswerResponse,
-    UnansweredItem,
     UnansweredListResponse,
 )
 from app.core.database import get_db
-from app.modules.users.models import AdminUser
-from app.modules.agents.models import Agent
-from app.modules.chat.models import ChatSession
+from app.modules.users.exports import AdminUser
+from app.modules.agents.exports import Agent
+from app.modules.chat.exports import ChatSession
 from app.modules.knowledge.models import KnowledgeBase, QaItem
 from app.modules.knowledge.repositories import KnowledgeRepository, QaRepository
-from app.modules.chat.answer_quality import UNANSWERED_MIN_QUESTION_CHARS
-from app.modules.chat.keyword_fallback import MIN_KEYWORD_LENGTH, match_for_kb, normalize
-from app.modules.chat.repositories import ChatMessageRepository, ChatSessionRepository
+from app.modules.chat.exports import UNANSWERED_MIN_QUESTION_CHARS
+from app.modules.chat.exports import (
+    MIN_KEYWORD_LENGTH,
+    match_for_kb,
+    normalize,
+)
+from app.modules.chat.exports import (
+    ChatMessageRepository,
+    ChatSessionRepository,
+)
 from app.modules.knowledge.services.qa import QaService
 from app.modules.knowledge.constants import MAX_QA_KEYWORDS, MAX_QA_KEYWORD_LENGTH
 from app.modules.knowledge.deps import load_kb_in_workspace
-from app.modules.agents.repository import AgentRepository
+from app.modules.agents.exports import AgentRepository
 
 logger = logging.getLogger(__name__)
 
@@ -375,8 +384,8 @@ async def _agent_bound_kb(db: AsyncSession, agent: Agent) -> KnowledgeBase:
 async def _load_session_for_admin(
     db: AsyncSession, session_id: str, current_user: AdminUser
 ) -> ChatSession:
-    from app.modules.agents.deps import require_agent_for_admin
-    from app.modules.chat.router import resolve_admin_chat_session
+    from app.modules.agents.exports import require_agent_for_admin
+    from app.modules.chat.exports import resolve_admin_chat_session
 
     session = await resolve_admin_chat_session(db, session_id)
     if not session:
@@ -507,7 +516,7 @@ async def list_unanswered(
     `question` — сообщение посетителя (ближайший `role="user"`), как в `qa/from-message`,
     не текст ответа ассистента.
     """
-    from app.modules.agents.deps import require_agent_for_admin
+    from app.modules.agents.exports import require_agent_for_admin
 
     if agent_id:
         await require_agent_for_admin(db, agent_id, current_user)
@@ -558,7 +567,7 @@ async def dismiss_unanswered(
     db: AsyncSession = Depends(get_db),
 ):
     """Убрать строку из очереди триажа без удаления сообщения."""
-    from app.modules.agents.deps import require_agent_for_admin
+    from app.modules.agents.exports import require_agent_for_admin
 
     message = await ChatMessageRepository(db).get_by_id(message_id)
     if not message or message.role != "assistant":

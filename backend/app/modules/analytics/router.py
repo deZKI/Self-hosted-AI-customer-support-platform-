@@ -14,11 +14,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response,
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.common import parse_iso_datetime
-from app.modules.auth.router import require_chat_operator
-from app.modules.agents.deps import require_agent_for_admin
-from app.modules.agents.repository import AgentRepository
+from app.modules.auth.exports import require_chat_operator
+from app.modules.agents.exports import require_agent_for_admin
+from app.modules.agents.exports import AgentRepository
 from app.core.database import get_db
-from app.modules.users.models import AdminUser
+from app.modules.users.exports import AdminUser
 from app.modules.analytics import service as analytics_service
 from app.modules.analytics.queries import AnalyticsQueries
 from app.modules.analytics.service import (

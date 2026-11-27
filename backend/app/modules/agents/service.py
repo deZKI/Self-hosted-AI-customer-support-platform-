@@ -11,12 +11,12 @@ from typing import Any, Sequence
 from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.schemas import (
+from app.modules.agents.entities import AgentMemberItem
+from app.modules.workspaces.exports import QuotaInfo
+from app.modules.agents.schemas import (
     AgentCreateRequest,
     AgentMemberCreateRequest,
-    AgentMemberItem,
     AgentUpdateRequest,
-    QuotaInfo,
 )
 from app.core.config import (
     DEFAULT_AGENT_MAX_TOKENS,
@@ -36,9 +36,9 @@ from app.modules.agents.deps import (
 from app.modules.agents.models import Agent, AgentMember
 from app.modules.agents.prompt_templates import load_default_system_prompt
 from app.modules.agents.repository import AgentRepository
-from app.modules.auth.router import require_super_admin
-from app.modules.auth.service import AuthService
-from app.modules.users.models import AdminUser
+from app.modules.auth.exports import require_super_admin
+from app.modules.auth.exports import AuthService
+from app.modules.users.exports import AdminUser
 
 
 class AgentService:
@@ -329,7 +329,7 @@ class AgentService:
         kb_payload = None
         kb = None
         if agent.kb_id:
-            from app.modules.knowledge.repositories import KnowledgeRepository
+            from app.modules.knowledge.exports import KnowledgeRepository
 
             kb = await KnowledgeRepository(self._session).get_by_id(agent.kb_id)
         if kb is not None:

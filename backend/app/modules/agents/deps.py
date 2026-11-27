@@ -17,21 +17,20 @@ from app.core.database import get_db
 from app.core.config import DEFAULT_AGENT_MAX_TOKENS, settings
 from app.modules.agents.models import Agent
 from app.modules.agents.repository import AgentRepository
-from app.modules.users.models import AdminUser
-from app.api.schemas import (
-    normalize_widget_origin,
-)
+from app.modules.users.exports import AdminUser
+from app.common.urls import normalize_widget_origin
 from app.core.encryption import decrypt_api_key
-from app.modules.knowledge.services.qa import QaService
-from app.modules.chat.keyword_fallback import KeywordHit, match_for_kb
-from app.modules.chat.business_hours import (
+from app.modules.knowledge.exports import QaService
+from app.modules.chat.exports import (
+    KeywordHit,
+    match_for_kb,
+)
+from app.modules.chat.exports import (
     away_message as business_hours_away_message,
     config_payload as business_hours_config_payload,
 )
-from app.modules.chat.answer_quality import (
-    DEFAULT_RESTRICTED_REPLY,
-)
-from app.modules.chat.visitor_identity import (
+from app.modules.chat.exports import DEFAULT_RESTRICTED_REPLY
+from app.modules.chat.exports import (
     IDENTITY_MISMATCH,
     identity_required,
     verify_visitor_identity,
@@ -329,7 +328,7 @@ async def build_agent_config_with_stats(agent: Agent, db: AsyncSession) -> dict:
 
     `file_count` — строки KbDocument KB агента.
     """
-    from app.modules.knowledge.repositories import (
+    from app.modules.knowledge.exports import (
         DocumentRepository,
         KnowledgeRepository,
         UrlRepository,

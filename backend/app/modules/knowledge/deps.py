@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.knowledge.models import KnowledgeBase
 from app.modules.knowledge.services.kb import KbService
-from app.modules.users.models import AdminUser
+from app.modules.users.exports import AdminUser
 
 
 def require_workspace(current_user: AdminUser) -> int:

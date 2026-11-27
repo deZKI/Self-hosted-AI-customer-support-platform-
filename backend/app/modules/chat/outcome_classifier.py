@@ -29,7 +29,7 @@ from typing import Awaitable, Callable, Optional, Sequence
 
 from sqlalchemy import or_, select
 
-from app.modules.agents.models import Agent
+from app.modules.agents.exports import Agent
 from app.modules.chat.models import ChatMessage, ChatSession
 from app.modules.chat.answer_quality import normalize_text
 

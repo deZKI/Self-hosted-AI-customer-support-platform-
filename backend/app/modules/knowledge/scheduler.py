@@ -11,8 +11,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import AsyncSessionLocal
 from app.core.logging import safe_error_message
 from app.integrations.redis.task_lock import TaskType, task_lock
-from app.modules.agents.models import Agent
-from app.modules.agents.repository import AgentRepository
+from app.modules.agents.exports import Agent
+from app.modules.agents.exports import AgentRepository
 from app.modules.knowledge.repositories import DocumentRepository, UrlRepository
 from app.modules.knowledge.services.url import process_url_refetch
 

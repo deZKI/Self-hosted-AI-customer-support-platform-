@@ -23,29 +23,32 @@ import app.core.database as database
 from app.core.database import get_db
 from app.core.config import DEFAULT_AGENT_MAX_TOKENS, settings
 from app.core.logging import safe_error_message
-from app.modules.auth.router import (
-    require_chat_operator,
+from app.modules.auth.exports import require_chat_operator
+from app.modules.agents.exports import (
+    Agent,
+    AgentMember,
 )
-from app.modules.agents.models import Agent, AgentMember
 from app.modules.chat.models import ChatSession, ChatMessage
-from app.modules.users.models import AdminUser
-from app.api.schemas import (
-    ChatRequest,
+from app.modules.users.exports import AdminUser
+from app.modules.chat.entities import (
     MessageFeedbackPayload,
+    SessionListItem,
+)
+from app.modules.chat.schemas import (
+    ChatRequest,
     MessageFeedbackRequest,
-    TranscriptEmailResponse,
     ChatResponse,
     ContextRequest,
     ContextResponse,
     SessionEndResponse,
-    SessionListItem,
     SessionListResponse,
 )
+from app.modules.leads.exports import TranscriptEmailResponse
 from app.integrations.llm import get_llm_service
-from app.modules.auth.service import AuthService
-from app.modules.knowledge.services.retrieval import KbRetrievalService
-from app.modules.knowledge.services.qa import QaService
-from app.modules.agents.procedure_service import resolve_active_procedure
+from app.modules.auth.exports import AuthService
+from app.modules.knowledge.exports import KbRetrievalService
+from app.modules.knowledge.exports import QaService
+from app.modules.agents.exports import resolve_active_procedure
 from app.modules.chat.session_state import (
     AFTER_HOURS,
     answer_gate,
@@ -65,7 +68,10 @@ from app.modules.chat.answer_quality import (
     is_real_question,
     looks_like_fallback,
 )
-from app.modules.leads.service import SOURCE_PRECHAT, LeadService
+from app.modules.leads.exports import (
+    SOURCE_PRECHAT,
+    LeadService,
+)
 from app.modules.chat.transcript_service import (
     SMTP_NOT_CONFIGURED_MESSAGE,
     SMTP_SEND_FAILED_MESSAGE,
@@ -77,7 +83,7 @@ from app.modules.chat.transcript_service import (
 )
 from app.i18n.core import _, get_locale_from_request
 from app.modules.chat.spam_check import screen_answered_turn
-from app.modules.webhooks.service import enqueue_webhook
+from app.modules.webhooks.exports import enqueue_webhook
 from app.modules.chat.visitor_identity import (
     IDENTITY_MISMATCH,
     verified_identity_email,
@@ -90,12 +96,12 @@ from app.modules.chat.attachment_service import (
     remove_attachment_files,
 )
 from app.modules.chat.prompt_templates import load_chat_prompt
-from app.modules.agents.prompt_templates import load_default_system_prompt
+from app.modules.agents.exports import load_default_system_prompt
 from app.middleware import get_request_client_ip
 from app.modules.chat.sse_utils import sse_event
 import os
 
-from app.modules.agents.deps import (
+from app.modules.agents.exports import (
     AGENT_PAUSED_DETAIL,
     IDENTITY_MISMATCH_DETAIL,
     RATE_LIMITED_MODE,

@@ -8,10 +8,13 @@ from typing import Optional, Sequence
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.modules.agents.models import Agent, AgentMember
-from app.modules.chat.models import ChatSession
+from app.modules.agents.exports import (
+    Agent,
+    AgentMember,
+)
+from app.modules.chat.exports import ChatSession
 from app.modules.leads.models import Lead
-from app.modules.users.models import AdminUser
+from app.modules.users.exports import AdminUser
 
 
 class LeadRepository:

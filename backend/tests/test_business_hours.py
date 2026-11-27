@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from app.modules.chat.business_hours import (
+from app.modules.chat.exports import (
     config_payload,
     is_online,
     next_transition,

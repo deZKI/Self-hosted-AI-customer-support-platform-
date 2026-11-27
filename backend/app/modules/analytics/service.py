@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any, Iterable, Optional
 
-from app.modules.chat.models import ChatSession
+from app.modules.chat.exports import ChatSession
 
 logger = logging.getLogger(__name__)
 

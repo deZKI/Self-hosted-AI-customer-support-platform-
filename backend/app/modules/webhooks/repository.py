@@ -12,7 +12,7 @@ from typing import Optional, Sequence
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.modules.agents.models import Agent
+from app.modules.agents.exports import Agent
 from app.modules.webhooks.models import WebhookDelivery
 
 

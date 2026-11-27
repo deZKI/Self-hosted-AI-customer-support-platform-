@@ -13,9 +13,9 @@ from sqlalchemy import delete, distinct, func, or_, select, update as sa_update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.agents.models import Agent, AgentMember, Procedure
-from app.modules.chat.models import ChatSession
-from app.modules.users.models import AdminUser
-from app.modules.workspaces.models import WorkspaceQuota
+from app.modules.chat.exports import ChatSession
+from app.modules.users.exports import AdminUser
+from app.modules.workspaces.exports import WorkspaceQuota
 
 
 class AgentRepository:

@@ -17,10 +17,13 @@ from sqlalchemy import select, update
 
 import app.core.database as database
 from app.core.encryption import encrypt_api_key
-from app.modules.agents.models import Agent
-from app.modules.chat.models import ChatMessage, ChatSession
-from app.modules.chat import answer_quality
-from app.modules.chat.answer_quality import (
+from app.modules.agents.exports import Agent
+from app.modules.chat.exports import (
+    ChatMessage,
+    ChatSession,
+)
+from app.modules.chat.exports import answer_quality
+from app.modules.chat.exports import (
     DEFAULT_EMPTY_ANSWER_REPLY,
     DEFAULT_RESTRICTED_REPLY,
     UNANSWERED_MIN_QUESTION_CHARS,
@@ -508,7 +511,7 @@ async def test_unanswered_queue_404s_for_another_workspace(
     client, default_agent_id, fake_qa_index
 ):
     """Проверка 9: чужая session/message — 404, не утечка 403."""
-    from app.modules.workspaces.models import Workspace
+    from app.modules.workspaces.exports import Workspace
 
     async with database.AsyncSessionLocal() as session:
         other = Workspace(name="Other Workspace", owner_email="other@example.com")

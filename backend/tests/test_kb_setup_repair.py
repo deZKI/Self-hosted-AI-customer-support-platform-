@@ -6,8 +6,8 @@ import pytest
 from sqlalchemy import select
 
 import app.core.database as database
-from app.modules.agents.models import Agent
-from app.modules.knowledge.models import KnowledgeBase
+from app.modules.agents.exports import Agent
+from app.modules.knowledge.exports import KnowledgeBase
 
 
 async def _kb_status(client, agent_id: str) -> dict:

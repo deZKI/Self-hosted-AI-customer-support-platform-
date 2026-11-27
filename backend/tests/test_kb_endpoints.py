@@ -6,8 +6,12 @@ import pytest
 from sqlalchemy import func, select
 
 import app.core.database as database
-from app.modules.agents.models import Agent
-from app.modules.knowledge.models import KbChunk, KbDocument, KnowledgeBase
+from app.modules.agents.exports import Agent
+from app.modules.knowledge.exports import (
+    KbChunk,
+    KbDocument,
+    KnowledgeBase,
+)
 
 
 def _create_payload(**overrides) -> dict:
@@ -350,7 +354,7 @@ async def test_bind_endpoint_is_super_admin_only(
 
 @pytest.mark.asyncio
 async def test_cross_workspace_kb_is_404(client, monkeypatch):
-    from app.modules.workspaces.models import Workspace
+    from app.modules.workspaces.exports import Workspace
 
     _patch_probe(monkeypatch, 1024)
 

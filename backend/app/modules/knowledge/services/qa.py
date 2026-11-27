@@ -166,7 +166,7 @@ class QaService:
 
         `max_qa_items` — лимит пар, считается по строкам, не по колонке-счётчику.
         """
-        from app.modules.workspaces.repository import WorkspaceRepository
+        from app.modules.workspaces.exports import WorkspaceRepository
 
         quota = await WorkspaceRepository(db).get_quota(workspace_id)
         if not quota or quota.max_qa_items is None:

@@ -23,13 +23,13 @@ from typing import Optional, Sequence
 from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.modules.agents.deps import require_agent_for_admin
-from app.modules.agents.models import Agent
-from app.modules.agents.repository import AgentRepository
-from app.modules.chat.models import ChatSession
+from app.modules.agents.exports import require_agent_for_admin
+from app.modules.agents.exports import Agent
+from app.modules.agents.exports import AgentRepository
+from app.modules.chat.exports import ChatSession
 from app.modules.leads.models import Lead
 from app.modules.leads.repository import LeadRepository
-from app.modules.users.models import AdminUser
+from app.modules.users.exports import AdminUser
 
 logger = logging.getLogger(__name__)
 

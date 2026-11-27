@@ -7,8 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from app.api.schemas import ChatRequest
-
+from app.modules.chat.exports import ChatRequest
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 REPO_ROOT = BACKEND_DIR.parent
 WIDGET_SOURCE = REPO_ROOT / "widget" / "src" / "BasjooWidget.tsx"

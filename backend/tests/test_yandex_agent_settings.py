@@ -8,7 +8,7 @@ import pytest
 
 from app.core import database
 from app.core.encryption import decrypt_api_key
-from app.modules.agents.models import Agent
+from app.modules.agents.exports import Agent
 
 
 @pytest.mark.asyncio

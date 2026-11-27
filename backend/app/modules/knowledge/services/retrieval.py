@@ -42,7 +42,7 @@ class KbRetrievalService:
             return []
 
         async with database.AsyncSessionLocal() as session:
-            from app.modules.agents.repository import AgentRepository
+            from app.modules.agents.exports import AgentRepository
 
             # 1. Агент, затем KB по Agent.kb_id (без join чужой модели в knowledge-repo)
             agent = await AgentRepository(session).get_by_id(agent_id)

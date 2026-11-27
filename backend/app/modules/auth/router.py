@@ -10,7 +10,7 @@ from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.ext.asyncio import AsyncSession
 from pydantic import BaseModel
 from app.core.database import get_db
-from app.modules.users.models import AdminUser
+from app.modules.users.exports import AdminUser
 from app.modules.auth.service import (
     AuthService,
     AuthError,

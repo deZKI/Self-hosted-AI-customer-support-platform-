@@ -4,9 +4,9 @@ import pytest
 import pytest_asyncio
 
 import app.core.database as database
-from app.modules.chat.router import replace_source_placeholders
+from app.modules.chat.exports import replace_source_placeholders
 from app.core.encryption import encrypt_api_key
-from app.modules.agents.models import Agent
+from app.modules.agents.exports import Agent
 
 
 @pytest_asyncio.fixture(autouse=True, loop_scope="function")
@@ -121,7 +121,7 @@ async def test_chat_messages_include_sources(public_client, default_agent_id):
 async def test_chat_stream_hides_internal_errors(
     public_client, default_agent_id, monkeypatch
 ):
-    from app.modules.chat import router as endpoints
+    from app.modules.chat.exports import router as endpoints
 
     async def broken_chat_completion(*args, **kwargs):
         raise RuntimeError("provider secret exploded")
@@ -403,9 +403,9 @@ async def test_support_takeover_and_send(
     client, support_client, default_agent_id, setup_test_db
 ):
     """Support user must be assigned to agent to see and takeover sessions."""
-    from app.modules.users.models import AdminUser
-    from app.modules.agents.models import AgentMember
-    from app.modules.auth.service import AuthService
+    from app.modules.users.exports import AdminUser
+    from app.modules.agents.exports import AgentMember
+    from app.modules.auth.exports import AuthService
     import app.core.database as database
     from sqlalchemy import select
 

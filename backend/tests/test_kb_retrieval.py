@@ -6,11 +6,14 @@ import pytest
 from sqlalchemy import select
 
 import app.core.database as database
-from app.modules.agents.models import Agent
-from app.modules.knowledge.models import KnowledgeBase
-from app.modules.workspaces.models import Workspace, WorkspaceQuota
-from app.modules.knowledge.services.retrieval import KbRetrievalService
-from app.modules.knowledge.services.kb import KbService
+from app.modules.agents.exports import Agent
+from app.modules.knowledge.exports import KnowledgeBase
+from app.modules.workspaces.exports import (
+    Workspace,
+    WorkspaceQuota,
+)
+from app.modules.knowledge.exports import KbRetrievalService
+from app.modules.knowledge.exports import KbService
 
 DIMENSION = 4
 

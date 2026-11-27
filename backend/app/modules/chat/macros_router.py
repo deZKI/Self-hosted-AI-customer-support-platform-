@@ -20,15 +20,15 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.modules.auth.router import require_chat_operator
-from app.api.schemas import (
+from app.modules.auth.exports import require_chat_operator
+from app.modules.chat.macro_entities import MacroPayload
+from app.modules.chat.macro_schemas import (
     MacroCreateRequest,
     MacroListResponse,
-    MacroPayload,
     MacroUpdateRequest,
 )
 from app.core.database import get_db
-from app.modules.users.models import AdminUser
+from app.modules.users.exports import AdminUser
 from app.modules.chat.models import ReplyMacro
 from app.modules.chat.repositories.macro_repository import MacroRepository
 

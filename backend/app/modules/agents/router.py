@@ -16,7 +16,7 @@ import os
 from app.core.database import get_db
 from app.core.config import settings
 from app.core.logging import safe_error_message
-from app.modules.auth.router import (
+from app.modules.auth.exports import (
     get_current_admin,
     require_admin_or_super_admin,
     require_chat_operator,
@@ -25,35 +25,35 @@ from app.modules.agents.models import Agent, Procedure
 from app.modules.agents.procedure_repository import ProcedureRepository
 from app.modules.agents.repository import AgentRepository
 from app.modules.agents.service import AgentService
-from app.modules.users.models import AdminUser
-from app.api.schemas import (
+from app.modules.users.exports import AdminUser
+from app.modules.agents.entities import (
     AgentConfig,
+    AgentMemberItem,
+    ProcedurePayload,
+)
+from app.modules.workspaces.exports import QuotaInfo
+from app.modules.agents.schemas import (
     AgentCreateRequest,
     AgentListResponse,
     AgentUpdateRequest,
     AgentMemberCreateRequest,
-    AgentMemberItem,
     AgentMemberListResponse,
     FixedFactsRequest,
     FixedFactsResponse,
     ModelsListRequest,
     ProcedureCreateRequest,
     ProcedureListResponse,
-    ProcedurePayload,
     ProcedureUpdateRequest,
-    QuotaInfo,
 )
 from app.core.encryption import decrypt_api_key
 from app.integrations.llm import get_llm_service
 from app.integrations.llm.exceptions import InvalidLLMConfigError, LLMError
-from app.modules.chat.business_hours import (
+from app.modules.chat.exports import (
     away_message as business_hours_away_message,
     config_payload as business_hours_config_payload,
     is_online,
 )
-from app.modules.chat.visitor_identity import (
-    identity_required,
-)
+from app.modules.chat.exports import identity_required
 
 from app.modules.agents.deps import (
     _non_empty_str,

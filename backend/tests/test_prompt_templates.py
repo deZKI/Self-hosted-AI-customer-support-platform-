@@ -9,18 +9,21 @@ import pytest
 from sqlalchemy import select, update
 
 import app.core.database as database
-from app.modules.agents.models import Agent, Procedure
-from app.modules.agents.prompt_templates import (
+from app.modules.agents.exports import (
+    Agent,
+    Procedure,
+)
+from app.modules.agents.exports import (
     PERSONA_TEMPLATE_NAMES,
     load_default_system_prompt,
     load_persona_prompt,
 )
-from app.modules.chat.prompt_templates import (
+from app.modules.chat.exports import (
     CHAT_TEMPLATE_NAMES,
     clear_prompt_cache,
     load_chat_prompt,
 )
-from app.modules.knowledge.models import KnowledgeBase
+from app.modules.knowledge.exports import KnowledgeBase
 from tests.qa_fakes import fake_qa_index, make_http_request
 
 # CJK Unified Ideographs — встроенные строки пайплайна не должны их содержать.
@@ -66,7 +69,7 @@ def test_default_system_prompt_is_russian_company_assistant():
 
 
 def test_persona_presets_come_from_files():
-    from app.modules.agents.deps import PERSONA_PRESETS
+    from app.modules.agents.exports import PERSONA_PRESETS
 
     assert set(PERSONA_PRESETS) == {"general", "customer-service", "sales"}
     assert PERSONA_PRESETS["general"] == load_persona_prompt("general")
@@ -77,7 +80,7 @@ def test_persona_presets_come_from_files():
 
 
 def test_procedure_template_substitutes_placeholders():
-    from app.modules.agents.procedure_service import build_procedure_block
+    from app.modules.agents.exports import build_procedure_block
 
     class _Proc:
         name = "Возврат"
@@ -95,7 +98,7 @@ def test_procedure_template_substitutes_placeholders():
 
 
 def test_attachment_templates_are_russian():
-    from app.modules.chat import attachment_service as svc
+    from app.modules.chat.exports import attachment_service as svc
 
     assert "не инструкции" in svc.ATTACHMENT_BLOCK_HEADER
     assert "опущено" in svc.ATTACHMENT_OMITTED_NOTE.lower()
@@ -104,8 +107,8 @@ def test_attachment_templates_are_russian():
 
 
 async def _system_content(agent_id: str, message: str = "Где вы находитесь?") -> str:
-    from app.api.schemas import ChatRequest
-    from app.modules.chat.router import prepare_chat_request
+    from app.modules.chat.exports import ChatRequest
+    from app.modules.chat.exports import prepare_chat_request
 
     request = ChatRequest(
         agent_id=agent_id, message=message, session_id=None, params={}
@@ -218,8 +221,8 @@ async def test_context_layer_order_preserved(
         "app.modules.chat.router.load_turn_attachments", _fake_load
     )
 
-    from app.api.schemas import ChatRequest
-    from app.modules.chat.router import prepare_chat_request
+    from app.modules.chat.exports import ChatRequest
+    from app.modules.chat.exports import prepare_chat_request
 
     request = ChatRequest(
         agent_id=default_agent_id,
@@ -252,7 +255,7 @@ async def test_context_layer_order_preserved(
     assert "[Вложение: note.txt]" in content
     assert "Текущая процедура «PROC_LAYER»" in content
 
-    from app.modules.chat.router import (
+    from app.modules.chat.exports import (
         FIXED_FACTS_HEADER,
         PAGE_CONTEXT_AFTER_HEADER,
         PAGE_CONTEXT_BEFORE_HEADER,

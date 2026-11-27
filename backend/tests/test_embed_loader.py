@@ -16,9 +16,9 @@ import pytest
 from sqlalchemy import select
 
 import app.core.database as database
-from app.modules.agents import router as endpoints_module
+from app.modules.agents.exports import router as endpoints_module
 from app.core.config import settings
-from app.modules.agents.models import Agent
+from app.modules.agents.exports import Agent
 from tests.qa_fakes import fake_qa_index  # noqa: F401  (QA search без сети)
 
 CONFIG_LITERAL = re.compile(
@@ -354,14 +354,13 @@ async def test_page_context_reaches_the_assembled_prompt(
     default_agent_id, fake_qa_index  # noqa: F811
 ):
     """Проверка 7: `before` and `after` land in the prompt, in their two slots."""
-    from app.modules.chat.router import (
+    from app.modules.chat.exports import (
         MAX_PAGE_CONTEXT_CHARS,
         PAGE_CONTEXT_AFTER_HEADER,
         PAGE_CONTEXT_BEFORE_HEADER,
         prepare_chat_request,
     )
-    from app.api.schemas import ChatRequest
-
+    from app.modules.chat.exports import ChatRequest
     await _set_agent(default_agent_id, fixed_facts="营业到 22:00。")
 
     request = ChatRequest(
@@ -399,7 +398,10 @@ async def test_page_context_reaches_the_assembled_prompt(
 
 @pytest.mark.asyncio
 async def test_page_context_is_capped_at_2000_characters(default_agent_id):
-    from app.modules.chat.router import MAX_PAGE_CONTEXT_CHARS, build_page_context_block
+    from app.modules.chat.exports import (
+        MAX_PAGE_CONTEXT_CHARS,
+        build_page_context_block,
+    )
 
     assert MAX_PAGE_CONTEXT_CHARS == 2000
     for header in ("BEFORE:", "AFTER:"):
@@ -410,7 +412,7 @@ async def test_page_context_is_capped_at_2000_characters(default_agent_id):
 
 @pytest.mark.asyncio
 async def test_empty_page_context_adds_no_block(default_agent_id):
-    from app.modules.chat.router import (
+    from app.modules.chat.exports import (
         PAGE_CONTEXT_AFTER_HEADER,
         PAGE_CONTEXT_BEFORE_HEADER,
         build_page_context_block,

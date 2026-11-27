@@ -10,12 +10,15 @@ import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import app.core.database as database
-from app.modules.agents.models import Agent
-from app.modules.knowledge.models import KbDocument
-from app.modules.workspaces.models import Workspace, WorkspaceQuota
+from app.modules.agents.exports import Agent
+from app.modules.knowledge.exports import KbDocument
+from app.modules.workspaces.exports import (
+    Workspace,
+    WorkspaceQuota,
+)
 from app.core.encryption import encrypt_api_key
-from app.modules.knowledge.services.retrieval import KbRetrievalService
-from app.modules.knowledge.services.kb import KbService
+from app.modules.knowledge.exports import KbRetrievalService
+from app.modules.knowledge.exports import KbService
 
 DIMENSION = 4
 
@@ -62,9 +65,8 @@ async def test_playground_chat_uses_kb_context_after_indexing():
     This test mocks the Qdrant layer to simulate indexed content without
     needing actual embedding/Qdrant infrastructure.
     """
-    from app.modules.chat.router import prepare_chat_request
-    from app.api.schemas import ChatRequest
-
+    from app.modules.chat.exports import prepare_chat_request
+    from app.modules.chat.exports import ChatRequest
     mock_agent = _agent_mock("agent_with_kb", "kb_456")
 
     chat_request = ChatRequest(
@@ -286,9 +288,8 @@ async def test_kb_ingestion_to_retrieval_regression_path():
     2. Failed ingestion is distinguishable from chat defects (no context injected for failed docs)
     3. Playground query proves the retrieval path was used by checking response content
     """
-    from app.modules.chat.router import prepare_chat_request
-    from app.api.schemas import ChatRequest
-
+    from app.modules.chat.exports import prepare_chat_request
+    from app.modules.chat.exports import ChatRequest
     # Use a unique phrase that would only appear from successfully indexed content
     unique_test_phrase = "KB_INGESTION_VERIFICATION_2024_UNIQUE_PHRASE"
 
@@ -378,9 +379,8 @@ async def test_chat_context_ignores_a_document_that_failed_ingestion():
     (the failed document never produced vectors), the retrieval seam returns [] and
     the system message says so instead of inventing content.
     """
-    from app.modules.chat.router import prepare_chat_request
-    from app.api.schemas import ChatRequest
-
+    from app.modules.chat.exports import prepare_chat_request
+    from app.modules.chat.exports import ChatRequest
     mock_agent = _agent_mock("agent_failed_ingestion", "kb_failed_789", 0.04)
 
     chat_request = ChatRequest(

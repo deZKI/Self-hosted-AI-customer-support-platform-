@@ -6,7 +6,7 @@ import pytest
 from sqlalchemy import select
 
 import app.core.database as database
-from app.modules.knowledge.models import QaItem
+from app.modules.knowledge.exports import QaItem
 from app.integrations.embeddings.document_parser import DocumentParser
 # `fake_qa_index` is the #39 in-memory Qdrant stand-in; importing it here
 # registers the fixture (it lives beside the tests, not in conftest).
@@ -233,8 +233,8 @@ async def test_create_helper_carries_keywords_on_the_correction_branch(
     revise-answer, not from `POST /qa-items` (which 409s), so it is exercised at
     the helper it lives in.
     """
-    from app.modules.knowledge.routers.qa import _create_qa_item
-    from app.modules.knowledge.models import KnowledgeBase
+    from app.modules.knowledge.exports import _create_qa_item
+    from app.modules.knowledge.exports import KnowledgeBase
 
     async with database.AsyncSessionLocal() as session:
         kb_row = await session.get(KnowledgeBase, bound_kb_id)

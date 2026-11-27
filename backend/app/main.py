@@ -30,15 +30,15 @@ from app.core.database import init_db
 from app.integrations.redis.service import close_redis, get_redis
 from app.middleware import RateLimitMiddleware, apply_cors_headers
 from app.middleware.rate_limit import apply_cors_headers as apply_early_cors_headers
-from app.modules.agents.router import router as agents_router
-from app.modules.analytics.router import router as analytics_router
-from app.modules.auth.router import router as auth_router
-from app.modules.chat.attachments_router import router as attachments_router
-from app.modules.chat.macros_router import router as macros_router
-from app.modules.chat.router import router as chat_router
-from app.modules.knowledge.routers import api_router as knowledge_api_router
+from app.modules.agents.exports import router as agents_router
+from app.modules.analytics.exports import router as analytics_router
+from app.modules.auth.exports import router as auth_router
+from app.modules.chat.exports import attachments_router as attachments_router
+from app.modules.chat.exports import macros_router as macros_router
+from app.modules.chat.exports import router as chat_router
+from app.modules.knowledge.exports import api_router as knowledge_api_router
 from app.schedulers import start_all_schedulers, stop_all_schedulers
-from app.modules.leads.router import router as leads_router
+from app.modules.leads.exports import router as leads_router
 from app.i18n.core import I18nMiddleware
 
 

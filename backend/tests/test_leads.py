@@ -9,7 +9,7 @@ import app.core.database as database
 
 
 async def _agent_id() -> str:
-    from app.modules.agents.models import Agent
+    from app.modules.agents.exports import Agent
 
     async with database.AsyncSessionLocal() as session:
         agent = (
@@ -35,7 +35,7 @@ async def _session_public_id(agent_id: str) -> str:
     return response.json()["session_id"]
 
 async def _lead_count() -> int:
-    from app.modules.leads.models import Lead
+    from app.modules.leads.exports import Lead
 
     async with database.AsyncSessionLocal() as session:
         rows = (await session.execute(select(Lead))).scalars().all()
@@ -76,7 +76,7 @@ async def test_submit_lead_stores_every_field(public_client):
 
     # Идентичность зеркалится на сессию — так читает транскрипт
     # email later uses as its recipient.
-    from app.modules.chat.models import ChatSession
+    from app.modules.chat.exports import ChatSession
 
     async with database.AsyncSessionLocal() as db:
         session = await db.scalar(
@@ -196,7 +196,7 @@ async def test_unknown_agent_is_404(public_client):
 @pytest.mark.asyncio(loop_scope="function")
 async def test_paused_agent_refuses_leads(public_client):
     """Paused-агент не принимает диалоги — лидов нет."""
-    from app.modules.agents.models import Agent
+    from app.modules.agents.exports import Agent
 
     agent_id = await _agent_id()
     async with database.AsyncSessionLocal() as db:
@@ -284,9 +284,12 @@ async def test_admin_list_requires_auth(public_client):
 @pytest.mark.asyncio(loop_scope="function")
 async def test_foreign_workspace_lead_is_404(public_client, client):
     """Lead из чужого workspace → как отсутствующий."""
-    from app.modules.agents.models import Agent
-    from app.modules.leads.models import Lead
-    from app.modules.workspaces.models import Workspace, WorkspaceQuota
+    from app.modules.agents.exports import Agent
+    from app.modules.leads.exports import Lead
+    from app.modules.workspaces.exports import (
+        Workspace,
+        WorkspaceQuota,
+    )
 
     async with database.AsyncSessionLocal() as db:
         other = Workspace(name="Other Workspace", owner_email="other@example.com")
@@ -342,7 +345,7 @@ async def test_prechat_submission_creates_one_lead(public_client):
         )
     assert first.status_code == 200, first.text
 
-    from app.modules.leads.models import Lead
+    from app.modules.leads.exports import Lead
 
     async with database.AsyncSessionLocal() as db:
         leads = (await db.execute(select(Lead))).scalars().all()

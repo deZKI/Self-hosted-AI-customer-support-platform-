@@ -21,10 +21,16 @@ async def test_support_denied_on_agent_endpoints(support_client, default_agent_i
 @pytest.mark.asyncio
 async def test_role_downgrade_deletes_all_agent_members(client, setup_test_db):
     """При понижении super_admin до admin удаляются ВСЕ AgentMember."""
-    from app.modules.users.models import AdminUser
-    from app.modules.agents.models import Agent, AgentMember
-    from app.modules.workspaces.models import Workspace, WorkspaceQuota
-    from app.modules.auth.service import AuthService
+    from app.modules.users.exports import AdminUser
+    from app.modules.agents.exports import (
+        Agent,
+        AgentMember,
+    )
+    from app.modules.workspaces.exports import (
+        Workspace,
+        WorkspaceQuota,
+    )
+    from app.modules.auth.exports import AuthService
     import app.core.database as database
     from sqlalchemy import select
 
@@ -130,8 +136,11 @@ async def test_role_downgrade_deletes_all_agent_members(client, setup_test_db):
 @pytest.mark.asyncio
 async def test_super_admin_create_agent_no_membership(client, setup_test_db):
     """super_admin при создании агента НЕ должен автоматически создавать AgentMember."""
-    from app.modules.users.models import AdminUser
-    from app.modules.agents.models import Agent, AgentMember
+    from app.modules.users.exports import AdminUser
+    from app.modules.agents.exports import (
+        Agent,
+        AgentMember,
+    )
     import app.core.database as database
     from sqlalchemy import select
 

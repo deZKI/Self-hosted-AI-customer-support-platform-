@@ -17,7 +17,7 @@ import hashlib
 
 import pytest
 
-from app.modules.auth import router as auth_module
+from app.modules.auth.exports import router as auth_module
 
 EXISTING_PASSWORD = "testpassword123"  # тестовый админ из conftest
 WRONG_PASSWORD = "definitely-not-the-password"
@@ -93,7 +93,7 @@ def _flush_redis_login_windows() -> None:
 
 async def _admin_email():
     import app.core.database as database
-    from app.modules.users.models import AdminUser
+    from app.modules.users.exports import AdminUser
     from sqlalchemy import select
 
     async with database.AsyncSessionLocal() as session:

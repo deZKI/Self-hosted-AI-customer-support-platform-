@@ -15,9 +15,9 @@ import pytest
 from sqlalchemy import select
 
 import app.core.database as database
-from app.modules.auth import router as auth_module
-from app.modules.users.models import AdminUser
-from app.modules.auth.service import AuthService
+from app.modules.auth.exports import router as auth_module
+from app.modules.users.exports import AdminUser
+from app.modules.auth.exports import AuthService
 
 EXISTING_PASSWORD = "testpassword123"  # тестовый админ из conftest
 NEW_PASSWORD = "brandnew-password-456"

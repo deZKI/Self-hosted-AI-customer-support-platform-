@@ -11,8 +11,13 @@ from typing import Any, Literal, Optional
 from fastapi import BackgroundTasks, HTTPException, Request, UploadFile, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.schemas import (
+from app.modules.knowledge.entities import (
     FileItem,
+    SourcesFileSummary,
+    SourcesURLSummary,
+    URLItem,
+)
+from app.modules.knowledge.schemas import (
     FileListResponse,
     FileUploadResponse,
     IndexRebuildRequest,
@@ -20,12 +25,9 @@ from app.api.schemas import (
     KbIndexStatusResponse,
     SiteCrawlRequest,
     SiteCrawlResponse,
-    SourcesFileSummary,
     SourcesSummaryResponse,
-    SourcesURLSummary,
     URLCancelResponse,
     URLCreateRequest,
-    URLItem,
     URLListResponse,
     URLRefetchRequest,
     URLRefetchResponse,

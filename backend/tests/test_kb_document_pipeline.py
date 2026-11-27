@@ -12,17 +12,24 @@ import pytest
 from sqlalchemy import select
 
 import app.core.database as database
-from app.modules.knowledge.models import KnowledgeBase, KbChunk, KbDocument
-from app.modules.workspaces.models import Workspace, WorkspaceQuota
+from app.modules.knowledge.exports import (
+    KnowledgeBase,
+    KbChunk,
+    KbDocument,
+)
+from app.modules.workspaces.exports import (
+    Workspace,
+    WorkspaceQuota,
+)
 import app.modules.knowledge.services.documents as kb_document_processor
 from app.integrations.embeddings.document_parser import DocumentParser
-from app.modules.knowledge.services.documents import (
+from app.modules.knowledge.exports import (
     PROCESSING_ERROR_MESSAGE_MAX_LENGTH,
     KbDocumentProcessor,
     get_embedding_api_key,
 )
 from app.core.encryption import encrypt_api_key
-from app.modules.knowledge.services.kb import KbService
+from app.modules.knowledge.exports import KbService
 
 DIMENSION = 6
 KB_EMBEDDING_KEY = "pipeline-embedding-key"
@@ -439,7 +446,7 @@ def test_get_embedding_api_key_reads_the_kb(tmp_path):
     assert get_embedding_api_key(None) is None
 
 def test_retrieval_service_imports():
-    from app.modules.knowledge.services.retrieval import KbRetrievalService
+    from app.modules.knowledge.exports import KbRetrievalService
 
     service = KbRetrievalService()
     assert service.parser is not None

@@ -10,10 +10,14 @@ import pytest
 from sqlalchemy import func, select
 
 import app.core.database as database
-from app.modules.agents.models import Agent
-from app.modules.knowledge.models import KbChunk, KbDocument, KnowledgeBase
-from app.modules.workspaces.models import Workspace
-from app.modules.knowledge.services.kb import KbService
+from app.modules.agents.exports import Agent
+from app.modules.knowledge.exports import (
+    KbChunk,
+    KbDocument,
+    KnowledgeBase,
+)
+from app.modules.workspaces.exports import Workspace
+from app.modules.knowledge.exports import KbService
 
 EMBED_DIMENSION = 1024
 
