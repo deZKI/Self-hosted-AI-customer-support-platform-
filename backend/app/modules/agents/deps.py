@@ -301,7 +301,7 @@ def build_agent_config(
         "system_prompt": agent.system_prompt,
         "model": agent.model,
         "temperature": agent.temperature,
-        "max_tokens": DEFAULT_AGENT_MAX_TOKENS,
+        "max_tokens": int(getattr(agent, "max_tokens", None) or DEFAULT_AGENT_MAX_TOKENS),
         "api_key_set": bool(api_key),
         "api_key_masked": mask_api_key(api_key),
         "api_base": agent.api_base,

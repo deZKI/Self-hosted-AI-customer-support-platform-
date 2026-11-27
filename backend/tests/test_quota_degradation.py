@@ -100,7 +100,7 @@ async def test_no_code_path_answers_429_for_a_message_count(
     The mock provider is fast, so this also exercises the old concurrency
     serialization (`check_quota` held a row lock) that no longer runs at all.
     """
-    from app.integrations.llm.service import MockLLMService
+    from app.integrations.llm import MockLLMService
 
     monkeypatch.setattr(
         "app.modules.chat.router.get_llm_service",
@@ -129,7 +129,7 @@ async def test_more_than_1500_messages_in_a_day_keeps_answering(
     The counter does not exist any more, so "more than 1500" is expressed as:
     the DB cannot even hold the number, and the turn still answers.
     """
-    from app.integrations.llm.service import MockLLMService
+    from app.integrations.llm import MockLLMService
 
     async with database.AsyncSessionLocal() as session:
         columns = {

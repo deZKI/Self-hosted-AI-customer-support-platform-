@@ -87,7 +87,8 @@ export type ProviderType =
 	| "tencentcloud"
 	| "moonshot"
 	| "aliyun_bailian"
-	| "siliconflow";
+	| "siliconflow"
+	| "yandex";
 
 export type EmbeddingProvider =
 	| "jina"

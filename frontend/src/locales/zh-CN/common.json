@@ -210,7 +210,8 @@
     "embedWhitelist": "https://example.com\nhttps://www.example.com",
     "question": "问题",
     "answer": "答案",
-    "csvFormat": "问题,答案\n如何重置密码?,点击忘记密码按钮..."
+    "csvFormat": "问题,答案\n如何重置密码?,点击忘记密码按钮...",
+    "yandexFolderId": "b1g…"
   },
   "labels": {
     "description": "描述",
@@ -335,8 +336,13 @@
     "aiProviderDesc": "选择您使用的AI服务商。",
     "openaiNative": "OpenAI (ChatGPT)",
     "openaiNativeDesc": "OpenAI官方接口，支持GPT-4o、GPT-4等模型",
-    "openaiCompatible": "自定义",
-    "openaiCompatibleDesc": "自定义AI服务商，需手动输入API地址和模型名称",
+    "openaiCompatible": "OpenAI Compatible",
+    "openaiCompatibleDesc": "任意 OpenAI 兼容接口：Base URL、API Key 与模型名",
+    "yandexGpt": "YandexGPT",
+    "yandexGptDesc": "Yandex Cloud AI Studio（OpenAI 兼容）",
+    "yandexFolderId": "Yandex Folder ID",
+    "yandexFolderIdDesc": "来自 Yandex Cloud 控制台的目录 ID，用作 x-folder-id / project。",
+    "maxTokens": "最大 Token 数",
     "googleDesc": "Google官方接口，支持Gemini Pro/Flash等模型",
     "volcengine": "火山引擎 (豆包)",
     "moonshot": "Moonshot (Kimi)",

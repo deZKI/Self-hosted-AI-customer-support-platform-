@@ -38,7 +38,9 @@ from app.api.schemas import (
     QuotaInfo,
 )
 from app.core.encryption import encrypt_api_key, decrypt_api_key
-from app.integrations.llm.service import get_llm_service
+from app.integrations.llm import get_llm_service
+from app.integrations.llm.exceptions import InvalidLLMConfigError, LLMError
+from app.integrations.llm.url_safety import validate_llm_base_url
 from app.modules.auth.service import AuthService
 from app.modules.chat.business_hours import (
     away_message as business_hours_away_message,
@@ -317,6 +319,16 @@ async def update_agent(
     if persona_type and persona_type in PERSONA_PRESETS:
         update_data["system_prompt"] = PERSONA_PRESETS[persona_type]
 
+    # SSRF guard for operator-supplied LLM base URLs (Authorization must not
+    # be sent to internal/metadata hosts). Empty api_base clears the field.
+    if "api_base" in update_data and update_data["api_base"]:
+        ok, reason = validate_llm_base_url(update_data["api_base"])
+        if not ok:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=reason,
+            )
+
     for field, value in update_data.items():
         # Every secret is Fernet-encrypted at rest; an empty string clears the
         # stored value, exactly like the primary key.
@@ -592,7 +604,7 @@ async def list_available_models(
 
     根据提供商类型和API Key获取可用的模型列表
     """
-    from app.integrations.llm.service import OpenAINativeProvider
+    from app.integrations.llm import OpenAINativeProvider
 
     api_key = request.api_key
 
@@ -657,6 +669,12 @@ async def test_ai_api(
         )
 
     try:
+        folder_id = None
+        if payload and payload.provider_config:
+            folder_id = payload.provider_config.get("folder_id") or payload.provider_config.get(
+                "yandex_folder_id"
+            )
+
         llm = get_llm_service(
             agent,
             use_mock=False,
@@ -670,24 +688,29 @@ async def test_ai_api(
             provider_type=payload.provider_type
             if payload and payload.provider_type is not None
             else agent.provider_type,
+            folder_id=folder_id,
         )
         messages = [{"role": "user", "content": "Hello"}]
 
-        # 尝试发送一个简单消息
         response_chunks = []
         async for chunk in llm.chat_completion(
             messages=messages, system_prompt="You are a helpful assistant.", stream=True
         ):
             response_chunks.append(chunk)
-            # 只取第一个chunk验证连接成功
             break
 
         return {"success": True, "message": "AI API connection successful"}
-    except Exception as e:
-        logger.error(f"AI API test failed: {e}")
+    except (InvalidLLMConfigError, LLMError, ValueError) as e:
+        logger.error("AI API test failed: %s", e)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"AI API test failed: {str(e)}",
+            detail=f"AI API test failed: {e}",
+        )
+    except Exception as e:
+        logger.error("AI API test failed: %s", e)
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="AI API test failed",
         )
 
 

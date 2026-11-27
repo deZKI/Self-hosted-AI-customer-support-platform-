@@ -12,7 +12,7 @@
 
 import pytest
 
-from app.integrations.llm.service import (
+from app.integrations.llm import (
     GOOGLE_OPENAI_BASE_URL,
     BaseLLMService,
     MockLLMService,
@@ -46,6 +46,7 @@ EXPECTED_DEFAULTS = {
     "moonshot": ("kimi-k3", "https://api.moonshot.cn/v1"),
     "siliconflow": ("deepseek-ai/DeepSeek-V4-Flash", "https://api.siliconflow.cn/v1"),
     "openai": ("gpt-6.1-sol", OPENAI_COMPAT_BASE_URL),
+    "yandex": ("gpt://test-folder/yandexgpt/latest", "https://ai.api.cloud.yandex.net/v1"),
 }
 
 # 旧模型 ID 不应再作为任何分支的默认值出现
@@ -67,6 +68,8 @@ RETIRED_MODELS = [
 def build(provider_type: str, **overrides) -> BaseLLMService:
     """按被测 provider 构造 service 实例（model=None 逼出分支默认值）。"""
     kwargs = {"api_key": API_KEY, "model": None, "provider_type": provider_type}
+    if provider_type == "yandex" and "folder_id" not in overrides:
+        kwargs["folder_id"] = "test-folder"
     kwargs.update(overrides)
     return get_llm_service(**kwargs)
 
@@ -150,18 +153,17 @@ def test_retired_model_ids_are_not_factory_defaults(retired):
     assert retired not in defaults
 
 
-def test_unknown_provider_type_still_falls_back_to_openai_compatible():
-    """else 分支保持原样：未知 provider 仍走 OpenAI 兼容默认值。"""
-    service = build("some_totally_unknown_provider")
+def test_unknown_provider_type_raises():
+    """Unknown provider_type must not silently fall back to OpenAI."""
+    from app.integrations.llm.exceptions import UnknownProviderError
 
-    assert isinstance(service, OpenAIProvider)
-    assert base_url_of(service) == OPENAI_COMPAT_BASE_URL
-    assert service.model == "gpt-6.1-sol"
+    with pytest.raises(UnknownProviderError):
+        build("some_totally_unknown_provider")
 
 
 @pytest.mark.parametrize(
     "provider_type",
-    sorted(set(EXPECTED_DEFAULTS) - {"openai_native"}),
+    sorted(set(EXPECTED_DEFAULTS) - {"openai_native", "yandex"}),
 )
 def test_explicit_model_and_api_base_override_defaults(provider_type):
     """用户显式配置的 model / api_base 不受默认值刷新影响。"""
@@ -172,6 +174,16 @@ def test_explicit_model_and_api_base_override_defaults(provider_type):
     )
 
     assert service.model == "user-chosen-model"
+    assert base_url_of(service) == "https://proxy.example.com/v1"
+
+
+def test_yandex_explicit_model_and_base_url_override():
+    service = build(
+        "yandex",
+        model="yandexgpt-lite/latest",
+        api_base="https://proxy.example.com/v1",
+    )
+    assert service.model == "gpt://test-folder/yandexgpt-lite/latest"
     assert base_url_of(service) == "https://proxy.example.com/v1"
 
 
@@ -230,3 +242,13 @@ def test_every_provider_the_database_can_store_has_its_own_branch():
             f"{provider_type} 落到了 else 分支（api.openai.com）"
         )
         assert provider_type in EXPECTED_DEFAULTS, f"{provider_type} 缺少默认值断言"
+
+
+def test_yandex_provider_uses_ai_studio_base_and_folder():
+    from app.integrations.llm import YandexProvider
+
+    service = build("yandex")
+    assert isinstance(service, YandexProvider)
+    assert service.folder_id == "test-folder"
+    assert service.model == "gpt://test-folder/yandexgpt/latest"
+    assert base_url_of(service) == "https://ai.api.cloud.yandex.net/v1"

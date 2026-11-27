@@ -40,7 +40,7 @@ from app.api.schemas import (
     SessionListItem,
     SessionListResponse,
 )
-from app.integrations.llm.service import get_llm_service
+from app.integrations.llm import get_llm_service
 from app.modules.auth.service import AuthService
 from app.modules.knowledge.retrieval import KbRetrievalService
 from app.modules.knowledge.qa import QaService
@@ -857,12 +857,23 @@ async def prepare_chat_request(
         messages.extend(conversation_history)
     messages.append({"role": "user", "content": request.message})
 
+    provider_config = getattr(agent, "provider_config", None) or {}
+    folder_id = None
+    if isinstance(provider_config, dict):
+        folder_id = provider_config.get("folder_id") or provider_config.get(
+            "yandex_folder_id"
+        )
+
+    # Keyword-only factory call: many tests monkeypatch with ``lambda **kwargs``.
     llm = get_llm_service(
         use_mock=use_mock_llm,
         api_key=agent_api_key,
         api_base=agent.api_base,
         model=agent.model,
-        provider_type=agent.provider_type,
+        provider_type=agent.provider_type
+        if isinstance(getattr(agent, "provider_type", None), str)
+        else None,
+        folder_id=folder_id if isinstance(folder_id, str) else None,
     )
 
     return {

@@ -183,14 +183,63 @@ sh deploy.sh
 | `PUBLIC_BASE_URL` | Внешний адрес, из которого собирается код вставки |
 | `ALLOWED_ORIGINS` | CORS. В production сузьте список |
 | `TRUSTED_PROXY_IPS` | Кто имеет право задавать `X-Forwarded-For`. В Compose по умолчанию `172.16.0.0/12` |
-| `SSRF_PROTECTION_ENABLED` | `false` по умолчанию. Включает запрет частных адресов при загрузке URL |
-| `DEEPSEEK_API_KEY` и ключи других провайдеров | Ключи LLM. Рабочие ключи задаются в консоли и хранятся зашифрованными |
+| `SSRF_PROTECTION_ENABLED` | `false` по умолчанию. Включает запрет частных адресов при загрузке URL и (вместе с доверенными хостами) для LLM `api_base` |
+| `LLM_TRUSTED_BASE_URL_HOSTS` | Список hostnames через запятую, которым разрешён LLM Base URL (локальные Ollama/vLLM), например `localhost,host.docker.internal` |
+| `DEEPSEEK_API_KEY` и ключи других провайдеров | Необязательные bootstrap-ключи. Рабочие ключи агентов задаются в консоли и хранятся зашифрованными |
 | `LOCAL_EMBEDDING_BASE_URL`, `LOCAL_EMBEDDING_MODEL` | Локальный провайдер эмбеддингов |
 | `REQUIRE_SECRET_KEY` | В production-сервисе Compose — отказ стартовать со сгенерированным секретом |
 | `SERVER_DOMAIN` | Канонический host для nginx |
 | `SCRAPLING_SERVICE_URL` | Адрес сервиса загрузки страниц |
 
 Не коммитьте `.env`.
+
+## Подключение LLM (YandexGPT и OpenAI Compatible)
+
+Ключи и параметры модели хранятся **на агенте** (Fernet), не в публичном конфиге виджета.
+
+### YandexGPT (Yandex Cloud AI Studio)
+
+1. В [Yandex Cloud](https://console.yandex.cloud/) создайте каталог и сервисный аккаунт с ролью `ai.languageModels.user`.
+2. Создайте API-ключ сервисного аккаунта. Скопируйте **Folder ID** каталога.
+3. В консоли агента выберите провайдер **YandexGPT** и заполните:
+
+| Поле | Пример |
+|---|---|
+| API Key | ключ сервисного аккаунта |
+| Folder ID | `b1g…` |
+| API Base URL | `https://ai.api.cloud.yandex.net/v1` |
+| Model | `yandexgpt/latest` (или полный URI `gpt://<folder_id>/yandexgpt/latest`) |
+| Temperature / Max tokens | по необходимости |
+
+Платформа отправляет запросы через OpenAI-совместимый `/v1/chat/completions`, добавляет `project` / `x-folder-id` и по умолчанию `x-data-logging-enabled: false` (запрос не логировать промпты на стороне Yandex; это **не** гарантия отсутствия обработки данных).
+
+Нажмите сохранение — при указании нового ключа выполняется **Test Connection**.
+
+### Универсальный OpenAI Compatible
+
+Выберите **OpenAI Compatible** и укажите Base URL, API Key и имя модели (DeepSeek, OpenRouter, локальный прокси, vLLM и т.п.). Отдельный класс на каждого поставщика не нужен: отличаются только URL и модель.
+
+Локальные LLM на `localhost` разрешены только если hostname указан в `LLM_TRUSTED_BASE_URL_HOSTS`.
+
+### Ручной live smoke test (платный вызов)
+
+Только с вашим ключом, без персональных данных:
+
+```bash
+export YANDEX_API_KEY=...
+export YANDEX_FOLDER_ID=...
+curl -sS https://ai.api.cloud.yandex.net/v1/chat/completions \
+  -H "Authorization: Bearer $YANDEX_API_KEY" \
+  -H "x-folder-id: $YANDEX_FOLDER_ID" \
+  -H "Content-Type: application/json" \
+  -d "{\"model\":\"gpt://$YANDEX_FOLDER_ID/yandexgpt/latest\",\"messages\":[{\"role\":\"user\",\"content\":\"ping\"}],\"max_tokens\":16}"
+```
+
+### Известные ограничения
+
+- Tool Calling / Skills пока не реализованы.
+- Учёт токенов берётся из ответа провайдера; если usage нет — данные не подставляются нулями.
+- Отключение логирования на стороне Yandex не означает полное отсутствие хранения/обработки на инфраструктуре провайдера.
 
 ## Виджет
 

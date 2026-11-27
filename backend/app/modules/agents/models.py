@@ -67,6 +67,7 @@ class Agent(Base):
             "aliyun_bailian",
             "siliconflow",
             "tencentcloud",
+            "yandex",
             name="llm_provider",
         ),
         nullable=True,

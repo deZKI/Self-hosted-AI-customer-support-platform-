@@ -168,14 +168,17 @@ def mock_llm_service(monkeypatch, request):
     if not integration_fixtures.intersection(set(request.fixturenames)):
         return
 
-    from app.integrations.llm.service import MockLLMService
+    from app.integrations.llm import MockLLMService
 
     def _mock_get_llm_service(*args, **kwargs):
         model = kwargs.get("model") or "mock-model"
         return MockLLMService(model=model)
 
     monkeypatch.setattr(
-        "app.integrations.llm.service.get_llm_service", _mock_get_llm_service
+        "app.integrations.llm.factory.get_llm_service", _mock_get_llm_service
+    )
+    monkeypatch.setattr(
+        "app.integrations.llm.get_llm_service", _mock_get_llm_service
     )
     monkeypatch.setattr("app.modules.chat.router.get_llm_service", _mock_get_llm_service)
     monkeypatch.setattr(

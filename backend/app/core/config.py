@@ -214,6 +214,10 @@ class Settings(BaseSettings):
     # exposed to untrusted users and guards its own metadata/internal network.
     ssrf_protection_enabled: bool = False
 
+    # Comma-separated hostnames trusted as LLM base URLs (local Ollama / vLLM).
+    # Without an entry here, localhost and private IPs are rejected for api_base.
+    llm_trusted_base_url_hosts: str = ""
+
     # The address visitors actually reach (#40). Every public, unauthenticated
     # surface — `/api/v1/config:public` and `/api/v1/agents/{id}/embed.js` —
     # answers with this origin when it is set, so a dashboard opened on

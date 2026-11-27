@@ -78,8 +78,10 @@ export default function AISettingsForm({
 		system_prompt: "",
 		model: "",
 		temperature: 0.7,
+		max_tokens: 1024,
 		api_key: "",
 		api_base: "",
+		folder_id: "",
 		provider_type: "deepseek" as ProviderType,
 		api_format: "openai" as ApiFormatType,
 		top_k: 8,
@@ -109,9 +111,9 @@ export default function AISettingsForm({
 	useEffect(() => {
 		onChatParamsChange?.({
 			temperature: formData.temperature,
-			max_tokens: agent?.max_tokens ?? 1024,
+			max_tokens: formData.max_tokens,
 		});
-	}, [agent?.max_tokens, formData.temperature, onChatParamsChange]);
+	}, [formData.max_tokens, formData.temperature, onChatParamsChange]);
 
 	useEffect(() => {
 		onSaveBusyChange?.(saving);
@@ -130,12 +132,17 @@ export default function AISettingsForm({
 			const personaType = (agentData.persona_type as PersonaType) || "custom";
 			setSelectedPersona(personaType);
 
+			const providerConfig = agentData.provider_config || {};
 			setFormData({
 				system_prompt: agentData.system_prompt || "",
 				model: agentData.model || DEFAULT_DEEPSEEK_MODEL,
 				temperature: agentData.temperature ?? 0.7,
+				max_tokens: agentData.max_tokens ?? 1024,
 				api_key: "",
 				api_base: agentData.api_base || "https://api.deepseek.com/v1",
+				folder_id: String(
+					providerConfig.folder_id || providerConfig.yandex_folder_id || "",
+				),
 				provider_type: agentData.provider_type || "deepseek",
 				api_format: (agentData.api_format as ApiFormatType) || "openai",
 				top_k: agentData.top_k ?? 8,
@@ -207,13 +214,22 @@ export default function AISettingsForm({
 		let aiKeyTestFailed = false;
 
 		try {
+			const nextProviderConfig: Record<string, string | number | boolean> = {
+				...(agent.provider_config || {}),
+			};
+			if (formData.provider_type === "yandex") {
+				nextProviderConfig.folder_id = formData.folder_id.trim();
+			}
+
 			const updateData: Partial<Agent> = {
 				system_prompt: formData.system_prompt,
 				model: formData.model,
 				temperature: formData.temperature,
+				max_tokens: formData.max_tokens,
 				api_base: formData.api_base,
 				provider_type: formData.provider_type,
 				api_format: formData.api_format,
+				provider_config: nextProviderConfig,
 				top_k: formData.top_k,
 				similarity_threshold: formData.similarity_threshold,
 				enable_context: formData.enable_context,
@@ -306,7 +322,9 @@ export default function AISettingsForm({
 		formData.system_prompt,
 		formData.model,
 		formData.temperature,
+		formData.max_tokens,
 		formData.api_base,
+		formData.folder_id,
 		formData.provider_type,
 		formData.api_format,
 		formData.top_k,
@@ -346,6 +364,8 @@ export default function AISettingsForm({
 				return "https://dashscope.aliyuncs.com/compatible-mode/v1";
 			case "siliconflow":
 				return "https://api.siliconflow.cn/v1";
+			case "yandex":
+				return "https://ai.api.cloud.yandex.net/v1";
 			case "openai":
 			default:
 				return "https://api.openai.com/v1";
@@ -379,6 +399,8 @@ export default function AISettingsForm({
 				return "qwen3.8-flash";
 			case "siliconflow":
 				return "deepseek-ai/DeepSeek-V4-Flash";
+			case "yandex":
+				return "yandexgpt/latest";
 			case "openai":
 			default:
 				return "gpt-6.1-sol";
@@ -579,6 +601,7 @@ export default function AISettingsForm({
 						<option value="siliconflow">
 							{t("labels.siliconflow", { defaultValue: "SiliconFlow" })}
 						</option>
+						<option value="yandex">{t("labels.yandexGpt")}</option>
 						<option value="openai">{t("labels.openaiCompatible")}</option>
 					</select>
 					{formData.provider_type === "siliconflow" && (
@@ -654,6 +677,47 @@ export default function AISettingsForm({
 						style={{ width: "100%", padding: 0, border: "none" }}
 					/>
 				</div>
+
+				{(formData.provider_type === "yandex" ||
+					formData.provider_type === "openai") && (
+					<div className="field">
+						<span className="field-label">
+							{t("labels.maxTokens")} ({formData.max_tokens})
+						</span>
+						<input
+							type="range"
+							aria-label={t("labels.maxTokens")}
+							min="64"
+							max="4096"
+							step="64"
+							value={formData.max_tokens}
+							onChange={(e) =>
+								setFormData({
+									...formData,
+									max_tokens: parseInt(e.target.value, 10),
+								})
+							}
+							style={{ width: "100%", padding: 0, border: "none" }}
+						/>
+					</div>
+				)}
+
+				{formData.provider_type === "yandex" && (
+					<div className="field">
+						<span className="field-label">{t("labels.yandexFolderId")}</span>
+						<input
+							className="input"
+							type="text"
+							aria-label={t("labels.yandexFolderId")}
+							value={formData.folder_id}
+							onChange={(e) =>
+								setFormData({ ...formData, folder_id: e.target.value })
+							}
+							placeholder={t("placeholders.yandexFolderId")}
+						/>
+						<span className="field-hint">{t("labels.yandexFolderIdDesc")}</span>
+					</div>
+				)}
 
 				<div className="field">
 					<span className="field-label">

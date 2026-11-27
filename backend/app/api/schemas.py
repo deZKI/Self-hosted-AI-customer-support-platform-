@@ -547,6 +547,7 @@ class AgentConfig(BaseModel):
             "moonshot",
             "aliyun_bailian",
             "siliconflow",
+            "yandex",
         ]
     ] = Field("openai", description="AI provider type")
     azure_endpoint: Optional[str] = Field(None, description="Azure OpenAI endpoint URL")
@@ -562,7 +563,8 @@ class AgentConfig(BaseModel):
     google_project_id: Optional[str] = Field(None, description="Google project ID")
     google_region: Optional[str] = Field(None, description="Google region")
     provider_config: Optional[Dict[str, Any]] = Field(
-        None, description="Provider-specific configuration"
+        None,
+        description="Provider-specific configuration (e.g. folder_id for YandexGPT)",
     )
     configuration_error: Optional[str] = Field(
         None,
@@ -701,6 +703,7 @@ class AgentUpdateRequest(BaseModel):
     system_prompt: Optional[str] = Field(None, min_length=1)
     model: Optional[str] = Field(None, min_length=1)
     temperature: Optional[float] = Field(None, ge=0, le=2)
+    max_tokens: Optional[int] = Field(None, ge=1, le=8192)
     api_key: Optional[str] = Field(None, min_length=0)
     api_base: Optional[str] = Field(None, min_length=1)
     provider_type: Optional[
@@ -718,6 +721,7 @@ class AgentUpdateRequest(BaseModel):
             "moonshot",
             "aliyun_bailian",
             "siliconflow",
+            "yandex",
         ]
     ] = Field(None, description="AI provider type")
     azure_endpoint: Optional[str] = Field(None, description="Azure OpenAI endpoint URL")
@@ -729,7 +733,8 @@ class AgentUpdateRequest(BaseModel):
     google_project_id: Optional[str] = Field(None, description="Google project ID")
     google_region: Optional[str] = Field(None, description="Google region")
     provider_config: Optional[Dict[str, Any]] = Field(
-        None, description="Provider-specific configuration"
+        None,
+        description="Provider-specific configuration (e.g. folder_id for YandexGPT)",
     )
     crawl_max_depth: Optional[int] = Field(
         None, ge=0, le=5, description="Crawl depth for site crawling"

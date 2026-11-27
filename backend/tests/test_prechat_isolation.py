@@ -28,7 +28,7 @@ def captured_prompts(monkeypatch):
     endpoints actually call — so the array captured is exactly the one built by
     `prepare_chat_request`, after every prompt layer has been composed.
     """
-    from app.integrations.llm.service import MockLLMService
+    from app.integrations.llm import MockLLMService
 
     captured = []
 

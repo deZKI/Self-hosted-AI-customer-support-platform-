@@ -210,7 +210,8 @@
     "embedWhitelist": "https://example.com\nhttps://www.example.com",
     "question": "Question",
     "answer": "Answer",
-    "csvFormat": "Question,Answer\nHow to reset password?,Click forgot password button..."
+    "csvFormat": "Question,Answer\nHow to reset password?,Click forgot password button...",
+    "yandexFolderId": "b1g…"
   },
   "labels": {
     "description": "Description",
@@ -335,8 +336,13 @@
     "aiProviderDesc": "Select your AI service provider.",
     "openaiNative": "OpenAI (ChatGPT)",
     "openaiNativeDesc": "Official OpenAI API, supports GPT-4o, GPT-4 models",
-    "openaiCompatible": "Custom",
-    "openaiCompatibleDesc": "Custom AI provider, requires manual API URL and model name",
+    "openaiCompatible": "OpenAI Compatible",
+    "openaiCompatibleDesc": "Any OpenAI-compatible API: Base URL, API Key and model name",
+    "yandexGpt": "YandexGPT",
+    "yandexGptDesc": "Yandex Cloud AI Studio (OpenAI-compatible)",
+    "yandexFolderId": "Yandex Folder ID",
+    "yandexFolderIdDesc": "Cloud folder ID from Yandex Cloud console. Used as x-folder-id / project.",
+    "maxTokens": "Max tokens",
     "googleDesc": "Official Google API, supports Gemini Pro/Flash models",
     "volcengine": "Volcengine (Doubao)",
     "moonshot": "Moonshot (Kimi)",
