@@ -1,14 +1,14 @@
-"""Tests for URL ingestion and index status.
+"""Индексация URL и статусы.
 
-Scrapling Service /discover Endpoint Tests:
-- The /discover endpoint in scrapling-service is tested directly via mocked HTTP calls.
-- These tests verify the BFS crawling behavior at the microservice level.
+Тесты эндпоинта Scrapling `/discover`:
+- вызов через подмену HTTP к scrapling-service;
+- проверка BFS-обхода на уровне микросервиса.
 
-Ensures that URL sources added from the admin UI:
-1. Progress from pending → fetching → success/error
-2. Content is indexed into the agent's tenant KB/Qdrant collection
-3. URLSource.is_indexed reflects the actual indexing state
-4. Index status is accurately reported to the UI
+Источники URL из админки:
+1. pending → fetching → success/error
+2. контент индексируется в KB/Qdrant агента
+3. `URLSource.is_indexed` отражает фактическую индексацию
+4. статус корректно доходит до UI
 """
 
 from datetime import datetime, timezone
@@ -20,39 +20,36 @@ import app.core.database as database
 from app.modules.agents.models import Agent
 from app.modules.knowledge.models import KbDocument, URLSource
 
-# Captured at import time, BEFORE the autouse `hermetic_url_network` fixture swaps
-# the module attribute for a no-network stand-in. Needed by the signature contract
-# test, which must see the function that is really shipped.
+# Захвачено при импорте, ДО того как autouse-фикстура `hermetic_url_network`
+# подменит атрибут модуля на заглушку без сети. Нужно тесту контракта сигнатуры,
+# который должен видеть реально поставляемую функцию.
 from app.modules.knowledge.url_service import process_url_refetch as _real_process_url_refetch
 
-# ========== Hermetic harness ==========
+# ========== Герметичный каркас ==========
 #
-# These tests drive routes that schedule *real* background work
-# (`process_url_refetch`, `process_index_rebuild`) and one route that fetches
-# synchronously (`urls:discover` -> SiteCrawler). Under httpx/ASGITransport a
-# BackgroundTasks callback runs inline before the response is returned, so any
-# un-stubbed hop reaches the outside world:
+# Тесты дергают маршруты, которые планируют *настоящую* фоновую работу
+# (`process_url_refetch`, `process_index_rebuild`), и один маршрут с синхронным
+# fetch (`urls:discover` -> SiteCrawler). Под httpx/ASGITransport колбэк
+# BackgroundTasks выполняется inline до ответа, поэтому любой незаглушенный
+# hop уходит вовне:
 #
 #   test -> urls:create -> process_url_refetch -> URLScraper.fetch
 #        -> ScraplingClient.fetch -> POST http://scrapling-service:8001/fetch
-#           (DNS failure -> 60 s connect timeout, then the same again from
-#            refetch, index:rebuild and crawl_site...)
+#           (DNS fail -> 60 с connect timeout, и снова от refetch, index:rebuild,
+#            crawl_site...)
 #
-# That is what made one `urls:create` test take ~122 s and the file ~10 min.
+# Из-за этого один тест `urls:create` занимал ~122 с, а файл — ~10 мин.
 #
-# The fixtures below make the file hermetic WITHOUT weakening any assertion:
-# * `hermetic_url_network` (autouse) replaces the background entry points at
-#   the module object the router imports them from, and stubs the HTTP layer of
-#   the scrapling client (fetch + discover) plus the embedding call, so neither
-#   the background task nor `urls:discover` can touch a socket.
-# * Nothing is asserted *through* these stubs; the tests that DO care about
-#   dispatch already re-patch `services.url_service.process_url_refetch`
-#   themselves and keep their `assert_called_once` checks.
-# * A socket guard turns any accidental outbound connection into an immediate,
-#   loud failure instead of a 60 s timeout, so a regression cannot silently
-#   reintroduce the slow path.
+# Фикстуры ниже делают файл герметичным БЕЗ ослабления assert'ов:
+# * `hermetic_url_network` (autouse) подменяет точки входа фона там, откуда их
+#   импортирует роутер, и stub'ит HTTP-слой scrapling (fetch + discover) плюс
+#   embedding, чтобы ни фон, ни `urls:discover` не трогали сокет.
+# * Через эти stub'и ничего не assert'ится; тесты про dispatch сами re-patch'ат
+#   `services.url_service.process_url_refetch` и держат `assert_called_once`.
+# * Socket guard превращает случайный исходящий connect в немедленный fail,
+#   а не 60-секундный timeout — регресс не вернёт медленный путь тихо.
 
-#: Canned body returned by the stubbed `ScraplingClient.fetch`.
+#: Заготовленное тело от заглушенного `ScraplingClient.fetch`.
 HERMETIC_PAGE = {
     "success": True,
     "title": "Hermetic Page",
@@ -64,9 +61,9 @@ HERMETIC_PAGE = {
     "metadata": {"status_code": 200, "final_url": "https://example.com/hermetic"},
 }
 
-#: Deterministic 8-dim embedding so Qdrant/collection code never sees a
-#: provider call. Width is irrelevant to these tests (`embedding_dimension` is
-#: only persisted, never compared against a live collection here).
+#: Детерминированный 8-мерный embedding, чтобы код Qdrant/collection не видел
+#: вызов провайдера. Размерность для этих тестов не важна (`embedding_dimension`
+#: только пишется в БД, с живой коллекцией не сравнивается).
 HERMETIC_EMBEDDING = [0.01] * 8
 
 
@@ -77,7 +74,7 @@ async def _hermetic_scrapling_fetch(self, url, *args, **kwargs):
 
 
 async def _hermetic_scrapling_discover(self, url, max_depth=1, max_pages=20):
-    """One-page discovery: the seed URL at depth 0, nothing else."""
+    """Одностраничный discover: только seed URL на depth 0."""
     return [(url, 0)]
 
 
@@ -86,31 +83,30 @@ async def _hermetic_embed_texts(self, texts, model, base_url, api_key=None):
 
 
 async def _hermetic_url_refetch(*args, **kwargs):
-    """Stand-in for `services.url_service.process_url_refetch` (no network)."""
+    """Замена `services.url_service.process_url_refetch` (без сети)."""
     return None
 
 
 async def _hermetic_index_rebuild(*args, **kwargs):
-    """Stand-in for `services.url_service.process_index_rebuild` (no network)."""
+    """Замена `services.url_service.process_index_rebuild` (без сети)."""
     return None
 
 
 async def _hermetic_site_crawl(*args, **kwargs):
-    """Stand-in for `services.url_service.process_site_crawl` (no network).
+    """Замена `services.url_service.process_site_crawl` (без сети).
 
-    `urls:crawl_site` dispatches it with `asyncio.create_task`, i.e. it is not a
-    BackgroundTasks callback and would otherwise keep running after the test.
+    `urls:crawl_site` запускает через `asyncio.create_task`, это не колбэк
+    BackgroundTasks — иначе задача жила бы после теста.
     """
     return None
 
 
 @pytest.fixture(autouse=True)
 def hermetic_url_network(monkeypatch):
-    """Deny outbound sockets and stub the fetch/embed seams for this module.
+    """Блокирует исходящие сокеты и stub'ит fetch/embed для всего модуля.
 
-    Applies to every test in this file. Nothing here asserts anything, so a
-    test that wants to check dispatch re-patches the seam itself (with
-    `unittest.mock.patch`, which wins because it is applied later).
+    Autouse на каждый тест файла. Само по себе ничего не assert'ит — тест про
+    dispatch позже накладывает свой patch (`unittest.mock.patch` побеждает).
     """
     import socket
 
@@ -118,23 +114,23 @@ def hermetic_url_network(monkeypatch):
     from app.integrations.embeddings.document_parser import DocumentParser
     from app.integrations.crawler.scrapling_client import ScraplingClient
 
-    # 1. HTTP layer of the scrapling microservice client (fetch + discover).
+    # 1. HTTP-слой клиента микросервиса scrapling (fetch + discover).
     monkeypatch.setattr(
         ScraplingClient, "fetch", _hermetic_scrapling_fetch, raising=True
     )
     monkeypatch.setattr(
         ScraplingClient, "discover_subpages", _hermetic_scrapling_discover, raising=True
     )
-    # `services.scraper.URLScraper` holds a client instance, so patching the
-    # class is enough for every `SiteCrawler` built inside a background task.
+    # `services.scraper.URLScraper` держит экземпляр клиента — patch класса
+    # достаточен для любого `SiteCrawler` из фоновой задачи.
     monkeypatch.setattr(scrapling_client_module, "_default_client", None)
 
-    # 2. Embedding provider call (OpenAI-compatible HTTP) used by the KB pipeline.
+    # 2. Вызов embedding-провайдера (OpenAI-совместимый HTTP) в пайплайне KB.
     monkeypatch.setattr(
         DocumentParser, "embed_texts", _hermetic_embed_texts, raising=True
     )
 
-    # 3. Background entry points, patched where the router imports them.
+    # 3. Точки входа фона — patch там, откуда их импортирует роутер.
     import app.modules.knowledge.url_service as url_service_module
 
     monkeypatch.setattr(
@@ -147,12 +143,10 @@ def hermetic_url_network(monkeypatch):
         url_service_module, "process_site_crawl", _hermetic_site_crawl, raising=True
     )
 
-    # 4. DNS: resolve only the synthetic hosts this file uses, to a fixed public
-    #    IP, so `validate_url_safe` still runs its real checks (scheme,
-    #    credentials, localhost, IP literals, blocked ranges) with no resolver
-    #    round-trip. Unknown hostnames are reported as unresolvable: fail-closed,
-    #    so a test that starts pointing at a real site breaks loudly instead of
-    #    quietly dialling the internet.
+    # 4. DNS: резолвим только синтетические хосты файла, без round-trip к
+    #    резолверу — `validate_url_safe` всё равно гоняет реальные проверки
+    #    (scheme, credentials, localhost, IP, блок-листы). Неизвестный hostname →
+    #    «не резолвится» (fail-closed): тест на реальный сайт падает громко.
     import app.integrations.crawler.url_safety as url_safety_module
 
     safe_test_hosts = {"example.com", "example1.com", "example2.com"}
@@ -169,9 +163,8 @@ def hermetic_url_network(monkeypatch):
         url_safety_module, "_resolve_and_check", _hermetic_resolve, raising=True
     )
 
-    # 5. Socket guard: fail fast instead of waiting out a connect timeout.
-    #    Local SQLite/Redis on 127.0.0.1 stay reachable so fixtures still work;
-    #    anything else raises immediately.
+    # 5. Socket guard: fail fast вместо connect timeout.
+    #    Локальные SQLite/Redis на 127.0.0.1 доступны для фикстур; остальное — сразу raise.
     real_connect = socket.socket.connect
     real_connect_ex = socket.socket.connect_ex
     allowed_hosts = {"127.0.0.1", "::1", "localhost"}
@@ -204,7 +197,7 @@ def hermetic_url_network(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_url_creation_returns_list_response_shape(client, default_agent_id, bound_kb_id):
-    """URL create endpoint should return URLListResponse shape with urls, total, quota."""
+    """Create URL отдаёт URLListResponse: urls, total, quota."""
     response = await client.post(
         f"/api/v1/knowledge-bases/{bound_kb_id}/urls:create",
         json={"urls": ["https://example.com/test1", "https://example.com/test2"]},
@@ -214,7 +207,7 @@ async def test_url_creation_returns_list_response_shape(client, default_agent_id
     )
     data = response.json()
 
-    # Should have URLListResponse shape
+    # Ожидаем форму URLListResponse
     assert "urls" in data
     assert "total" in data
     assert "quota" in data
@@ -226,8 +219,8 @@ async def test_url_creation_returns_list_response_shape(client, default_agent_id
 async def test_url_status_transitions_to_success_after_indexing(
     client, default_agent_id, bound_kb_id
 ):
-    """URL added for an agent should progress to success and be marked indexed."""
-    # Mock the URL fetching to avoid external calls
+    """Добавленный URL должен перейти в success и получить is_indexed."""
+    # Мокаем fetch URL, без внешних вызовов
     mock_page_result = {
         "url": "https://example.com/test-page",
         "title": "Test Page",
@@ -239,20 +232,20 @@ async def test_url_status_transitions_to_success_after_indexing(
     with patch("app.integrations.crawler.crawler.SiteCrawler.crawl_single_page") as mock_crawl:
         mock_crawl.return_value = type("Result", (), mock_page_result)()
 
-        # Create URL
+        # Создать URL
         response = await client.post(
             f"/api/v1/knowledge-bases/{bound_kb_id}/urls:create",
             json={"urls": ["https://example.com/test-page"]},
         )
         assert response.status_code == 200
 
-        # Trigger refetch/indexing
+        # Запускаем refetch/индексацию
         refetch_response = await client.post(
             f"/api/v1/knowledge-bases/{bound_kb_id}/urls:refetch",
-            json={"url_ids": [], "force": True},  # Empty = all URLs
+            json={"url_ids": [], "force": True},  # Пустой список = все URL
         )
 
-        # Refetch should return job info
+        # Refetch должен вернуть данные job
         assert refetch_response.status_code == 200, (
             f"Expected 200, got {refetch_response.status_code}: {refetch_response.text}"
         )
@@ -260,7 +253,7 @@ async def test_url_status_transitions_to_success_after_indexing(
         assert "job_id" in refetch_data
         assert refetch_data["status"] in ["queued", "running", "completed"]
 
-    # Verify URL was created in DB
+    # Проверяем, что URL создан в БД
     async with database.AsyncSessionLocal() as session:
         result = await session.execute(
             select(URLSource).where(
@@ -274,55 +267,55 @@ async def test_url_status_transitions_to_success_after_indexing(
 
 @pytest.mark.asyncio
 async def test_url_refetch_endpoint_exists(client, default_agent_id, bound_kb_id):
-    """URL refetch endpoint should exist and accept url_ids and force parameters."""
+    """Эндпоинт urls:refetch существует и принимает url_ids и force."""
     response = await client.post(
         f"/api/v1/knowledge-bases/{bound_kb_id}/urls:refetch",
         json={"url_ids": [], "force": False},
     )
-    # Should not be 404 - endpoint should exist
-    assert response.status_code != 404, "urls:refetch endpoint should exist"
+    # Не должно быть 404 — эндпоинт должен существовать
+    assert response.status_code != 404, "urls:refetch эндпоинт должен существовать"
 
 
 @pytest.mark.asyncio
 async def test_crawl_site_endpoint_exists(client, default_agent_id, bound_kb_id):
-    """URL crawl_site endpoint should exist and accept url, max_depth, max_pages."""
+    """Эндпоинт urls:crawl_site существует и принимает url, max_depth, max_pages."""
     response = await client.post(
         f"/api/v1/knowledge-bases/{bound_kb_id}/urls:crawl_site",
         json={"url": "https://example.com", "max_depth": 2, "max_pages": 10},
     )
-    # Should not be 404 - endpoint should exist
-    assert response.status_code != 404, "urls:crawl_site endpoint should exist"
+    # Не должно быть 404 — эндпоинт должен существовать
+    assert response.status_code != 404, "urls:crawl_site эндпоинт должен существовать"
 
 
 @pytest.mark.asyncio
 async def test_discover_urls_endpoint_exists(client, default_agent_id, bound_kb_id):
-    """URL discover endpoint should exist."""
+    """URL discover эндпоинт должен существовать."""
     response = await client.post(
         f"/api/v1/knowledge-bases/{bound_kb_id}/urls:discover?url=https%3A%2F%2Fexample.com&max_depth=1&max_pages=10",
     )
-    # Should not be 404 - endpoint should exist
-    assert response.status_code != 404, "urls:discover endpoint should exist"
+    # Не должно быть 404 — эндпоинт должен существовать
+    assert response.status_code != 404, "urls:discover эндпоинт должен существовать"
 
 
 @pytest.mark.asyncio
 async def test_index_rebuild_endpoint_exists(client, default_agent_id, bound_kb_id):
-    """Index rebuild endpoint should exist and accept force parameter."""
+    """Эндпоинт index:rebuild существует и принимает force."""
     response = await client.post(
         f"/api/v1/knowledge-bases/{bound_kb_id}/index:rebuild",
         json={"force": False},
     )
-    # Should not be 404 - endpoint should exist
-    assert response.status_code != 404, "index:rebuild endpoint should exist"
+    # Не должно быть 404 — эндпоинт должен существовать
+    assert response.status_code != 404, "index:rebuild эндпоинт должен существовать"
 
 
 @pytest.mark.asyncio
 async def test_index_status_endpoint_exists(client, default_agent_id, bound_kb_id):
-    """Index status endpoint should return status info."""
+    """Index status должен отдавать сведения о статусе."""
     response = await client.get(
         f"/api/v1/knowledge-bases/{bound_kb_id}/index:status",
     )
-    # Should not be 404 - endpoint should exist
-    assert response.status_code != 404, "index:status endpoint should exist"
+    # Не должно быть 404 — эндпоинт должен существовать
+    assert response.status_code != 404, "index:status эндпоинт должен существовать"
     assert response.status_code == 200, (
         f"Expected 200, got {response.status_code}: {response.text}"
     )
@@ -334,12 +327,12 @@ async def test_index_status_endpoint_exists(client, default_agent_id, bound_kb_i
 
 @pytest.mark.asyncio
 async def test_index_info_endpoint_exists(client, default_agent_id, bound_kb_id):
-    """Index info endpoint should return index metadata."""
+    """Index info должен отдавать метаданные индекса."""
     response = await client.get(
         f"/api/v1/knowledge-bases/{bound_kb_id}/sources:summary",
     )
-    # Should not be 404 - endpoint should exist
-    assert response.status_code != 404, "index:info endpoint should exist"
+    # Не должно быть 404 — эндпоинт должен существовать
+    assert response.status_code != 404, "index:info эндпоинт должен существовать"
     assert response.status_code == 200, (
         f"Expected 200, got {response.status_code}: {response.text}"
     )
@@ -352,38 +345,38 @@ async def test_index_info_endpoint_exists(client, default_agent_id, bound_kb_id)
 
 @pytest.mark.asyncio
 async def test_url_fetching_uses_url_safety(client, default_agent_id, bound_kb_id):
-    """URL fetching must go through url_safety validation."""
-    # URL validation happens at schema level during request parsing
-    # Valid URLs should be accepted, invalid should be rejected
+    """Fetch URL проходит валидацию url_safety."""
+    # Валидация URL на уровне схемы при разборе запроса
+    # Валидные принимаются, невалидные отклоняются
     with patch("app.api.schemas.validate_url_safe") as mock_validate:
         mock_validate.return_value = (True, "")
 
-        # Create URL
+        # Создать URL
         response = await client.post(
             f"/api/v1/knowledge-bases/{bound_kb_id}/urls:create",
             json={"urls": ["https://example.com/safe-url"]},
         )
         assert response.status_code == 200
 
-        # Verify safety check was called during schema validation
+        # Проверяем вызов safety при валидации схемы
         mock_validate.assert_called()
 
 
 @pytest.mark.asyncio
 async def test_url_fetching_blocks_unsafe_urls(client, default_agent_id, bound_kb_id):
-    """URL fetching should block unsafe URLs (localhost, private IPs)."""
+    """Fetch блокирует небезопасные URL (localhost, private IP)."""
     with patch("app.integrations.crawler.url_safety.validate_url_safe") as mock_validate:
         mock_validate.return_value = (False, "localhost is not allowed")
 
-        # Try to create unsafe URL
+        # Пробуем создать небезопасный URL
         response = await client.post(
             f"/api/v1/knowledge-bases/{bound_kb_id}/urls:create",
             json={"urls": ["http://localhost:8000/admin"]},
         )
 
-        # Should either reject at creation or mark as failed
+        # Либо отказ при создании, либо статус failed
         if response.status_code == 200:
-            # If accepted, URL should be marked as failed
+            # Если приняли — статус должен быть failed
             async with database.AsyncSessionLocal() as session:
                 result = await session.execute(
                     select(URLSource).where(
@@ -398,44 +391,43 @@ async def test_url_fetching_blocks_unsafe_urls(client, default_agent_id, bound_k
 
 @pytest.mark.asyncio
 async def test_task_lock_prevents_duplicate_indexing(client, default_agent_id):
-    """Task locking prevents INDEX_REBUILD during URL_CRAWL/URL_REFETCH.
+    """Блокировка не даёт INDEX_REBUILD во время URL_CRAWL/URL_REFETCH.
 
-    The task lock system prevents:
-    - INDEX_REBUILD while URL_CRAWL/URL_REFETCH/URL_FETCH is running
-    - URL_CRAWL/URL_REFETCH/URL_FETCH while INDEX_REBUILD is running
+    Task lock запрещает:
+    - INDEX_REBUILD пока идёт URL_CRAWL/URL_REFETCH/URL_FETCH
+    - URL_CRAWL/URL_REFETCH/URL_FETCH пока идёт INDEX_REBUILD
     """
     from app.integrations.redis.task_lock import task_lock, TaskType
 
-    # Acquire a URL_REFETCH lock
+    # Берём lock URL_REFETCH
     acquired, _ = await task_lock.acquire_task(
         default_agent_id, TaskType.URL_REFETCH, "refetch_agt_test_123"
     )
     assert acquired, "Should be able to acquire first task lock"
 
     try:
-        # Try to acquire INDEX_REBUILD while URL_REFETCH is running - should fail
+        # INDEX_REBUILD при активном URL_REFETCH — должен провалиться
         acquired2, error = await task_lock.acquire_task(
             default_agent_id, TaskType.INDEX_REBUILD, "rebuild_agt_test_456"
         )
-        # Should fail because URL_REFETCH is running
+        # Провал, пока URL_REFETCH занят
         assert not acquired2, (
             "Should not be able to acquire INDEX_REBUILD while URL_REFETCH is running"
         )
         assert "refetch" in error.lower() or "crawl" in error.lower() or "抓取" in error
     finally:
-        # Release the lock
+        # Освобождаем lock
         await task_lock.release_task(default_agent_id, "refetch_agt_test_123")
 
 
 @pytest.mark.asyncio
 async def test_url_content_upserts_to_qdrant(client, default_agent_id, bound_kb_id):
-    """URL content should be indexed via the document processor pipeline.
+    """Контент URL индексируется через document processor.
 
-    Note: The actual Qdrant upsert happens in a background task,
-    so we verify the pipeline was triggered by checking the refetch
-    endpoint returns success and creates a job.
+    Реальный upsert в Qdrant — в фоне; здесь проверяем, что refetch
+    вернул успех и создал job (пайплайн поставлен в очередь).
     """
-    # Create URL and trigger refetch - should succeed and queue job
+    # Создаём URL и refetch — успех и job в очереди
     with patch("app.integrations.crawler.crawler.SiteCrawler.crawl_single_page") as mock_crawl:
         mock_crawl.return_value = type(
             "Result",
@@ -449,14 +441,14 @@ async def test_url_content_upserts_to_qdrant(client, default_agent_id, bound_kb_
             },
         )()
 
-        # Create URL
+        # Создать URL
         create_response = await client.post(
             f"/api/v1/knowledge-bases/{bound_kb_id}/urls:create",
             json={"urls": ["https://example.com/test-content"]},
         )
         assert create_response.status_code == 200
 
-        # Trigger refetch
+        # Запуск refetch
         refetch_response = await client.post(
             f"/api/v1/knowledge-bases/{bound_kb_id}/urls:refetch",
             json={"url_ids": [], "force": True},
@@ -466,13 +458,13 @@ async def test_url_content_upserts_to_qdrant(client, default_agent_id, bound_kb_
         assert "job_id" in data
         assert data["status"] == "queued"
 
-        # Verify that refetch was queued (background processing handles actual indexing)
+        # Refetch в очереди; саму индексацию делает фон
 
 
 @pytest.mark.asyncio
 async def test_url_indexed_flag_reflects_success(client, default_agent_id, bound_kb_id):
-    """URLSource.is_indexed should be True when indexing succeeds."""
-    # Create a URL source with success status and is_indexed=True
+    """При успешной индексации URLSource.is_indexed == True."""
+    # URLSource со success и is_indexed=True
     async with database.AsyncSessionLocal() as session:
         url_source = URLSource(
             kb_id=bound_kb_id,
@@ -486,7 +478,7 @@ async def test_url_indexed_flag_reflects_success(client, default_agent_id, bound
         session.add(url_source)
         await session.commit()
 
-    # Verify sources:summary reflects the indexed count
+    # sources:summary отражает число проиндексированных
     response = await client.get(
         f"/api/v1/knowledge-bases/{bound_kb_id}/sources:summary",
     )
@@ -497,13 +489,12 @@ async def test_url_indexed_flag_reflects_success(client, default_agent_id, bound
 
 @pytest.mark.asyncio
 async def test_store_crawl_error_stores_error_message(client, default_agent_id, bound_kb_id):
-    """Test that _store_crawl_error correctly stores error message and sets status to failed.
+    """_store_crawl_error пишет ошибку в last_error и status failed.
 
-    This verifies the fix where _store_crawl_error was missing await on session.execute().
-    The function should:
-    1. Create a new URLSource record if one doesn't exist
-    2. Store the error message in last_error field
-    3. Set status to 'failed'
+    Фикс: не хватало await на session.execute().
+    1. Создать URLSource, если нет
+    2. last_error = текст ошибки
+    3. status = failed
     """
     from app.modules.knowledge.url_service import _store_crawl_error
 
@@ -511,7 +502,7 @@ async def test_store_crawl_error_stores_error_message(client, default_agent_id, 
     error_message = "Crawl failed: connection timeout"
 
     async with database.AsyncSessionLocal() as session:
-        # Call _store_crawl_error with the error
+        # Вызов _store_crawl_error с ошибкой
         await _store_crawl_error(
             session=session,
             kb_id=bound_kb_id,
@@ -520,7 +511,7 @@ async def test_store_crawl_error_stores_error_message(client, default_agent_id, 
         )
         await session.commit()
 
-    # Verify the URLSource was created with error details
+    # URLSource создан с деталями ошибки
     async with database.AsyncSessionLocal() as session:
         result = await session.execute(
             select(URLSource).where(
@@ -546,19 +537,14 @@ async def test_store_crawl_error_stores_error_message(client, default_agent_id, 
 
 @pytest.mark.asyncio
 async def test_store_crawl_error_updates_existing_url(client, default_agent_id, bound_kb_id):
-    """Test that _store_crawl_error updates an existing URLSource record.
-
-    When a URLSource already exists for the agent+normalized_url combination,
-    the function should update its status and last_error rather than creating
-    a duplicate.
-    """
+    """_store_crawl_error обновляет существующий URLSource, без дубликата."""
     from app.modules.knowledge.url_service import _store_crawl_error
 
     test_url = "https://example-existing-url.com/page"
     original_error = "Original error"
     new_error = "Updated crawl error"
 
-    # Create an existing URLSource
+    # Существующий URLSource в БД
     async with database.AsyncSessionLocal() as session:
         existing = URLSource(
             kb_id=bound_kb_id,
@@ -571,7 +557,7 @@ async def test_store_crawl_error_updates_existing_url(client, default_agent_id, 
         await session.commit()
         existing_id = existing.id
 
-    # Call _store_crawl_error to update the existing record
+    # _store_crawl_error обновляет существующую строку
     async with database.AsyncSessionLocal() as session:
         await _store_crawl_error(
             session=session,
@@ -581,7 +567,7 @@ async def test_store_crawl_error_updates_existing_url(client, default_agent_id, 
         )
         await session.commit()
 
-    # Verify the existing record was updated (not a new one created)
+    # Обновлена та же строка, без дубликата
     async with database.AsyncSessionLocal() as session:
         result = await session.execute(
             select(URLSource).where(
@@ -608,17 +594,13 @@ async def test_store_crawl_error_updates_existing_url(client, default_agent_id, 
 
 @pytest.mark.asyncio
 async def test_store_crawl_error_retrievable_via_url_list(client, default_agent_id, bound_kb_id):
-    """Test that errors stored by _store_crawl_error are visible in URL list endpoint.
-
-    This verifies the error is committed to the database and can be retrieved
-    through the normal API flow.
-    """
+    """Ошибки _store_crawl_error видны в urls:list после commit."""
     from app.modules.knowledge.url_service import _store_crawl_error
 
     test_url = "https://example-api-visible.com/page"
     error_message = "Site crawl failed: SSL certificate error"
 
-    # Store crawl error via the service function
+    # Ошибка crawl через сервисную функцию
     async with database.AsyncSessionLocal() as session:
         await _store_crawl_error(
             session=session,
@@ -628,12 +610,12 @@ async def test_store_crawl_error_retrievable_via_url_list(client, default_agent_
         )
         await session.commit()
 
-    # Retrieve via API endpoint
+    # Чтение через API
     response = await client.get(f"/api/v1/knowledge-bases/{bound_kb_id}/urls:list")
     assert response.status_code == 200
     data = response.json()
 
-    # Find the URL in the response
+    # Ищем URL в ответе
     url_item = next(
         (u for u in data["urls"] if u["url"] == test_url),
         None,
@@ -651,26 +633,22 @@ async def test_store_crawl_error_retrievable_via_url_list(client, default_agent_
 
 @pytest.mark.asyncio
 async def test_cancel_url_tasks_endpoint_exists(client, default_agent_id, bound_kb_id):
-    """URL cancel tasks endpoint should exist."""
+    """URL cancel tasks эндпоинт должен существовать."""
     response = await client.post(
         f"/api/v1/knowledge-bases/{bound_kb_id}/urls:cancel",
     )
-    # Should not be 404 - endpoint should exist
-    assert response.status_code != 404, "urls:cancel endpoint should exist"
+    # Не должно быть 404 — эндпоинт должен существовать
+    assert response.status_code != 404, "urls:cancel эндпоинт должен существовать"
 
 
 @pytest.mark.asyncio
 async def test_is_indexed_true_on_process_success(client, default_agent_id):
-    """When KbDocument.status is 'ready', is_indexed should be True.
-
-    This test verifies the fix logic: after process_document returns,
-    we check doc.status and only set is_indexed=True if status=='ready'.
-    """
+    """При doc.status ready → is_indexed True (логика после process_document)."""
     from app.modules.knowledge.models import KbDocument
     import uuid
 
     async with database.AsyncSessionLocal() as session:
-        # Ensure agent has KB
+        # У агента должна быть БЗ
         result = await session.execute(
             select(Agent).where(Agent.id == default_agent_id)
         )
@@ -678,20 +656,20 @@ async def test_is_indexed_true_on_process_success(client, default_agent_id):
         assert agent.kb_id is not None, "Fixture must bind a KB to the test agent"
         kb_id = agent.kb_id
 
-        # Create a KbDocument in "ready" status (simulating successful processing)
+        # KbDocument ready (успешная обработка)
         doc = KbDocument(
             id=str(uuid.uuid4()),
             kb_id=kb_id,
             filename="test.txt",
             file_size=100,
-            status="ready",  # Successful processing
+            status="ready",  # Успешная обработка
             chunk_count=2,
         )
         session.add(doc)
         await session.flush()
         doc_id = doc.id
 
-        # The logic from url_service.py: check doc status and set is_indexed
+        # Логика url_service: статус doc → is_indexed
         updated_doc = await session.get(KbDocument, doc_id)
         is_indexed = updated_doc.status == "ready"
 
@@ -702,17 +680,12 @@ async def test_is_indexed_true_on_process_success(client, default_agent_id):
 
 @pytest.mark.asyncio
 async def test_is_indexed_false_on_process_failure(client, default_agent_id):
-    """After process_document fails internally (KbDocument in error status),
-    url_source.is_indexed should remain False.
-
-    This test verifies the bug fix where is_indexed was unconditionally set to True
-    after process_document(), even when document processing failed internally.
-    """
+    """При внутреннем провале process_document is_indexed остаётся False (регресс фикса)."""
     from app.modules.knowledge.models import KbDocument
     from app.modules.knowledge.document_processor import KbDocumentProcessor
     import uuid
 
-    # Create URL source and ensure agent has KB
+    # Создать URL source and ensure agent has KB
     async with database.AsyncSessionLocal() as session:
         result = await session.execute(
             select(Agent).where(Agent.id == default_agent_id)
@@ -721,7 +694,7 @@ async def test_is_indexed_false_on_process_failure(client, default_agent_id):
         assert agent.kb_id is not None, "Fixture must bind a KB to the test agent"
         kb_id = agent.kb_id
 
-        # Create URL source
+        # Создать URL source
         url_source = URLSource(
             kb_id=kb_id,
             url="https://example.com/fail-page",
@@ -735,11 +708,11 @@ async def test_is_indexed_false_on_process_failure(client, default_agent_id):
         url_id = url_source.id
         await session.commit()
 
-    # Directly test the fix: create a doc and process it with a failing parser
+    # Прямой тест фикса: doc + падающий parser
     processor = KbDocumentProcessor()
 
     async with database.AsyncSessionLocal() as session:
-        # Create document record
+        # Запись документа
         doc = await processor.create_document_record(
             agent.workspace_id,
             kb_id,
@@ -748,22 +721,22 @@ async def test_is_indexed_false_on_process_failure(client, default_agent_id):
             source_agent_id=default_agent_id,
             db=session,
         )
-        # Set storage_path and file_type as url_service.py does
+        # storage_path/file_type как в url_service
         object.__setattr__(doc, "storage_path", "/tmp/test_fail.txt")
         object.__setattr__(doc, "file_type", "txt")
         await session.commit()
         doc_id = str(doc.id)
 
-    # Mock parse_with_retry to fail
+    # parse_with_retry падает
     with patch.object(
         processor.parser,
         "parse_with_retry",
         side_effect=Exception("Simulated parse failure"),
     ):
-        # Process the document - this should set status="error" internally
+        # process_document → status error
         await processor.process_document(doc_id, kb_id)
 
-    # Verify document is in error status
+    # Документ в error
     async with database.AsyncSessionLocal() as session:
         result = await session.execute(
             select(KbDocument).where(KbDocument.id == doc_id)
@@ -773,7 +746,7 @@ async def test_is_indexed_false_on_process_failure(client, default_agent_id):
             f"Expected doc status='error', got '{updated_doc.status}'"
         )
 
-        # Now test the fixed logic: re-query doc and set is_indexed based on status
+        # Фикс: is_indexed только при status ready
         is_indexed = updated_doc.status == "ready"
         assert is_indexed is False, (
             f"BUG: is_indexed should be False when doc status is '{updated_doc.status}', "
@@ -783,31 +756,21 @@ async def test_is_indexed_false_on_process_failure(client, default_agent_id):
 
 @pytest.mark.asyncio
 async def test_process_url_refetch_in_syntax(client, default_agent_id, bound_kb_id):
-    """Test that process_url_refetch compiles the SQL query correctly.
-
-    This test verifies the fix for the SQLAlchemy .in_() syntax error where
-    multiple positional arguments were passed instead of a list.
-
-    Before fix: URLSource.status.in_("pending", "success", "failed")
-    -> TypeError: ColumnOperators.in_() takes 2 positional arguments but 4 were given
-
-    After fix: URLSource.status.in_(["pending", "success", "failed"])
-    -> Compiles correctly to: status IN (?, ?, ?)
-    """
+    """process_url_refetch: SQL с .in_(list) компилируется (фикс TypeError на позиционных args)."""
     from sqlalchemy import select
     from app.modules.knowledge.models import URLSource
 
-    # Build the query the same way process_url_refetch does (after fix)
+    # Запрос как в process_url_refetch после фикса
     query = select(URLSource).where(
         URLSource.kb_id == bound_kb_id,
         URLSource.status.in_(["pending", "success", "failed"]),
     )
 
-    # Compile the query to verify it works
+    # Компиляция запроса
     compiled = query.compile(compile_kwargs={"literal_binds": True})
     sql_str = str(compiled)
 
-    # Verify the query contains the IN clause
+    # В SQL есть IN
     assert "IN" in sql_str.upper(), f"Query should contain IN clause: {sql_str}"
     assert "pending" in sql_str.lower(), f"Query should contain 'pending': {sql_str}"
     assert "success" in sql_str.lower(), f"Query should contain 'success': {sql_str}"
@@ -818,16 +781,13 @@ async def test_process_url_refetch_in_syntax(client, default_agent_id, bound_kb_
 
 @pytest.mark.asyncio
 async def test_in_operator_rejects_multiple_positional_args():
-    """Verify that .in_(arg1, arg2, arg3) raises TypeError.
-
-    This documents the bug pattern that was fixed.
-    """
+    """Документация бага: .in_(a,b,c) позиционно → TypeError."""
     from sqlalchemy import String
     from sqlalchemy.sql import column
 
     status_col = column("status", String)
 
-    # Multiple positional args should raise TypeError
+    # Несколько позиционных аргументов → TypeError
     with pytest.raises(TypeError) as exc_info:
         status_col.in_("pending", "success", "failed")
 
@@ -835,18 +795,10 @@ async def test_in_operator_rejects_multiple_positional_args():
 
 
 def test_crawl_page_result_accesses_status_code_from_metadata():
-    """Unit test: CrawlPageResult.status_code should be accessed via metadata dict.
-
-    This verifies the fix for the AttributeError where page_result.status_code
-    was accessed, but CrawlPageResult doesn't have that field - it should
-    be retrieved from page_result.metadata instead.
-
-    Before fix: page_result.status_code -> AttributeError
-    After fix: (page_result.metadata or {}).get("status_code") -> 200
-    """
+    """status_code у CrawlPageResult только через metadata (фикс AttributeError)."""
     from app.integrations.crawler.crawler import CrawlPageResult
 
-    # Create a CrawlPageResult with metadata containing status_code
+    # CrawlPageResult с status_code в metadata
     page_result = CrawlPageResult(
         url="https://example.com/test",
         title="Test Page",
@@ -858,25 +810,25 @@ def test_crawl_page_result_accesses_status_code_from_metadata():
         metadata={"status_code": 200, "final_url": "https://example.com/test"},
     )
 
-    # Verify CrawlPageResult does NOT have status_code attribute
+    # У CrawlPageResult нет прямого status_code
     assert (
         not hasattr(page_result, "status_code")
         or "status_code" not in page_result.__dict__
     ), "CrawlPageResult should not have a direct status_code attribute"
 
-    # Verify the CORRECT way to access status_code (via metadata)
+    # Правильный доступ — через metadata
     status_code = (page_result.metadata or {}).get("status_code")
     assert status_code == 200, (
         f"Expected status_code=200 from metadata, got {status_code}"
     )
 
-    # Verify final_url is accessible directly (it's a field on CrawlPageResult)
+    # final_url — поле CrawlPageResult
     final_url = page_result.url
     assert final_url == "https://example.com/test", (
         f"Expected url field, got {final_url}"
     )
 
-    # Simulate the fixed fetch_metadata construction
+    # Сборка fetch_metadata после фикса
     fetch_metadata = {
         "status_code": (page_result.metadata or {}).get("status_code"),
         "final_url": page_result.url,
@@ -890,20 +842,11 @@ def test_crawl_page_result_accesses_status_code_from_metadata():
 async def test_fetch_metadata_uses_metadata_dict_for_status_code(
     client, default_agent_id, bound_kb_id
 ):
-    """Integration test: URL refetch endpoint accepts requests and queues job.
-
-    This verifies the refetch endpoint accepts the request and queues a job.
-    The actual background processing is tested separately via unit tests.
-
-    Note: We don't test process_url_refetch directly here because it creates
-    its own AsyncSessionLocal session which uses a different database connection
-    than the test fixtures. Full integration testing of background tasks requires
-    a different approach (e.g., mocking background_tasks.add_task).
-    """
+    """Refetch принимает запрос и ставит job (фон тестируется отдельно; своя сессия)."""
     from app.integrations.crawler.crawler import CrawlPageResult
     from unittest.mock import patch
 
-    # Create URL source first via API
+    # Создать URL source first via API
     url = "https://example.com/test-metadata"
     create_response = await client.post(
         f"/api/v1/knowledge-bases/{bound_kb_id}/urls:create",
@@ -911,7 +854,7 @@ async def test_fetch_metadata_uses_metadata_dict_for_status_code(
     )
     assert create_response.status_code == 200
 
-    # Get the created URL's ID
+    # id созданного URL
     async with database.AsyncSessionLocal() as session:
         result = await session.execute(
             select(URLSource).where(
@@ -922,9 +865,9 @@ async def test_fetch_metadata_uses_metadata_dict_for_status_code(
         url_source = result.scalar_one()
         url_id = url_source.id
 
-    # Patch process_url_refetch to avoid database session issues in background task
+    # Patch refetch — отдельная сессия в фоне
     with patch("app.modules.knowledge.url_service.process_url_refetch") as mock_refetch:
-        # Call the refetch endpoint
+        # Вызов refetch
         refetch_response = await client.post(
             f"/api/v1/knowledge-bases/{bound_kb_id}/urls:refetch",
             json={"url_ids": [url_id], "force": True},
@@ -933,7 +876,7 @@ async def test_fetch_metadata_uses_metadata_dict_for_status_code(
         refetch_data = refetch_response.json()
         assert "job_id" in refetch_data
 
-        # Verify process_url_refetch was called (confirms the endpoint dispatches correctly)
+        # process_url_refetch вызван — dispatch верный
         mock_refetch.assert_called_once()
         call_kwargs = mock_refetch.call_args.kwargs
         assert call_kwargs["kb_id"] == bound_kb_id
@@ -944,17 +887,10 @@ async def test_fetch_metadata_uses_metadata_dict_for_status_code(
 
 @pytest.mark.asyncio
 async def test_create_urls_auto_dispatches_background_fetch(client, default_agent_id, bound_kb_id):
-    """create_urls endpoint should auto-dispatch background fetch for new URLs.
-
-    When URLs are created, the endpoint should:
-    1. Return a job_id in the response indicating background fetch was queued
-    2. URLs should transition from 'pending' status after background processing
-
-    This tests the fix for URLs getting stuck in 'pending' status.
-    """
+    """urls:create auto-dispatch: job_id в ответе (фикс зависания в pending)."""
     from unittest.mock import patch
 
-    # Mock process_url_refetch to verify it gets called
+    # Mock refetch для проверки вызова
     with patch("app.modules.knowledge.url_service.process_url_refetch") as mock_refetch:
         mock_refetch.return_value = None
 
@@ -968,7 +904,7 @@ async def test_create_urls_auto_dispatches_background_fetch(client, default_agen
         )
         data = response.json()
 
-        # Response should include job_id when auto-fetch is dispatched
+        # При auto-fetch в ответе job_id
         assert "job_id" in data, (
             f"create_urls should return job_id when auto-dispatching background fetch. "
             f"Got keys: {list(data.keys())}"
@@ -981,14 +917,10 @@ async def test_create_urls_auto_dispatches_background_fetch(client, default_agen
 
 @pytest.mark.asyncio
 async def test_clear_all_urls_response_schema(client, default_agent_id, bound_kb_id):
-    """Test that urls:clear_all returns message and deleted_count fields.
-
-    Frontend expects {message: string, deleted_count: number} but backend
-    was only returning {success: True}.
-    """
+    """urls:clear_all возвращает message и deleted_count (контракт фронта)."""
     import uuid
 
-    # Create some URLs first, plus the two documents their ingestion produced.
+    # Два URL и два doc после ingestion
     url_data = {"urls": ["https://example1.com", "https://example2.com"]}
     create_response = await client.post(
         f"/api/v1/knowledge-bases/{bound_kb_id}/urls:create",
@@ -1013,12 +945,12 @@ async def test_clear_all_urls_response_schema(client, default_agent_id, bound_kb
             )
         await session.commit()
 
-    # Clear all URLs
+    # clear_all
     response = await client.post(f"/api/v1/knowledge-bases/{bound_kb_id}/urls:clear_all")
     assert response.status_code == 200
     data = response.json()
 
-    # Assert response has expected fields matching frontend expectation
+    # Поля message/deleted_count для фронта
     assert "message" in data, (
         f"Response missing 'message' field. Got: {list(data.keys())}"
     )
@@ -1028,7 +960,7 @@ async def test_clear_all_urls_response_schema(client, default_agent_id, bound_kb
     assert isinstance(data["message"], str), "message should be a string"
     assert isinstance(data["deleted_count"], int), "deleted_count should be an int"
     # `deleted_count` is the number of KB documents removed (the expensive side
-    # effect), and both URLs are reported separately.
+    # deleted_count — документы; URL — отдельно.
     assert data["deleted_count"] == 2, (
         f"Expected deleted_count=2, got {data['deleted_count']}"
     )
@@ -1039,7 +971,7 @@ async def test_clear_all_urls_response_schema(client, default_agent_id, bound_kb
 async def test_clear_all_urls_does_not_touch_another_kb(
     client, bound_kb_id, unbound_kb_id
 ):
-    """Clearing one knowledge base leaves another base's URLs and documents."""
+    """Очистка одной KB не трогает URL/документы другой."""
     from app.modules.knowledge.models import KbDocument, URLSource
 
     async with database.AsyncSessionLocal() as session:
@@ -1089,23 +1021,15 @@ async def test_clear_all_urls_does_not_touch_another_kb(
         assert kept_urls, "the other knowledge base keeps its URL rows"
 
 
-# ========== KB Indexing Diagnostics Gap Tests ==========
-# These tests expose the gap where URL responses do not include enough
-# diagnostic information about KB processing status.
+# ========== Диагностика индексации KB (GAP-тесты) ==========
+# Показывают пробел: в ответах по URL мало диагностики статуса обработки KB.
 
 
 @pytest.mark.asyncio
 async def test_url_list_exposes_indexing_error_for_fetch_success_process_failure(
     client, default_agent_id
 , bound_kb_id):
-    """When URL fetch succeeds but KB processing fails, API should expose error.
-
-    GAP: Currently URLSource.last_error is only set on fetch failures.
-    When fetch succeeds but document processing fails, error is only in
-    KbDocument.error_message and not visible in URL list response.
-
-    Expected: URL list should include indexing_error field.
-    """
+    """GAP: при успешном fetch и провале KB — indexing_error в urls:list."""
     import uuid
 
     async with database.AsyncSessionLocal() as session:
@@ -1116,21 +1040,21 @@ async def test_url_list_exposes_indexing_error_for_fetch_success_process_failure
         assert agent.kb_id is not None, "Fixture must bind a KB to the test agent"
         kb_id = agent.kb_id
 
-        # Create URL: fetch succeeded, but indexing failed
+        # Создать URL: fetch succeeded, but indexing failed
         url_source = URLSource(
             kb_id=kb_id,
             url="https://example.com/fetch-ok-index-fail",
             normalized_url="https://example.com/fetch-ok-index-fail",
             status="success",  # Fetch worked
-            is_indexed=False,  # But indexing failed
+            is_indexed=False,  # Но индексация упала
             title="Fetch OK Index Fail",
             content="Content fetched successfully",
-            last_error=None,  # No fetch error
+            last_error=None,  # Нет ошибки fetch
         )
         session.add(url_source)
         await session.flush()
 
-        # Create KbDocument with error (simulating failed processing)
+        # KbDocument error (провал обработки)
         doc = KbDocument(
             id=str(uuid.uuid4()),
             kb_id=kb_id,
@@ -1158,8 +1082,8 @@ async def test_url_list_exposes_indexing_error_for_fetch_success_process_failure
     assert url_item["status"] == "success"
     assert url_item["is_indexed"] is False
 
-    # EXPECTED: URL should expose indexing error when fetch succeeded but indexing failed
-    # This assertion documents the GAP - it will FAIL until the API is enhanced
+    # ОЖИДАНИЕ (GAP): indexing_error при успешном fetch и провале KB
+    # Assert фиксирует GAP до доработки API
     assert "indexing_error" in url_item, (
         "GAP: URLItem should expose indexing_error field when fetch succeeded "
         "but KB processing failed. Current: error only in KbDocument.error_message, "
@@ -1172,14 +1096,7 @@ async def test_url_list_exposes_indexing_error_for_fetch_success_process_failure
 
 @pytest.mark.asyncio
 async def test_url_list_exposes_indexing_status_field(client, default_agent_id, bound_kb_id):
-    """URL list should expose explicit indexing_status field.
-
-    GAP: Current URLItem only has status (fetch) and is_indexed (bool).
-    Cannot distinguish between 'still processing' vs 'processing failed'.
-
-    Expected: URLItem should have indexing_status with values:
-    'pending'|'processing'|'ready'|'error'
-    """
+    """GAP: явное поле indexing_status (pending|processing|ready|error)."""
     import uuid
 
     async with database.AsyncSessionLocal() as session:
@@ -1189,7 +1106,7 @@ async def test_url_list_exposes_indexing_status_field(client, default_agent_id, 
         agent = result.scalar_one()
         assert agent.kb_id is not None, "Fixture must bind a KB to the test agent"
 
-        # Create URL being processed
+        # Создать URL being processed
         url_source = URLSource(
             kb_id=agent.kb_id,
             url="https://example.com/processing",
@@ -1209,8 +1126,8 @@ async def test_url_list_exposes_indexing_status_field(client, default_agent_id, 
     )
     assert url_item is not None
 
-    # EXPECTED: explicit indexing_status field
-    # This assertion documents the GAP
+    # ОЖИДАНИЕ (GAP): поле indexing_status
+    # Assert фиксирует GAP
     assert "indexing_status" in url_item, (
         "GAP: URLItem should expose indexing_status field with explicit values "
         "('pending'|'processing'|'ready'|'error') to distinguish processing state "
@@ -1221,24 +1138,20 @@ async def test_url_list_exposes_indexing_status_field(client, default_agent_id, 
     )
 
 
-# ========== kb-scoped service contract (url-svc lane) ==========
-# These are the unit-level contracts of this lane: `process_url_refetch` is
-# keyword-only and KB-scoped, and the scheduler has a never-fetched catch-all
-# that is independent of `enable_auto_fetch` and never retries `failed` rows.
+# ========== Контракт kb-scoped (полоса url-svc) ==========
+# Unit-контракты: `process_url_refetch` только keyword-only и kb-scoped;
+# у планировщика catch-all для never-fetched не смотрит на enable_auto_fetch
+# и не ретраит failed.
 
 @pytest.mark.asyncio
 async def test_process_url_refetch_signature_is_keyword_only_and_kb_scoped():
-    """`process_url_refetch` must only be callable with the frozen keywords.
-
-    Guards the contract §4 (api-surface) and the seed build against: positional
-    calls or an `agent_id` spelling have to fail immediately, not at fetch time.
-    """
+    """process_url_refetch — только frozen keyword-only kwargs (контракт §4)."""
     import inspect
 
     import app.modules.knowledge.url_service as url_service_module
 
-    # The autouse fixture replaces the module attribute with a stub; the real
-    # function is the one imported at collection time.
+    # Autouse подменяет атрибут; реальная
+    # функция — импорт при collection.
     assert (
         url_service_module.process_url_refetch is not _real_process_url_refetch
     ), "hermetic harness should still be stubbing the background entry point"
@@ -1258,11 +1171,7 @@ async def test_process_url_refetch_signature_is_keyword_only_and_kb_scoped():
 
 
 def _stub_task_lock(monkeypatch):
-    """Neutralise the real (module-global) task lock for scheduler dispatch tests.
-
-    Stubbing via monkeypatch is hermetic: it is undone on teardown, so a later test
-    in this process never sees a lock left held by this one.
-    """
+    """Stub module-global task lock для тестов планировщика (hermetic teardown)."""
     from app.integrations.redis.task_lock import task_lock
 
     async def _acquired(agent_id, task_type, task_id):
@@ -1278,16 +1187,11 @@ def _stub_task_lock(monkeypatch):
 async def test_scheduler_catch_all_fetches_never_fetched_pending_rows(
     default_agent_id, bound_kb_id, monkeypatch
 ):
-    """A `pending` + `last_fetch_at IS NULL` row is fetched even with auto-fetch OFF.
-
-    This is the product fix for "the example URL never leaves pending": the seed
-    may fail to take the lock, the process may die after commit, ... none of that
-    is a user preference, so the catch-all must not look at `enable_auto_fetch`.
-    """
+    """Catch-all: pending + last_fetch_at IS NULL fetchится даже при auto-fetch OFF."""
     from app.modules.knowledge.scheduler import URLFetchScheduler
 
-    # `services.scheduler` binds the sessionmaker once at import time; this suite
-    # reconfigures `database.AsyncSessionLocal` per test, so point it at the live one.
+    # scheduler биндит sessionmaker при импорте; suite
+    # перенастраивает AsyncSessionLocal — указываем на живой.
     monkeypatch.setattr(
         "app.modules.knowledge.scheduler.AsyncSessionLocal", database.AsyncSessionLocal
     )
@@ -1304,7 +1208,7 @@ async def test_scheduler_catch_all_fetches_never_fetched_pending_rows(
             last_fetch_at=None,
         )
         session.add(pending)
-        # A failed row and an already-fetched pending row must both be ignored.
+        # failed и уже fetched pending — игнор.
         session.add(
             URLSource(
                 kb_id=bound_kb_id,
@@ -1333,8 +1237,8 @@ async def test_scheduler_catch_all_fetches_never_fetched_pending_rows(
     async def _record(**kwargs):
         calls.append(kwargs)
 
-    # Hermetic lock: the real one is module-global and would leak into later
-    # tests in this same pytest process if it were acquired for real.
+    # Hermetic lock: иначе module-global lock утекает в
+    # следующие тесты процесса.
     _stub_task_lock(monkeypatch)
 
     with patch("app.modules.knowledge.scheduler.process_url_refetch", side_effect=_record):
@@ -1358,7 +1262,7 @@ async def test_scheduler_catch_all_fetches_never_fetched_pending_rows(
 async def test_scheduler_recurring_refetch_is_scoped_to_bound_kb(
     default_agent_id, bound_kb_id, monkeypatch
 ):
-    """The stale-success path queries `URLSource.kb_id`, never an agent column."""
+    """Путь stale-success фильтрует по URLSource.kb_id, не по agent."""
     from app.modules.knowledge.scheduler import URLFetchScheduler
 
     monkeypatch.setattr(
@@ -1406,11 +1310,11 @@ async def test_scheduler_recurring_refetch_is_scoped_to_bound_kb(
     assert calls[0]["source_agent_id"] is None, calls
 
 
-# ========== Scrapling Service /discover Endpoint Tests ==========
+# ========== Тесты Scrapling /discover ==========
 
 
 def _scrapling_main_path():
-    """Locate `scrapling-service/main.py` without assuming one absolute checkout."""
+    """Ищет scrapling-service/main.py без фиксированного пути checkout."""
     import os
     from pathlib import Path
 
@@ -1430,7 +1334,7 @@ def _scrapling_main_path():
 
 
 def _install_scrapling_import_shims() -> None:
-    """Provide the third-party modules `scrapling-service` imports.
+    """Shim зависимостей, которые импортирует `scrapling-service`.
 
     The service's own requirements (`bs4`, `readability-lxml`, `curl_cffi`) are not
     installed in the backend test image, and the service is not part of this suite's
@@ -1468,7 +1372,7 @@ def _install_scrapling_import_shims() -> None:
                     if not href or el.get("href")
                 ]
 
-            # Attributes `_resolve_title` probes on the real BeautifulSoup.
+            # Атрибуты, которые трогает `_resolve_title` у BeautifulSoup.
             h1 = None
             title = None
 
@@ -1514,13 +1418,13 @@ def _install_scrapling_import_shims() -> None:
 
 
 def _import_scrapling_module():
-    """Import scrapling-service/main.py with shimmed dependencies."""
+    """Импорт scrapling-service/main.py с shim-зависимостями."""
     import sys
     import importlib.util
 
     _install_scrapling_import_shims()
 
-    # Use a unique module name to avoid conflicts
+    # Уникальное имя модуля без коллизий
     module_name = f"scrapling_test_{id(_import_scrapling_module)}"
     scrapling_path = _scrapling_main_path()
     if scrapling_path is None:
@@ -1538,23 +1442,16 @@ def _import_scrapling_module():
 
 @pytest.mark.asyncio
 async def test_scrapling_discover_returns_urls_at_multiple_depths():
-    """Test that Scrapling /discover endpoint returns URLs at multiple depths via BFS.
+    """Scrapling /discover: BFS отдаёт URL на depth 0..max_depth.
 
-    This test verifies the fix for recursive depth crawling. The old implementation
-    only returned depth=1 links from the start page. The new BFS implementation
-    should return URLs at depth=0, 1, 2, etc. up to max_depth.
-
-    Test structure:
-    - Root page (depth=0): https://example.com/
-    - Level 1 pages (depth=1): /about, /products
-    - Level 2 pages (depth=2): /products/item1, /products/item2
-
-    Expected: discover endpoint returns URLs at depths 0, 1, and 2.
+    Фикс рекурсивного обхода: раньше только depth=1 со стартовой страницы.
+    Структура: корень → /about, /products → item1, item2.
+    Ожидание: depth 0, 1 и 2 в ответе.
     """
     from unittest.mock import patch, MagicMock
     import httpx
 
-    # HTML for root page (depth=0) - links to level 1
+    # HTML корня (depth=0) → level 1
     root_html = """
     <html>
         <head><title>Root Page</title></head>
@@ -1566,7 +1463,7 @@ async def test_scrapling_discover_returns_urls_at_multiple_depths():
     </html>
     """
 
-    # HTML for /about page (depth=1) - no further links
+    # HTML /about (depth=1), без ссылок
     about_html = """
     <html>
         <head><title>About Page</title></head>
@@ -1576,7 +1473,7 @@ async def test_scrapling_discover_returns_urls_at_multiple_depths():
     </html>
     """
 
-    # HTML for /products page (depth=1) - links to level 2
+    # HTML /products (depth=1) → level 2
     products_html = """
     <html>
         <head><title>Products</title></head>
@@ -1588,7 +1485,7 @@ async def test_scrapling_discover_returns_urls_at_multiple_depths():
     </html>
     """
 
-    # HTML for /products/item1 and /products/item2 (depth=2)
+    # HTML item-страниц (depth=2)
     item_html = """
     <html>
         <head><title>Product Item</title></head>
@@ -1597,7 +1494,7 @@ async def test_scrapling_discover_returns_urls_at_multiple_depths():
     """
 
     def mock_fetch_response(url, timeout):
-        """Mock _fetch_with_fallback to return tuple: (html, status_code, final_url, content_type)."""
+        """Подмена _fetch_with_fallback: кортеж (html, status_code, final_url, content_type)."""
         url_str = str(url) if hasattr(url, "path") else url
 
         if (
@@ -1617,7 +1514,7 @@ async def test_scrapling_discover_returns_urls_at_multiple_depths():
 
     scrapling_main = _import_scrapling_module()
 
-    # Test the discover endpoint with mocked fetch
+    # /discover с mock fetch
     from fastapi.testclient import TestClient
 
     client = TestClient(scrapling_main.app)
@@ -1635,14 +1532,14 @@ async def test_scrapling_discover_returns_urls_at_multiple_depths():
         )
         data = response.json()
 
-        # Should have urls list
+        # В ответе список urls
         assert "urls" in data, (
             f"Response should have 'urls' field. Got: {list(data.keys())}"
         )
         urls = data["urls"]
         assert len(urls) > 0, "Should discover at least the root URL"
 
-        # Should have URLs at multiple depths
+        # URL на разных depth
         depths = {item["depth"] for item in urls}
         assert 0 in depths or 1 in depths, (
             f"Should have URLs at depth 0 or 1. Got depths: {depths}, urls: {urls}"
@@ -1650,16 +1547,16 @@ async def test_scrapling_discover_returns_urls_at_multiple_depths():
 
         discovered_urls = {item["url"] for item in urls}
 
-        # At minimum, should have root and some subpages
+        # Минимум — корень и подстраницы
         assert "https://example.com/" in discovered_urls, "Should include root URL"
 
-        # Check depth values are reasonable (0-2 for max_depth=2)
+        # depth в [0, 2] при max_depth=2
         for item in urls:
             assert 0 <= item["depth"] <= 2, (
                 f"Depth should be between 0 and max_depth (2), got {item['depth']} for {item['url']}"
             )
 
-        # Verify external URLs are filtered out
+        # Внешние URL отфильтрованы
         for item in urls:
             assert "other.com" not in item["url"], (
                 f"External URL should be filtered: {item['url']}"
@@ -1668,10 +1565,9 @@ async def test_scrapling_discover_returns_urls_at_multiple_depths():
 
 @pytest.mark.asyncio
 async def test_scrapling_discover_respects_max_depth():
-    """Test that /discover respects max_depth parameter.
+    """`/discover` соблюдает max_depth.
 
-    With max_depth=1, should only return depth=0 and depth=1 URLs.
-    With max_depth=2, should return up to depth=2.
+    max_depth=1 — только depth 0 и 1; max_depth=2 — до depth 2.
     """
     from fastapi.testclient import TestClient
     from unittest.mock import patch
@@ -1680,9 +1576,9 @@ async def test_scrapling_discover_respects_max_depth():
 
     client = TestClient(scrapling_main_depth.app)
 
-    # Create a chain of pages: root -> page1 -> page2
+    # Цепочка root → page1 → page2
     def mock_fetch(url, timeout):
-        """Mock _fetch_with_fallback to return tuple: (html, status_code, final_url, content_type)."""
+        """Подмена _fetch_with_fallback: кортеж (html, status_code, final_url, content_type)."""
         url_str = str(url)
         if "example.com/" in url_str and "/page1" not in url_str:
             return ('<a href="/page1">Page 1</a>', 200, url, "text/html")
@@ -1692,7 +1588,7 @@ async def test_scrapling_discover_respects_max_depth():
             return ("<p>No links</p>", 200, url, "text/html")
         return ("", 404, url, "text/html")
 
-    # Test max_depth=1
+    # max_depth=1
     with patch.object(scrapling_main_depth, "_fetch_with_fallback") as mock_fetch_fn:
         mock_fetch_fn.side_effect = mock_fetch
 
@@ -1705,15 +1601,15 @@ async def test_scrapling_discover_respects_max_depth():
         data = response.json()
         urls = data["urls"]
 
-        # Should have root (depth=0) and page1 (depth=1)
-        # Should NOT have page2 (would be depth=2)
+        # depth 0 и 1
+        # page2 (depth=2) не должно быть при max_depth=1
         for item in urls:
             assert item["depth"] <= 1, (
                 f"With max_depth=1, all URLs should have depth <= 1. "
                 f"Got {item['depth']} for {item['url']}"
             )
 
-    # Test max_depth=2
+    # max_depth=2
     with patch.object(scrapling_main_depth, "_fetch_with_fallback") as mock_fetch_fn:
         mock_fetch_fn.side_effect = mock_fetch
 
@@ -1726,7 +1622,7 @@ async def test_scrapling_discover_respects_max_depth():
         data = response.json()
         urls = data["urls"]
 
-        # Should have page2 at depth=2
+        # page2 на depth=2
         depths = {item["depth"] for item in urls}
         assert 2 in depths or len(urls) < 3, (
             f"With max_depth=2, should have depth=2 URLs or few pages. "
@@ -1736,9 +1632,9 @@ async def test_scrapling_discover_respects_max_depth():
 
 @pytest.mark.asyncio
 async def test_scrapling_discover_respects_max_pages():
-    """Test that /discover respects max_pages parameter.
+    """`/discover` соблюдает max_pages.
 
-    Should stop crawling after discovering max_pages URLs.
+    Обход останавливается после max_pages URL.
     """
     from fastapi.testclient import TestClient
     from unittest.mock import patch
@@ -1747,12 +1643,12 @@ async def test_scrapling_discover_respects_max_pages():
 
     client = TestClient(scrapling_main_pages.app)
 
-    # Root page with many links
+    # Корень с кучей ссылок
     def mock_fetch(url, timeout):
-        """Mock _fetch_with_fallback to return tuple: (html, status_code, final_url, content_type)."""
+        """Подмена _fetch_with_fallback: кортеж (html, status_code, final_url, content_type)."""
         url_str = str(url)
         if "example.com/" in url_str:
-            # Generate many links
+            # Много ссылок в HTML
             links = "\n".join(
                 [f'<a href="/page{i}">Page {i}</a>' for i in range(1, 20)]
             )
@@ -1778,9 +1674,9 @@ async def test_scrapling_discover_respects_max_pages():
 
 @pytest.mark.asyncio
 async def test_scrapling_discover_avoids_cycles():
-    """Test that /discover avoids cycles by tracking visited URLs.
+    """`/discover` обходит циклы по множеству visited.
 
-    If page A links to B and B links back to A, should not infinite loop.
+    A→B→A не должно зацикливаться.
     """
     from fastapi.testclient import TestClient
     from unittest.mock import patch
@@ -1789,9 +1685,9 @@ async def test_scrapling_discover_avoids_cycles():
 
     client = TestClient(scrapling_main_cycles.app)
 
-    # A <-> B cycle
+    # Цикл A ↔ B
     def mock_fetch(url, timeout):
-        """Mock _fetch_with_fallback to return tuple: (html, status_code, final_url, content_type)."""
+        """Подмена _fetch_with_fallback: кортеж (html, status_code, final_url, content_type)."""
         url_str = str(url)
         if "example.com/" in url_str and "/b" not in url_str:
             return ('<a href="/b">Go to B</a>', 200, url, "text/html")
@@ -1818,30 +1714,28 @@ async def test_scrapling_discover_avoids_cycles():
         data = response.json()
         urls = data["urls"]
 
-        # Should have A, B, C - no duplicates
+        # A, B, C без дубликатов
         discovered_urls = [item["url"] for item in urls]
         unique_urls = set(discovered_urls)
         assert len(discovered_urls) == len(unique_urls), (
             f"Should not have duplicate URLs. Got: {discovered_urls}"
         )
 
-        # Should complete without infinite loop
+        # Завершилось без бесконечного цикла
         assert len(urls) >= 3, f"Should discover at least 3 unique URLs. Got: {urls}"
 
 @pytest.mark.asyncio
 async def test_scrapling_fetch_rejects_meta_description_only_page():
-    """A render that yields only the meta description must fail, not "succeed".
+    """Рендер только meta description — fail, не success.
 
-    This is the defect crawl4ai replaced: on a JS-only page the old engine
-    returned the 113-char meta description with `success=True`, so an empty
-    document landed in the knowledge base. The crawl4ai path must report the
-    short render as an error instead.
+    Баг, который закрывал crawl4ai: на JS-only странице meta ~113 символов
+    шла как success=True и пустой doc попадал в KB. Короткий рендер — error.
     """
     from fastapi.testclient import TestClient
 
     scrapling_main = _import_scrapling_module()
 
-    # Same shape and length as the measured false success (113 chars).
+    # Как ложный success (113 символов).
     meta_only = (
         "Vercel is the platform for frontend developers, providing the speed and "
         "reliability innovators need to build at the moment of inspiration."

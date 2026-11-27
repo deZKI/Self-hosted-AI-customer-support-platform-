@@ -1,27 +1,22 @@
-"""Issue #66 — a keyless agent answers from the keyword path.
+"""Задача #66 — агент без ключа отвечает по keyword-пути.
 
-Restated once, because every assertion below hangs off it:
+Правило (от него все assert'ы):
 
-    A keyless agent (no `agent.api_key`) used to be a hard wall: `400` /
-    `API_KEY_MISSING` in every mode, no matter what. #66 turns the key gate
-    into a serve site:
+    Раньше агент без `agent.api_key` всегда упирался в `400` / `API_KEY_MISSING`.
+    #66 превращает гейт ключа в «площадку обслуживания»:
 
-    - keyless + `fallback_mode="keyword"`  -> the scripted path answers:
-      a keyword hit serves the pair, a miss serves the operator's
-      `restricted_reply` — a normal 200 turn either way;
-    - keyless + `fallback_mode="off"`      -> today's wall stands: `400` on
-      `/chat`, `API_KEY_MISSING` on the stream (opt-in, never a silent FAQ bot);
-    - keyless + `preview: true` (authenticated admin only) -> the keyword path
-      serves the turn regardless of `fallback_mode`: it is the operator
-      testing in the Playground, not a visitor;
-    - a keyed agent is unchanged in every mode.
+    - без ключа + `fallback_mode="keyword"` → scripted: hit — пара, miss —
+      `restricted_reply`, в обоих случаях 200;
+    - без ключа + `fallback_mode="off"` → стена: `400` на `/chat`,
+      `API_KEY_MISSING` в stream (opt-in, не тихий FAQ-бот);
+    - без ключа + `preview: true` (только админ) → keyword-путь вне зависимости
+      от `fallback_mode` (Playground, не посетитель);
+    - с ключом — без изменений.
 
-    The scripted path makes ZERO provider calls: no `get_llm_service`, no
-    `QaService.search`, no `KbRetrievalService.retrieve` (all three embed or
-    call a provider — exactly what a keyless agent lacks).
+    Scripted-путь: НОЛЬ вызовов провайдера — ни `get_llm_service`, ни
+    `QaService.search`, ни `KbRetrievalService.retrieve`.
 
-The matrix is exercised on BOTH chat endpoints (`/chat` blocking and
-`/chat/stream` SSE) so the two cannot drift.
+Матрица гоняется на ОБОИХ эндпоинтах (`/chat` и `/chat/stream`), чтобы не разъехались.
 """
 
 import json
@@ -37,18 +32,18 @@ from app.modules.agents.models import Agent
 from app.modules.chat.models import ChatMessage, ChatSession
 from app.modules.knowledge.models import KnowledgeBase, QaItem
 
-# A distinct string so "the answer came from the pair" is provable.
+# Отдельная строка, чтобы доказать ответ из пары.
 PAIR_QUESTION = "你们的退款窗口是多长时间？"
 PAIR_ANSWER = "PAIR_ANSWER 收货后 30 天内可无理由退款，可以开具增值税专用发票。"
 PAIR_KEYWORDS = ["退款", "退款窗口"]
 
-# Two messages: one the keyword matcher can serve and one it cannot.
+# Два сообщения: одно матчится keyword'ом, другое — нет.
 MATCHING_MESSAGE = "请问我要退款，退款窗口是多长时间呢？"
 NON_MATCHING_MESSAGE = "你们周六上班吗？我想预约一个演示。"
 
 OPERATOR_RESTRICTED = "这个问题我先帮您转给人工同事。"
 
-# ------------------------------------------------------------------ helpers
+# ------------------------------------------------------------------ вспомогательные
 
 def _parse_sse(body: str) -> list[tuple[str, Dict[str, Any]]]:
     events: list[tuple[str, Dict[str, Any]]] = []
@@ -68,10 +63,10 @@ def _parse_sse(body: str) -> list[tuple[str, Dict[str, Any]]]:
     return events
 
 class _ProviderExploded(AssertionError):
-    """Raised when the scripted path touches a provider at all."""
+    """Scripted-путь коснулся провайдера."""
 
 class _FailingProvider:
-    """Every `chat_completion` raises: the provider is hard-down."""
+    """Каждый `chat_completion` падает — провайдер «лёж»."""
 
     async def chat_completion(self, **kwargs: Any) -> AsyncIterator[str]:
         raise RuntimeError("provider is down")
@@ -81,7 +76,7 @@ class _FailingProvider:
         return None
 
 class _ScriptedProvider:
-    """A provider that always answers with `text` (a normal, non-scripted turn)."""
+    """Провайдер всегда отдаёт `text` (обычный не-scripted ход)."""
 
     def __init__(self, text: str) -> None:
         self._text = text
@@ -94,7 +89,7 @@ class _ScriptedProvider:
         return None
 
 def _forbid_provider(monkeypatch: Any) -> None:
-    """Make building an LLM service a hard failure (the zero-call proof)."""
+    """Сборка LLM service — жёсткий fail (доказательство нулевых вызовов)."""
 
     def factory(**kwargs: Any) -> Any:
         raise _ProviderExploded(
@@ -104,7 +99,7 @@ def _forbid_provider(monkeypatch: Any) -> None:
     monkeypatch.setattr("app.modules.chat.router.get_llm_service", factory)
 
 def _count_embeddings(monkeypatch: Any) -> list[list[str]]:
-    """Record every `DocumentParser.embed_texts` call; assert it stays empty."""
+    """Записывает каждый вызов `DocumentParser.embed_texts`; список должен остаться пустым."""
     calls: list[list[str]] = []
 
     async def fake_embed_texts(
@@ -120,7 +115,7 @@ def _count_embeddings(monkeypatch: Any) -> list[list[str]]:
     return calls
 
 def _install_provider(monkeypatch: Any, llm: Any) -> list[Any]:
-    """Install a stub and return the list of `get_llm_service` call kwargs."""
+    """Stub провайдера и список kwargs вызовов `get_llm_service`."""
     calls: list[Any] = []
 
     def factory(**kwargs: Any) -> Any:
@@ -137,7 +132,7 @@ async def _configure_agent(
     restricted_reply: Optional[str] = None,
     primary_key: Optional[str] = "sk-scripted-test",
 ) -> None:
-    """Set the switches this issue wires: the key and the mode."""
+    """Переключатели #66: ключ и fallback_mode."""
     async with database.AsyncSessionLocal() as session:
         agent = await session.get(Agent, agent_id)
         assert agent is not None
@@ -148,7 +143,7 @@ async def _configure_agent(
         await session.commit()
 
 async def _seed_pair(kb_id: str, keywords: Optional[list[str]] = None) -> str:
-    """Insert one curated pair the keyword path can serve."""
+    """Одна пара для keyword-пути."""
     async with database.AsyncSessionLocal() as session:
         pair = QaItem(
             kb_id=kb_id,
@@ -185,7 +180,7 @@ async def _assistant_rows(session_public_id: str) -> list[ChatMessage]:
         return list(rows)
 
 async def session_pair(kb_id: str) -> QaItem:
-    """The seeded pair for a KB (one per test)."""
+    """Засеянная пара для KB (одна на тест)."""
     async with database.AsyncSessionLocal() as session:
         pair = await session.scalar(select(QaItem).where(QaItem.kb_id == kb_id))
         assert pair is not None, "the test must have seeded a pair"
@@ -197,15 +192,14 @@ async def _keyless_agent(
     with_kb: bool = True,
     restricted_reply: Optional[str] = OPERATOR_RESTRICTED,
 ) -> str:
-    """Create a fresh keyless agent (its own KB, since `agents.kb_id` is UNIQUE)."""
+    """Новый keyless-агент со своей KB (`agents.kb_id` UNIQUE)."""
     agent_kb_id = str(uuid.uuid4())
     async with database.AsyncSessionLocal() as session:
         template = (
             await session.execute(select(Agent).order_by(Agent.created_at).limit(1))
         ).scalars().first()
         assert template is not None
-        # The pair belongs to a real KB. PostgreSQL enforces that foreign key;
-        # SQLite did not, so the old fixture stored only the id.
+        # Пара в реальной KB: FK в PostgreSQL; в SQLite старый фикстур хранил только id.
         if with_kb:
             session.add(
                 KnowledgeBase(
@@ -258,20 +252,14 @@ def _done(events: list[tuple[str, Dict[str, Any]]]) -> Dict[str, Any]:
     return done_events[0]
 
 # =====================================================================
-# 1 — keyless + `keyword` mode: the scripted path serves the turn
+# 1 — keyless + keyword: scripted обслуживает ход
 # =====================================================================
 
 @pytest.mark.asyncio
 async def test_keyless_keyword_agent_serves_a_matching_pair_with_no_provider_call(
     public_client, default_agent_id, bound_kb_id, monkeypatch
 ):
-    """Keyless + keyword + a matching message -> the pair's text, 200, no provider.
-
-    The two monkeypatches are the proof, not decoration: `get_llm_service` raises
-    on construction and `DocumentParser.embed_texts` records every call (both the
-    `QaService.search` and `KbRetrievalService.retrieve` seams embed through it).
-    A single call to either fails the test by name.
-    """
+    """Keyless+keyword+match: текст пары, 200, ноль провайдера (monkeypatch — доказательство)."""
     _forbid_provider(monkeypatch)
     embed_calls = _count_embeddings(monkeypatch)
     keyless_agent_id = await _keyless_agent()
@@ -313,7 +301,7 @@ async def test_keyless_keyword_agent_serves_a_matching_pair_with_no_provider_cal
 async def test_keyless_keyword_agent_serves_the_restricted_reply_on_a_miss(
     public_client, monkeypatch
 ):
-    """A miss is NOT a wall: the operator's restricted reply, a normal 200 turn."""
+    """Miss — не стена: restricted_reply оператора, обычный 200."""
     _forbid_provider(monkeypatch)
     embed_calls = _count_embeddings(monkeypatch)
     keyless_agent_id = await _keyless_agent()
@@ -347,7 +335,7 @@ async def test_keyless_keyword_agent_serves_the_restricted_reply_on_a_miss(
 async def test_a_keyless_served_pair_is_counted_but_a_miss_is_not(
     public_client, monkeypatch
 ):
-    """`record_scripted_hit` runs at the serve point — hit once, miss never."""
+    """record_scripted_hit на serve: hit +1, miss — нет."""
     _forbid_provider(monkeypatch)
     hit_agent = await _keyless_agent()
     kb_id_hit = (
@@ -378,14 +366,14 @@ async def _agent_kb(agent_id: str) -> str:
         return str(agent.kb_id)
 
 # =====================================================================
-# 2 — keyless + `off`: today's wall stands (400 / API_KEY_MISSING)
+# 2 — keyless + off: стена 400 / API_KEY_MISSING
 # =====================================================================
 
 @pytest.mark.asyncio
 async def test_keyless_off_agent_still_answers_400_and_api_key_missing(
     public_client, monkeypatch
 ):
-    """Opt-in, never a silent FAQ bot: with `off` the keyless 400 remains."""
+    """Opt-in: при off keyless остаётся 400, не тихий FAQ."""
     _forbid_provider(monkeypatch)
     embed_calls = _count_embeddings(monkeypatch)
     keyless_agent_id = await _keyless_agent(fallback_mode="off")
@@ -405,7 +393,7 @@ async def test_keyless_off_agent_still_answers_400_and_api_key_missing(
     assert error["code"] == "API_KEY_MISSING", events
     assert [name for name, _ in events].count("done") == 0
 
-    # The miss-side too: `off` refuses both shapes of message.
+    # И miss-путь: при `off` отклоняются оба вида сообщения.
     blocking_miss = await public_client.post(
         "/api/v1/chat",
         json={"agent_id": keyless_agent_id, "message": NON_MATCHING_MESSAGE},
@@ -418,11 +406,11 @@ async def test_keyless_off_agent_still_answers_400_and_api_key_missing(
 async def test_an_unset_fallback_mode_reads_as_off_for_a_keyless_agent(
     public_client, monkeypatch
 ):
-    """A row from before the migration (or with a stale value) never opts in."""
+    """Legacy/stale fallback_mode не включает keyword без явного выбора."""
     _forbid_provider(monkeypatch)
     keyless_agent_id = await _keyless_agent(fallback_mode="off")
 
-    # The reader normalises every shape the table can hold, plus the shapes an
+    # Ридер нормализует все формы из таблицы и устаревшие значения колонки.
     # in-memory row could still carry (NULL from a legacy SELECT, junk from a
     # hand-edited database). #62 retired `llm` / `llm_then_keyword`: they read
     # as `off` now, because the #44 model they named is gone.
@@ -446,18 +434,14 @@ async def test_an_unset_fallback_mode_reads_as_off_for_a_keyless_agent(
     assert blocking.status_code == 400, blocking.text
 
 # =====================================================================
-# 3 — keyless + `preview: true`: the Playground turn, admin-gated
+# 3 — keyless + preview: Playground, только админ
 # =====================================================================
 
 @pytest.mark.asyncio
 async def test_keyless_preview_turn_serves_the_keyword_path_regardless_of_mode(
     public_client, client, default_agent_id, monkeypatch
 ):
-    """An authenticated preview turn gets the scripted path even with `off`.
-
-    The flag is a *request*, not a grant: without the admin bearer token the
-    public endpoint ignores it and the 400 wall stands.
-    """
+    """Preview с admin-токеном обходит off; без токена — 400."""
     _forbid_provider(monkeypatch)
     embed_calls = _count_embeddings(monkeypatch)
     keyless_agent_id = await _keyless_agent(fallback_mode="off")
@@ -514,14 +498,14 @@ async def _admin_token(client: Any) -> str:
     return await ensure_test_admin_token()
 
 # =====================================================================
-# 4 — a keyed agent is unchanged in every mode
+# 4 — агент с ключом без изменений
 # =====================================================================
 
 @pytest.mark.asyncio
 async def test_a_keyed_agent_still_gets_its_model_answer(
     public_client, default_agent_id, monkeypatch
 ):
-    """`api_key` present -> the model answers; the key gate never fires."""
+    """С api_key отвечает модель; гейт ключа не срабатывает."""
     calls = _install_provider(
         monkeypatch, _ScriptedProvider("NORMAL_ANSWER 这是模型回答。")
     )
@@ -540,11 +524,7 @@ async def test_a_keyed_agent_still_gets_its_model_answer(
 async def test_a_keyed_keyword_agent_still_prefers_its_model(
     public_client, default_agent_id, monkeypatch
 ):
-    """The keyword path is a keyless serve site, not a keyed override.
-
-    With a key configured, `fallback_mode="keyword"` changes nothing for a
-    turn the provider can serve: the model still answers (`mode: "ai"`).
-    """
+    """Keyword-path — для keyless; с ключом модель по-прежнему mode ai."""
     _install_provider(
         monkeypatch, _ScriptedProvider("KEYED_ANSWER 来自模型。")
     )
@@ -559,13 +539,12 @@ async def test_a_keyed_keyword_agent_still_prefers_its_model(
     assert blocking.json()["mode"] == "ai", blocking.json()
 
 # =====================================================================
-# 5 — the 400 must not inflate the pair's hit counter, and `fallback_mode`
-#     round-trips through GET / PUT
+# 5 — 400 не раздувает hits; fallback_mode round-trip GET/PUT
 # =====================================================================
 
 @pytest.mark.asyncio
 async def test_a_keyless_400_inflates_no_hits(public_client, monkeypatch):
-    """Even where the wall stands (`off`), nothing is counted as served."""
+    """При off счётчик hits не растёт на 400."""
     _forbid_provider(monkeypatch)
     keyless_agent_id = await _keyless_agent(fallback_mode="off")
     qa_id = (await session_pair(await _agent_kb(keyless_agent_id))).id
@@ -578,7 +557,7 @@ async def test_a_keyless_400_inflates_no_hits(public_client, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_fallback_mode_round_trips_through_the_agent_api(client, default_agent_id):
-    """The settings page can read and write the switch; `off` is the default."""
+    """API round-trip `fallback_mode`; дефолт off."""
     agent_id = (await client.get("/api/v1/agent:default")).json()["id"]
 
     # A freshly created agent never opts in: `off` is the upgrade-safe default.
@@ -603,7 +582,7 @@ async def test_fallback_mode_round_trips_through_the_agent_api(client, default_a
     )
     assert rejected.status_code == 422, rejected.text
 
-    # The #62-retired values are schema-invalid too: the model they named is gone.
+    # Значения #62 тоже невалидны схемой: названной ими модели больше нет.
     for retired in ("llm", "llm_then_keyword"):
         retired_response = await client.put(
             f"/api/v1/agent?agent_id={agent_id}",
@@ -612,7 +591,7 @@ async def test_fallback_mode_round_trips_through_the_agent_api(client, default_a
         assert retired_response.status_code == 422, retired_response.text
 
 def test_the_agent_payload_defaults_to_off_without_the_column():
-    """`build_agent_config` never returns a value the chat path cannot honour."""
+    """build_agent_config не отдаёт fallback_mode, который чат не понимает."""
     from app.modules.agents.deps import build_agent_config
     from app.modules.agents.models import Agent
 
@@ -631,12 +610,11 @@ def test_the_agent_payload_defaults_to_off_without_the_column():
     assert build_agent_config(chosen)["fallback_mode"] == "keyword"
 
 # =====================================================================
-# 6 — `matched_by` IS PERSISTED, so the transcript can tell a keyword HIT
-#     from a MISS (both are `mode="scripted"`; only a hit answered)
+# 6 — `matched_by` в БД: HIT vs MISS при обоих mode=scripted
 # =====================================================================
 
 async def _admin_messages(client: Any, session_public_id: str) -> list[Dict[str, Any]]:
-    """The operator-facing transcript rows for one session."""
+    """Строки транскрипта для оператора по сессии."""
     async with database.AsyncSessionLocal() as session:
         internal_id = await session.scalar(
             select(ChatSession.id).where(
@@ -652,11 +630,7 @@ async def _admin_messages(client: Any, session_public_id: str) -> list[Dict[str,
 async def test_a_keyless_keyword_hit_persists_matched_by_keyword(
     public_client, client, monkeypatch
 ):
-    """A hit stores `matched_by="keyword"` — the transcript's only honest proof.
-
-    `mode="scripted"` alone cannot distinguish a served pair from the
-    operator's apology, which is why the column exists.
-    """
+    """Hit: matched_by=keyword в БД и в admin transcript."""
     _forbid_provider(monkeypatch)
     _count_embeddings(monkeypatch)
     keyless_agent_id = await _keyless_agent()
@@ -685,7 +659,7 @@ async def test_a_keyless_keyword_hit_persists_matched_by_keyword(
 async def test_a_keyless_keyword_miss_persists_matched_by_none(
     public_client, client, monkeypatch
 ):
-    """A miss keeps `mode="scripted"` but stores NULL — the text is an apology."""
+    """Miss: mode scripted, matched_by NULL — текст извинения."""
     _forbid_provider(monkeypatch)
     _count_embeddings(monkeypatch)
     keyless_agent_id = await _keyless_agent()
@@ -713,7 +687,7 @@ async def test_a_keyless_keyword_miss_persists_matched_by_none(
 async def test_an_ai_turn_persists_matched_by_none(
     public_client, client, default_agent_id, monkeypatch
 ):
-    """An ordinary model answer is `ai` + NULL, so no `ai` row can claim a match."""
+    """Обычный ответ модели: ai + matched_by NULL."""
     _install_provider(monkeypatch, _ScriptedProvider("NORMAL_ANSWER 这是模型回答。"))
     _count_embeddings(monkeypatch)
     await _configure_agent(default_agent_id, fallback_mode="keyword")

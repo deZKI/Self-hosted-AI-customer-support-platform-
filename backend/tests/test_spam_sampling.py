@@ -1,23 +1,6 @@
-"""Issue #44 — the spam check is sampled, not run on every message.
-
-Truth first: **there was no spam check in this codebase.** `grep -rn 'spam'
-backend/` before this work matched only the `#44` comment on
-`ChatSession.ai_turn_count` and one unrelated test message body. So
-`backend/services/spam_check.py` is the check (a stdlib heuristic, no new
-dependency) plus the sampling rule that decides when it runs.
-
-The rule the tests pin:
-
-    screen a message only when the answered-turn index is 2, 4, 8, 16 (…,
-    capped), where the index is `ChatSession.ai_turn_count + 1`.
-
-    a hit → `session.status = "paused"`, so contract C3's `should_ai_answer`
-    already refuses to answer: the visitor message is stored, nothing answers.
-
-    the counter advances once per *answered* turn — not per request, and not on
-    a paused session. Pausing is per session: a new session for the same
-    visitor starts `active`.
+"""#44 — spam sampled on answered-turn ladder.
 """
+
 
 import pytest
 from sqlalchemy import select
@@ -34,7 +17,7 @@ SPAM = (
     "https://c.example.com https://d.example.com"
 )
 
-# ------------------------------------------------------------------ helpers
+# ------------------------------------------------------------------ вспомогательные
 
 class _ScriptedLLM:
     def __init__(self, text: str) -> None:
@@ -102,7 +85,7 @@ async def _turn(
 # --------------------------------------------------- assertion 3: the ladder
 
 def test_sampling_indices_are_exactly_two_four_eight_sixteen():
-    """Assertion 3: the ladder the issue names, as an exact list."""
+    """Проверка 3: лестница из issue — точный список."""
     assert spam_check.spam_check_indices(16) == [2, 4, 8, 16]
     assert spam_check.spam_check_indices() == [2, 4, 8, 16, 32, 64]
 
@@ -111,13 +94,13 @@ def test_only_the_ladder_turns_are_screened():
     assert sampled == [2, 4, 8, 16], "at most 4 checks in a 16-message session"
 
 def test_the_first_turn_is_never_screened():
-    """A visitor's opening line is always answered."""
+    """Первое сообщение visitor всегда получает ответ."""
     assert spam_check.is_sampled_turn(1) is False
     assert spam_check.is_sampled_turn(0) is False
     assert spam_check.is_sampled_turn(-1) is False
 
 def test_the_ladder_is_capped():
-    """A long conversation is not screened forever."""
+    """Длинный диалог не скринится бесконечно."""
     assert spam_check.is_sampled_turn(64) is True
     assert spam_check.is_sampled_turn(65) is False
     assert spam_check.is_sampled_turn(128) is False
@@ -127,7 +110,7 @@ def test_the_ladder_is_capped():
 async def test_sixteen_answered_turns_trigger_exactly_four_checks(
     public_client, default_agent_id, monkeypatch
 ):
-    """Assertion 3, on the real chat path: the screener is called 4×, not 16×."""
+    """Проверка 3, on the real chat path: the screener is called 4×, not 16×."""
     calls: list[tuple[int, str]] = []
     real_classify = spam_check.classify_message
 
@@ -147,7 +130,7 @@ async def test_sixteen_answered_turns_trigger_exactly_four_checks(
     assert len(calls) == 4, f"16 messages must not cost 16 checks: {calls}"
     session_row = await _session_by_public_id(public_id)
     assert session_row.status == "active"
-    # The counter is the answered-turn counter: 16 answers, 16 increments.
+    # Счётчик — отвеченные ходы: 16 ответов, 16 инкрементов.
     assert session_row.ai_turn_count == 16
 
 @pytest.mark.asyncio
@@ -202,7 +185,7 @@ def test_short_messages_are_below_the_evidence_floor():
 async def test_a_spam_hit_pauses_the_session_and_answers_nothing(
     public_client, default_agent_id, monkeypatch
 ):
-    """Assertion 4: the row exists, and no assistant turn was produced."""
+    """Проверка 4: строка есть, assistant-хода нет."""
     _install_llm(monkeypatch)
     await _configure_agent(default_agent_id)
 
@@ -226,14 +209,14 @@ async def test_a_spam_hit_pauses_the_session_and_answers_nothing(
     assert [msg.role for msg in messages].count("assistant") == 1, (
         "only the first turn has an assistant message"
     )
-    # The paused turn did not advance the answered-turn counter.
+    # Пауза не увеличивает счётчик отвеченных ходов.
     assert session_row.ai_turn_count == 1
 
 @pytest.mark.asyncio
 async def test_a_paused_session_stores_messages_but_does_not_answer(
     public_client, default_agent_id, monkeypatch
 ):
-    """Assertion 4, for a session paused by any means (contract C3)."""
+    """Проверка 4, for a session paused by any means (contract C3)."""
     _install_llm(monkeypatch)
     await _configure_agent(default_agent_id)
 
@@ -263,7 +246,7 @@ async def test_a_paused_session_stores_messages_but_does_not_answer(
 async def test_pausing_is_per_session_not_per_visitor(
     public_client, default_agent_id, monkeypatch
 ):
-    """A new session for the same visitor starts `active` and is answered."""
+    """Новая сессия того же visitor — `active`, ответ есть."""
     _install_llm(monkeypatch)
     await _configure_agent(default_agent_id)
 

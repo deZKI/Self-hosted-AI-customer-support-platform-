@@ -21,7 +21,7 @@ server {
     server_name $1;
     client_max_body_size 12m;
 
-    # Baseline security headers for HTTP mode (HSTS only applies to HTTPS)
+    # Базовые security-заголовки для HTTP (HSTS только для HTTPS)
     add_header X-Content-Type-Options "nosniff" always;
     add_header X-Frame-Options "SAMEORIGIN" always;
     add_header Referrer-Policy "strict-origin-when-cross-origin" always;
@@ -56,7 +56,7 @@ server {
     ssl_session_timeout 1d;
     ssl_session_cache shared:SSL:50m;
 
-    # Baseline security headers (applied in addition to HSTS)
+    # Базовые security-заголовки (в дополнение к HSTS)
     add_header X-Content-Type-Options "nosniff" always;
     add_header X-Frame-Options "SAMEORIGIN" always;
     add_header Referrer-Policy "strict-origin-when-cross-origin" always;

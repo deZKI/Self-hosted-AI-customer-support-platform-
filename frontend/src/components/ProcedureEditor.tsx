@@ -7,21 +7,17 @@ import { api } from "../services/api";
 import type { Procedure, ProcedureStep } from "../services/api";
 
 /**
- * Procedure editor (#39) — the human-written script the agent walks one step
- * per turn.
+ * Редактор процедур (#39) — сценарий агента по шагу за ход.
  *
- * A procedure belongs to the agent. The runtime picks the first enabled one and
- * injects only its *current* step, so the editor's job is to keep an ordered,
- * editable step list and to flag the steps that need a channel capability. A
- * step whose action the channel cannot perform (e.g. `phone`) makes the runtime
- * skip the whole procedure — that rule is stated in the panel hint so an
- * operator is never surprised by a procedure that silently never runs.
+ * Процедура у агента; runtime берёт первую включённую и подставляет только
+ * текущий шаг. Шаг с недоступным каналу action (напр. `phone`) отменяет всю
+ * процедуру — правило в hint панели.
  *
- * Controls are the DS primitives only: `.card`, `.list`, `.list-row`, `.field`,
- * `.input`, `.select`, `.btn`, `.switch`, `.badge`, `.empty`.
+ * Контролы из DS: `.card`, `.list`, `.list-row`, `.field`, `.input`,
+ * классы `.select`, `.btn`, `.switch`, `.badge`, `.empty`.
  */
 
-/** Capability values the widget can honour today, plus the free-form `phone`. */
+/** Capability values виджет can honour today, plus the free-form `phone`. */
 const ACTION_NONE = "";
 const ACTION_LINK = "link";
 const ACTION_FORM = "form";
@@ -52,7 +48,7 @@ export default function ProcedureEditor({ agentId }: ProcedureEditorProps) {
 	const [loading, setLoading] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 
-	// `null` = editor closed; `"new"` = creating; otherwise the edited id.
+	// `null` — закрыт; `"new"` — создание; иначе id редактируемой процедуры.
 	const [editingId, setEditingId] = useState<string | null>(null);
 	const [name, setName] = useState("");
 	const [enabled, setEnabled] = useState(true);

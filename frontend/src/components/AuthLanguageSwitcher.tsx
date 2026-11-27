@@ -4,7 +4,7 @@ import { useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 
 /**
- * Two abbreviations, no label (R4). The visible text is the short code; the
+ * Две аббревиатуры без подписи (R4). Видимый текст — короткий код;
  * accessible name stays the full language name (Русский / English).
  */
 const languages = [

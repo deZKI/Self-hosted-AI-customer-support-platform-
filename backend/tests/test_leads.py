@@ -1,17 +1,6 @@
-"""#41 — the offline lead form: capture, idempotency, validation, dashboard.
-
-The contract these tests defend:
-
-* `POST /api/v1/leads` writes one lead per session; a double click, a retry
-  after a lost response and a re-submit with corrected details all land on the
-  same row, so the operator's lead count is visitors, not requests.
-* The field rules are **field-level** 422s (`loc == ["body", "<field>"]`) with
-  the limits the issue names: a parseable email, message ≤ 2000, name ≤ 100.
-  The widget maps them back onto its own inputs, so the shape matters as much
-  as the status.
-* The dashboard list is scoped to the workspace and carries the "contacted"
-  toggle in both directions.
+"""#41 — лид: idempotency, field 422, dashboard scope.
 """
+
 
 import pytest
 from sqlalchemy import select
@@ -85,7 +74,7 @@ async def test_submit_lead_stores_every_field(public_client):
     assert payload["session_id"] == session_id
     assert payload["contacted"] is False
 
-    # The identity is mirrored onto the session, which is what the transcript
+    # Идентичность зеркалится на сессию — так читает транскрипт
     # email later uses as its recipient.
     from app.modules.chat.models import ChatSession
 
@@ -99,7 +88,7 @@ async def test_submit_lead_stores_every_field(public_client):
 
 @pytest.mark.asyncio(loop_scope="function")
 async def test_double_click_creates_one_lead(public_client):
-    """The acceptance contract's idempotency case: two submits, one row."""
+    """Идемпотентность: два submit — одна строка."""
     agent_id = await _agent_id()
     session_id = await _session_public_id(agent_id)
     body = _lead_body(agent_id, session_id=session_id)
@@ -135,7 +124,7 @@ async def test_resubmit_updates_instead_of_duplicating(public_client):
 
 @pytest.mark.asyncio(loop_scope="function")
 async def test_submit_without_session_is_allowed(public_client):
-    """A visitor who never got a session id can still leave details."""
+    """Посетитель без session id всё равно может оставить данные."""
     agent_id = await _agent_id()
     response = await public_client.post("/api/v1/leads", json=_lead_body(agent_id))
     assert response.status_code == 201, response.text
@@ -189,7 +178,7 @@ async def test_name_over_100_is_a_field_level_422(public_client):
 
 @pytest.mark.asyncio(loop_scope="function")
 async def test_blank_name_is_a_field_level_422(public_client):
-    """`"   "` passes `min_length` but is not a name the operator can use."""
+    """`"   "` проходит min_length, но не имя для оператора."""
     agent_id = await _agent_id()
     response = await public_client.post(
         "/api/v1/leads", json=_lead_body(agent_id, name="   ")
@@ -206,7 +195,7 @@ async def test_unknown_agent_is_404(public_client):
 
 @pytest.mark.asyncio(loop_scope="function")
 async def test_paused_agent_refuses_leads(public_client):
-    """A paused agent is not accepting conversations, so it takes no leads."""
+    """Paused-агент не принимает диалоги — лидов нет."""
     from app.modules.agents.models import Agent
 
     agent_id = await _agent_id()
@@ -294,7 +283,7 @@ async def test_admin_list_requires_auth(public_client):
 
 @pytest.mark.asyncio(loop_scope="function")
 async def test_foreign_workspace_lead_is_404(public_client, client):
-    """A lead from another workspace answers exactly like a missing one."""
+    """Lead из чужого workspace → как отсутствующий."""
     from app.modules.agents.models import Agent
     from app.modules.leads.models import Lead
     from app.modules.workspaces.models import Workspace, WorkspaceQuota
@@ -332,7 +321,7 @@ async def test_foreign_workspace_lead_is_404(public_client, client):
 
 @pytest.mark.asyncio(loop_scope="function")
 async def test_prechat_submission_creates_one_lead(public_client):
-    """The prechat form goes through the same upsert, so it is one row too."""
+    """Prechat — тот же upsert, одна строка."""
     agent_id = await _agent_id()
     from app.main import app
     from httpx import ASGITransport, AsyncClient

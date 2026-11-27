@@ -1,23 +1,14 @@
 // @vitest-environment jsdom
 /**
- * Polish wave A / spec §2 + §4 (lane LIST) — scannable status badges and a
- * list that teaches you what it is.
+ * Волна polish A / спека §2 + §4 (лейн LIST) — читаемые бейджи и список с подсказками.
  *
- * The contract this file pins:
- *   1. both lists carry a desktop column-header row that sits OUTSIDE the
- *      <ul class="list"> (so it never becomes a third listitem at 375px) and
- *      disappears with the list;
- *   2. both empty states teach: title + one-line description + create action;
- *   3. the NAME is the affordance and the ROW is the way in (R4): the KB name
- *      stays a link with a chevron, the agent name is now a link too, and a
- *      click anywhere else in either row navigates to that row's page —
- *      except on a soft-deleted agent's row and on any control inside a row;
- *   4. a state badge carries a 6px dot on `::before`, and the pulse RING moved
- *      to `::after` so the two pseudo-elements never collide.
+ * Контракт:
+ *   1. desktop-строка заголовков ВНЕ <ul class="list">, исчезает на 375px;
+ *   2. пустые состояния: заголовок + описание + создание;
+ *   3. NAME — affordance, ROW — вход (R4); клик по строке — навигация;
+ *   4. точка 6px на ::before, pulse ring на ::after.
  *
- * The CSS half reads src/index.css from disk, the way
- * tests/unit/mobileLayout.test.tsx does, so the visual contract cannot rot
- * silently behind a green DOM test.
+ * CSS-половина читает src/index.css с диска, как mobileLayout.test.tsx.
  */
 import React from "react";
 import { readFileSync } from "node:fs";
@@ -74,7 +65,7 @@ vi.mock("../../src/hooks/useMediaQuery", () => ({
 	useMediaQuery: () => false,
 }));
 
-/** Keys are returned verbatim so assertions target i18n keys directly. */
+/** Ключи как есть — assert'ы бьют в i18n keys, не в перевод. */
 function stableT(key: string, params?: Record<string, unknown>) {
 	return params ? `${key}|${JSON.stringify(params)}` : key;
 }
@@ -757,7 +748,7 @@ describe("polish R2 — the row stops repeating the columns", () => {
 			.closest(".list-cell") as HTMLElement;
 		expect(nameCell).not.toBeNull();
 
-		// The duplicated labels are gone: the header names the column, the cell
+		// The duplicated labels убраны: the header names the column, the cell
 		// carries the value. `2/3` and `11` now live in their own cells.
 		expect(nameCell).not.toHaveTextContent("knowledgeBases.columns.documents");
 		expect(nameCell).not.toHaveTextContent("knowledgeBases.columns.chunks");
@@ -840,7 +831,7 @@ describe("polish R5 — the row menu is a labelled icon button", () => {
 		);
 
 		// The `btn-icon` primitive is a real 32px square in the stylesheet
-		// (R6: the 36px control height is gone; the mobile media block keeps
+		// (R6: the 36px control height убран; блок mobile media keeps
 		// the 44px tap floor).
 		const icon = declarationsForSelector(".btn-icon").join(" ");
 		expect(icon).toMatch(/min-width: 32px/);

@@ -1,9 +1,6 @@
-"""KB retrieval: agent → KB resolution, KB-owned embedding config, isolation.
-
-Retrieval is scoped by the KB (one Qdrant collection per KB), so there is no
-tenant argument and no payload-level tenant filter. Threshold precedence is
-explicit argument > agent config > service default.
+"""Retrieval: KB scope, embedding на KB, порядок threshold.
 """
+
 
 import pytest
 from sqlalchemy import select
@@ -317,7 +314,7 @@ async def test_default_threshold_is_used_when_the_agent_row_has_none(setup_test_
     assert [r["text"] for r in results] == ["above default"]
 
 def test_service_default_threshold_is_a_usable_fallback():
-    """Only reached for rows that predate the agent threshold column."""
+    """Только для строк до колонки threshold агента."""
     service = KbRetrievalService()
     assert isinstance(service.default_threshold, float)
     assert 0.0 <= service.default_threshold <= 1.0
@@ -378,7 +375,7 @@ async def test_results_carry_display_metadata(setup_test_db):
 @pytest.mark.integration
 @pytest.mark.asyncio
 async def test_each_agent_searches_only_its_own_kbs_collection(setup_test_db):
-    """Two workspaces, two KBs, two agents: no cross-KB hit is possible."""
+    """Два workspace/KB/агента — без cross-KB hit."""
     ws_a = await _workspace("retrieval-iso-a@example.com")
     ws_b = await _workspace("retrieval-iso-b@example.com")
     kb_a = await _kb(ws_a, "ISO KB A")
@@ -398,7 +395,7 @@ async def test_each_agent_searches_only_its_own_kbs_collection(setup_test_db):
 @pytest.mark.integration
 @pytest.mark.asyncio
 async def test_retrieval_ignores_a_deleted_kbs_row(setup_test_db):
-    """A dangling agent.kb_id must degrade to empty, not crash."""
+    """Висячий agent.kb_id → пусто, без падения."""
     workspace_id = await _workspace("retrieval-dangling@example.com")
     kb_id = await _kb(workspace_id, "Dangling KB")
     agent_id = await _agent(workspace_id, "Dangling Agent", kb_id=kb_id)

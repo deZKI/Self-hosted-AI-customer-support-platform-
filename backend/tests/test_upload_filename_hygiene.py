@@ -1,10 +1,6 @@
-"""Upload filename hygiene (B3).
-
-The stored `KbDocument` row, the on-disk file and the filename returned by
-`files:list` must agree. `kb_document_processor.save_uploaded_file` used to
-sanitise only the on-disk copy, so `../../evil.md` and `a\\x00.txt` reached the
-database verbatim and a Windows device name like `CON.txt` was accepted.
+"""B3 — имя в БД, на диске и в list согласованы.
 """
+
 
 from io import BytesIO
 

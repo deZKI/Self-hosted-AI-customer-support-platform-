@@ -1,21 +1,6 @@
-"""Issue #60 — the operator's half of the keyword fallback.
-
-Four promises under test here, all through the admin API or the write path chat
-actually reads:
-
-1. `keywords` round-trips on list/create/update;
-2. validation rejects a trigger the matcher could never use (`<2` chars after
-   `keyword_fallback.normalize`, or blank) with a machine-readable detail, and
-   dedupes instead of duplicating;
-3. `POST /knowledge-bases/{kb_id}/qa-items:match` answers exactly what the chat
-   seam would serve — same matcher, KB-scoped, and **zero** provider calls;
-4. the keyword editor cannot lose its keywords when a save *corrects* an
-   existing pair.
-
-The zero-provider assertion is a call count on the real embedding seam
-(`DocumentParser.embed_texts`), not on a helper: reverting the endpoint to an
-embedding path turns it red.
+"""#60 — admin keywords: round-trip, validate, match без provider.
 """
+
 
 import pytest
 from sqlalchemy import select
@@ -104,7 +89,7 @@ async def test_keywords_round_trip_on_create_list_and_update(
 async def test_create_without_keywords_returns_empty_list(
     client, bound_kb_id, fake_qa_index, counting_embeddings
 ):
-    """A pair with no trigger words still works semantically; `[]`, never null."""
+    """Пара без триггеров семантически работает; `[]`, не null."""
     created = await client.post(
         f"/api/v1/knowledge-bases/{bound_kb_id}/qa-items",
         json={"question": QUESTION, "answer": ANSWER},
@@ -119,7 +104,7 @@ async def test_create_without_keywords_returns_empty_list(
 async def test_one_character_keyword_is_rejected_with_machine_readable_detail(
     client, bound_kb_id, fake_qa_index, counting_embeddings
 ):
-    """The matcher ignores a 1-char keyword, so the API must not accept one."""
+    """Matcher игнорирует 1-char keyword — API не принимает."""
     rejected = await client.post(
         f"/api/v1/knowledge-bases/{bound_kb_id}/qa-items",
         json={"question": QUESTION, "answer": ANSWER, "keywords": ["款"]},
@@ -138,7 +123,7 @@ async def test_one_character_keyword_is_rejected_with_machine_readable_detail(
 async def test_blank_keyword_is_rejected_not_silently_dropped(
     client, bound_kb_id, fake_qa_index, counting_embeddings
 ):
-    """A blank entry normalises to `''`; dropping it would hide the mistake."""
+    """Пустая запись нормализуется в `''`; выброс скрыл бы ошибку."""
     rejected = await client.post(
         f"/api/v1/knowledge-bases/{bound_kb_id}/qa-items",
         json={"question": QUESTION, "answer": ANSWER, "keywords": ["   "]},
@@ -165,7 +150,7 @@ async def test_validation_runs_on_update_too(
     assert rejected.status_code == 400, rejected.text
     assert rejected.json()["detail"] == "keyword_too_short: a"
 
-    # The stored value is untouched by a rejected write.
+    # Сохранённое значение не трогается отклонённой записью.
     listed = await client.get(f"/api/v1/knowledge-bases/{bound_kb_id}/qa-items")
     assert listed.json()["items"][0]["keywords"] == ["退款"]
 
@@ -287,7 +272,7 @@ async def test_create_helper_carries_keywords_on_the_correction_branch(
 async def test_match_endpoint_serves_the_winning_pair_with_no_provider_call(
     client, bound_kb_id, fake_qa_index, counting_embeddings
 ):
-    """A hit: the pair, its score and the keywords that fired — zero embeddings."""
+    """Попадание: пара, score и сработавшие keywords — без embeddings."""
     created = await client.post(
         f"/api/v1/knowledge-bases/{bound_kb_id}/qa-items",
         json={"question": QUESTION, "answer": ANSWER, "keywords": ["退款", "refund"]},
@@ -319,7 +304,7 @@ async def test_match_endpoint_serves_the_winning_pair_with_no_provider_call(
 async def test_match_endpoint_reports_a_miss_as_200_with_null(
     client, bound_kb_id, fake_qa_index, counting_embeddings
 ):
-    """A miss is a normal answer in chat, so it is a 200 here too — not an error."""
+    """Miss в чате — 200 здесь тоже, не ошибка."""
     created = await client.post(
         f"/api/v1/knowledge-bases/{bound_kb_id}/qa-items",
         json={"question": QUESTION, "answer": ANSWER, "keywords": ["退款"]},
@@ -362,7 +347,7 @@ async def test_match_endpoint_never_matches_a_disabled_pair(
 async def test_match_endpoint_is_scoped_to_the_kb_it_is_called_on(
     client, bound_kb_id, unbound_kb_id, fake_qa_index, counting_embeddings
 ):
-    """A pair on KB A is invisible to the tester for KB B."""
+    """Пара KB A невидима тестеру KB B."""
     created = await client.post(
         f"/api/v1/knowledge-bases/{bound_kb_id}/qa-items",
         json={"question": QUESTION, "answer": ANSWER, "keywords": ["退款"]},
@@ -380,7 +365,7 @@ async def test_match_endpoint_is_scoped_to_the_kb_it_is_called_on(
 async def test_match_endpoint_404s_for_an_unknown_kb(
     client, bound_kb_id, fake_qa_index, counting_embeddings
 ):
-    """Same guard as its siblings: an unknown/foreign KB is a 404, not an empty hit."""
+    """Как у соседей: чужая KB — 404, не пустой hit."""
     missing = await client.post(
         _match_url("kb-does-not-exist"), json={"message": "我要申请退款"}
     )
@@ -400,7 +385,7 @@ async def test_match_endpoint_rejects_an_empty_message(
 async def test_match_endpoint_is_admin_only(
     support_client, bound_kb_id, fake_qa_index, counting_embeddings
 ):
-    """`support` can triage sessions but cannot read the Q&A library."""
+    """`support` триажит сессии, но не читает Q&A."""
     denied = await support_client.post(
         _match_url(bound_kb_id), json={"message": "我要申请退款"}
     )

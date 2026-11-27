@@ -19,7 +19,7 @@ async def test_agents_can_be_created_listed_selected_and_deactivated(client):
     assert create_response.status_code == 201
     created = create_response.json()
     assert created["name"] == "WA Clone"
-    # #20: agent type / channel mode are gone end to end.
+    # #20: agent type / channel mode убраны end-to-end.
     assert "agent_type" not in created
     assert "channel_mode" not in created
     assert created["workspace_id"] is not None
@@ -30,7 +30,7 @@ async def test_agents_can_be_created_listed_selected_and_deactivated(client):
 
     quota_response = await client.get(f"/api/v1/quota?agent_id={created['id']}")
     assert quota_response.status_code == 200
-    # used_agents should reflect all agents in workspace, including default agent from test setup
+    # used_agents отражает всех агентов воркспейса, включая дефолтного из фикстуры
     assert quota_response.json()["used_agents"] >= 1
     assert quota_response.json()["max_agents"] >= 10
 
@@ -47,12 +47,12 @@ async def test_agents_can_be_created_listed_selected_and_deactivated(client):
     assert restore_response.json()["is_active"] is True
 
 
-# ── P2: Support user agent listing tests ─────────────────────────
+# ── P2: тесты списка агентов для support user ─────────────────────────
 
 
 @pytest.mark.asyncio
 async def test_support_can_list_agents(support_client):
-    """Support users should be able to call GET /api/v1/agents."""
+    """Support может вызывать GET /api/v1/agents."""
     response = await support_client.get("/api/v1/agents")
     assert response.status_code == 200
     data = response.json()
@@ -62,22 +62,22 @@ async def test_support_can_list_agents(support_client):
 
 @pytest.mark.asyncio
 async def test_support_with_no_memberships_sees_empty_agent_list(support_client):
-    """Support user with no AgentMember rows should see empty list."""
+    """Support user без строк AgentMember должен видеть пустой список."""
     response = await support_client.get("/api/v1/agents")
     assert response.status_code == 200
     data = response.json()
-    # Support user created by fixture has no memberships by default
+    # Support user из фикстуры по умолчанию без членств
     assert data["total"] == 0
     assert len(data["agents"]) == 0
 
 
 @pytest.mark.asyncio
 async def test_support_sees_only_assigned_agents(client, support_client, setup_test_db):
-    """Support user should only see agents they are assigned to."""
+    """Support user видит только назначенных ему агентов."""
     from app.modules.agents.models import AgentMember
     from app.modules.users.models import AdminUser
 
-    # Create two agents as super_admin
+    # Создать двух агентов как super_admin
     create_response_1 = await client.post(
         "/api/v1/agents",
         json={
@@ -98,7 +98,7 @@ async def test_support_sees_only_assigned_agents(client, support_client, setup_t
     assert create_response_2.status_code == 201
     agent_b_id = create_response_2.json()["id"]
 
-    # Get the support user ID and assign to Agent A
+    # Получить id support user и назначить на агента A
     async with database.AsyncSessionLocal() as session:
         result = await session.execute(
             select(AdminUser).where(AdminUser.email == "test_support@example.com")
@@ -114,7 +114,7 @@ async def test_support_sees_only_assigned_agents(client, support_client, setup_t
         )
         await session.commit()
 
-    # Support user should see only Agent A
+    # Support user должен видеть только агента A
     response = await support_client.get("/api/v1/agents")
     assert response.status_code == 200
     data = response.json()
@@ -125,12 +125,12 @@ async def test_support_sees_only_assigned_agents(client, support_client, setup_t
 
 @pytest.mark.asyncio
 async def test_readonly_denied_on_agent_listing(readonly_client):
-    """Readonly role should still be denied on GET /api/v1/agents."""
+    """Роль readonly по-прежнему получает отказ на GET /api/v1/agents."""
     response = await readonly_client.get("/api/v1/agents")
     assert response.status_code == 403
 
 
-# ── Name length validation tests (display width 10) ─────────────────────────
+# ── Тесты длины имени (ширина отображения 10) ─────────────────────────
 
 
 @pytest.mark.asyncio
@@ -157,8 +157,8 @@ async def test_agent_name_accepts_six_chinese_characters(client):
 
 @pytest.mark.asyncio
 async def test_agent_name_accepts_the_builtin_example_name(client):
-    # The seeded example agent is "Basjoo 助手" (11 display units); it must remain a
-    # legal name so an admin can re-save the example untouched.
+    # Сидовый агент «Basjoo assistant» (11 display units) должен оставаться
+    # допустимое имя, чтобы админ мог пересохранить пример без правок.
     response = await client.post(
         "/api/v1/agents",
         json={"name": "Basjoo 助手"},
@@ -198,11 +198,11 @@ async def test_agent_update_rejects_over_limit_display_width_name(client):
     assert "12" in update_response.text
 
 
-# ── #20: agent_type / channel_mode are gone end to end ───────────────────────
+# ── #20: agent_type / channel_mode убраны end-to-end ───────────────────────
 
 @pytest.mark.asyncio
 async def test_create_agent_ignores_removed_type_and_channel_fields(client):
-    """Extra body keys are ignored by Pydantic and never persisted (#20)."""
+    """Лишние ключи тела игнорируются Pydantic и не сохраняются (#20)."""
     response = await client.post(
         "/api/v1/agents",
         json={
@@ -236,7 +236,7 @@ async def test_create_agent_ignores_removed_type_and_channel_fields(client):
 
 @pytest.mark.asyncio
 async def test_agent_payload_keeps_persona_type_and_auto_fetch(client):
-    """`persona_type` and `enable_auto_fetch` stay on the wire (only type/channel went)."""
+    """`persona_type` и `enable_auto_fetch` остаются в API (убрали только type/channel)."""
     response = await client.post(
         "/api/v1/agents",
         json={"name": "PersonaK", "persona_type": "sales"},

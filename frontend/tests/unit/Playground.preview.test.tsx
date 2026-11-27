@@ -10,11 +10,11 @@
  * The flag is a *request*: the backend honours it only for a valid admin bearer
  * token, so sending it from the console is safe by construction.
  *
- * #62 removed the daily allowance and `degraded`, so the flag no longer means
+ * #62 removed the daily allowance and `degraded`, so the flag больше не means
  * "do not bill me" — it now means "serve the keyword path for a keyless agent
  * regardless of `fallback_mode`" (#66 / D2, D3). The request assertion is the
- * same; the degraded-notice assertion at the bottom is inverted, because the
- * notice and the `degraded`/`model` fields on the `done` event are gone.
+ * same; the degraded-notice assertion at the bottom is инвертировано, because the
+ * notice and the `degraded`/`model` fields on the `done` event убраны.
  */
 import React from "react";
 import { render, screen, waitFor, fireEvent } from "@testing-library/react";
@@ -85,7 +85,7 @@ function renderPlayground() {
 beforeEach(() => {
 	vi.clearAllMocks();
 	mockedApi.getAgent.mockResolvedValue(baseAgent);
-	// Resolve `onDone` immediately so the stream finalises.
+	// Сразу вызвать `onDone` so the stream finalises.
 	mockedApi.streamChat.mockImplementation(async (_request, callbacks) => {
 		callbacks.onSources([]);
 		callbacks.onContent("preview answer");
@@ -115,7 +115,7 @@ describe("Playground previews (#44, #62, #66)", () => {
 	});
 
 	it("renders no degraded notice — the fallback model is gone (#62)", async () => {
-		// Inverted from the #44 assertion. A `done` event may not carry
+		// Инвертировано from the #44 assertion. A `done` event may not carry
 		// `degraded`/`model` any more, so a turn that used the keyword path is
 		// an ordinary answer with no annotation above it.
 		mockedApi.streamChat.mockImplementation(async (_request, callbacks) => {

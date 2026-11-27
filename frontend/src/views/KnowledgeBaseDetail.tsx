@@ -18,17 +18,12 @@ const statusBadgeClass: Record<string, string> = {
 };
 
 /**
- * `/knowledge-bases/:kbId` — the one place where an operator works on a KB's
- * sources.
+ * `/knowledge-bases/:kbId` — единая точка работы с источниками БЗ.
  *
- * Both panels take `kbId` from the route via `useParams`, so this view only
- * loads the KB header (name, embedding config, counters) and composes the URL
- * and file panels. Nothing here is agent-scoped: an unbound KB is a
- * first-class target.
+ * Панели берут `kbId` из маршрута; view грузит шапку (имя, embedding, счётчики)
+ * и собирает URL/файлы. Без привязки к агенту — несвязанная БЗ допустима.
  *
- * Layout uses the DS `admin-page` / `page-header` / `stat-grid` system like
- * every other admin view — no glass surface, no inline colour, no weight
- * outside the 400/500/600 ramp.
+ * Layout: DS `admin-page` / `page-header` / `stat-grid`, без glass/inline-цветов.
  */
 export default function KnowledgeBaseDetail() {
 	const { t } = useTranslation("common");
@@ -55,8 +50,7 @@ export default function KnowledgeBaseDetail() {
 		}
 	}, [kbId, t]);
 
-	// §18: no manual refresh button — the page loads itself on mount and the
-	// source panels keep their own auto-polling.
+	// §18: без ручного refresh — загрузка при mount; панели источников сами poll.
 	useEffect(() => {
 		void load();
 	}, [load]);
@@ -118,7 +112,7 @@ export default function KnowledgeBaseDetail() {
 				{/*
 				 * 3c: the header counter and the file list below are both right but
 				 * count different sets — the counter includes URL-derived documents
-				 * (`list_kb_files` excludes them). One hint says which is which, so the
+				 * (`list_kb_files` excludes them). One hint says which is which, чтобы
 				 * two numbers stop reading as a contradiction. The counter semantics
 				 * themselves are untouched.
 				 */}
@@ -166,7 +160,7 @@ export default function KnowledgeBaseDetail() {
 					<URLManagement />
 					<FileUploadManagement />
 					{/*
-					 * Curated Q&A (#39) lives on the KB, not the agent: a pair is embedded
+					 * Curated Q&A (#39) lives on the KB, not агент: a pair is embedded
 					 * into the KB's own `qa_<hex>` collection and needs no reindex.
 					 */}
 					<QaManagement kbId={kbId} />

@@ -1,7 +1,7 @@
 /**
- * Unit tests for AgentSettings allowed_widget_origins parsing and validation.
+ * Юнит-тесты для AgentSettings allowed_widget_origins parsing and validation.
  *
- * Run with: vitest run tests/unit/agent-settings-origin-parser.test.ts
+ * Запуск: vitest run tests/unit/agent-settings-origin-parser.test.ts
  */
 
 import { describe, it, expect } from 'vitest';

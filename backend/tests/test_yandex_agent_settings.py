@@ -1,4 +1,6 @@
-"""Agent settings API: YandexGPT config, encryption, key redaction."""
+"""
+API настроек агента: конфиг YandexGPT, шифрование, скрытие ключей.
+"""
 
 from __future__ import annotations
 

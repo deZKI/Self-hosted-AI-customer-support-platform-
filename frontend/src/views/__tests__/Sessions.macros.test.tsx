@@ -1,21 +1,16 @@
 // @vitest-environment jsdom
 /**
- * #74 (console half) — the reply-macro picker inside the session reply
- * composer, and the client-side variable substitution it performs at insert
- * time.
+ * #74 — пикер макросов в композере Sessions и подстановка переменных при вставке.
  *
- * The route that backs the picker (`GET /api/v1/admin/macros`) is mocked with a
- * stubbed `fetch` here: the view calls the real `api` service, so the request
- * this test intercepts is the one the shipped console makes.
+ * `GET /api/v1/admin/macros` через stub `fetch`; экран зовёт реальный `api`.
  *
- * Pinned:
- *  1. inserting a macro fills `{{visitor.name}}`, `{{visitor.email}}` and
- *     `{{session.id}}` from the selected session;
- *  2. `{{operator.name}}` is filled from the signed-in admin;
- *  3. a missing value with `{{x | fallback}}` renders the fallback;
- *  4. a missing value with NO fallback stays the literal `{{x}}`;
- *  5. a macro deleted through the API is gone from the picker on the next open;
- *  6. the picker is searchable (name or body).
+ * Закреплено:
+ *  1. `{{visitor.*}}`, `{{session.id}}` из выбранной сессии;
+ *  2. `{{operator.name}}` из admin;
+ *  3. `{{x | fallback}}` даёт fallback;
+ *  4. без fallback остаётся `{{x}}`;
+ *  5. удалённый макрос не в пикере после refetch;
+ *  6. поиск по имени и телу.
  */
 import React from "react";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
@@ -51,9 +46,7 @@ vi.mock("react-i18next", () => ({
 }));
 
 /**
- * The session carries the captured contact. `contact_name` / `contact_email`
- * are real `chat_sessions` columns; the view renders them only when the payload
- * has them (see Lane C's deviation note about `SessionListItem`).
+ * Сессия несёт контакт. `contact_*` — колонки `chat_sessions`; UI только из payload.
  */
 const session = {
 	id: "sess_1",
@@ -166,7 +159,7 @@ function renderSessions() {
 	);
 }
 
-/** Open the session, then the reply composer, then the macro picker. */
+/** Open сессия, then the reply composer, then the macro picker. */
 async function openPicker(user: ReturnType<typeof userEvent.setup>) {
 	const row = await screen.findByTestId("session-row-sess_1");
 	await user.click(within(row).getByRole("button"));
@@ -193,7 +186,7 @@ describe("#74 reply-macro picker", () => {
 			"Hi Dana Visitor (dana@example.com), thanks for reaching out. " +
 				"Session pub_sess_1, handled by Olive Operator.",
 		);
-		// The insertion closed the picker: it is a one-shot pick.
+		// Вставка закрыла пикер (one-shot).
 		expect(screen.queryByTestId("session-macro-picker")).toBeNull();
 	});
 
@@ -208,7 +201,7 @@ describe("#74 reply-macro picker", () => {
 		) as HTMLTextAreaElement;
 		await user.type(draft, "HEAD|TAIL");
 
-		// Put the caret between the two words, then insert a macro.
+		// Каретка между словами — вставка макроса.
 		draft.setSelectionRange(4, 4);
 		await user.click(await screen.findByTestId("session-macro-mac_2"));
 
@@ -248,9 +241,7 @@ describe("#74 reply-macro picker", () => {
 		renderSessions();
 		await openPicker(user);
 
-		// Delete through the SAME service the account page uses; the stubbed
-		// fetch drops the row server-side. Re-opening the picker (which refetches)
-		// must not show it again.
+		// DELETE как на странице аккаунта; после refetch макроса нет в пикере.
 		await api.deleteMacro("mac_2");
 		expect(deletedIds).toEqual(["mac_2"]);
 

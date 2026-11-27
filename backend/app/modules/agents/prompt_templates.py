@@ -1,4 +1,4 @@
-"""Persona system-prompt templates for new agents."""
+"""Шаблоны system prompt персон для новых агентов."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ PERSONA_TEMPLATE_NAMES = frozenset(
     }
 )
 
-# API persona_type → template file stem
+# persona_type из API → stem файла шаблона
 PERSONA_FILE_BY_TYPE = {
     "general": "default",
     "customer-service": "customer_support",
@@ -25,7 +25,7 @@ PERSONA_FILE_BY_TYPE = {
 
 
 def load_persona_prompt(persona_type: str) -> str:
-    """Load the Russian built-in system prompt for a preset persona."""
+    """Загрузить встроенный (RU) system prompt для пресета персоны."""
     name = PERSONA_FILE_BY_TYPE.get(persona_type)
     if name is None:
         raise ValueError(f"Unknown persona type: {persona_type!r}")
@@ -37,5 +37,5 @@ def load_persona_prompt(persona_type: str) -> str:
 
 
 def load_default_system_prompt() -> str:
-    """Fallback system prompt when the agent has none configured."""
+    """System prompt по умолчанию, если у агента ничего не задано."""
     return load_persona_prompt("general")

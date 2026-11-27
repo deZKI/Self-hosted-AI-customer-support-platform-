@@ -21,18 +21,16 @@ interface ChatParamOverrides {
 
 type PlaygroundTab = 'settings' | 'chat';
 
-/* Tab order is DOM order (设置 before 测试); the default tab is 测试 because
- * testing is the frequent action. */
+/* Порядок вкладок = порядок в DOM («Настройки» перед «Тест»);
+ * дефолт — «Тест», это частое действие. */
 const TAB_ORDER: PlaygroundTab[] = ['settings', 'chat'];
 
 export default function Playground() {
   const { t, i18n } = useTranslation('common');
   const { agentId: routeAgentId } = useParams<{ agentId?: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
-  /* Tabbed mode owns its own breakpoint: CSS switches to two columns at
-   * 1025px (index.css), so JS must flip at the same width or both panes mount
-   * into a one-column shell. `useIsMobile` (768px) is the admin shell's
-   * contract and must not move. */
+  /* Свой брейкпоинт вкладок: две колонки с 1025px в index.css;
+   * useIsMobile 768px — только shell. */
   const isNarrow = useMediaQuery('(max-width: 1024px)');
   const tab: PlaygroundTab =
     searchParams.get('tab') === 'settings' ? 'settings' : 'chat';
@@ -45,9 +43,7 @@ export default function Playground() {
   const [isLoading, setIsLoading] = useState(false);
   const [sessionId, setSessionId] = useState<string | undefined>();
   const [isSettingsSaving, setIsSettingsSaving] = useState(false);
-  // null = agent not loaded yet. `false` means the backend reports no LLM key.
-  // #66: that is no longer a gate — it drives the persistent "no model" banner
-  // above the transcript, and the keypath still answers.
+  // #66: нет ключа — баннер, keyword path отвечает; send не блокируем.
   const [apiKeySet, setApiKeySet] = useState<boolean | null>(null);
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [chatParams, setChatParams] = useState<ChatParamOverrides>({
@@ -92,10 +88,8 @@ export default function Playground() {
 
     const errorMessage = error.message.toLowerCase();
 
-    /* The backend's `ChatRequest.message` is capped at MAX_MESSAGE_LENGTH and
-     * says so with `422 string_too_long`. That used to fall through to
-     * `errors.aiApiError` — "AI API call failed" — for a cause the operator can
-     * fix by typing less. Match it before every provider branch. */
+    /* `ChatRequest.message` ограничен MAX_MESSAGE_LENGTH, `422 string_too_long`.
+     * Раньше уходило в `errors.aiApiError` — ловим раньше веток провайдера. */
     if (
       errorMessage.includes('string_too_long') ||
       errorMessage.includes('too_long') ||
@@ -104,7 +98,7 @@ export default function Playground() {
       return t('errors.messageTooLong', { max: MAX_MESSAGE_LENGTH });
     }
 
-    // AI API errors
+    // Ошибки AI API
     if (errorMessage.includes('api key') || errorMessage.includes('401') || errorMessage.includes('unauthorized')) {
       if (errorMessage.includes('jina')) {
         return t('errors.jinaApiKeyInvalid');
@@ -134,22 +128,22 @@ export default function Playground() {
       return t('errors.aiApiModelNotFound');
     }
 
-    // Jina specific errors
+    // Ошибки Jina
     if (errorMessage.includes('jina') || errorMessage.includes('embedding')) {
       return t('errors.jinaApiError');
     }
 
-    // Rate limit from our backend
+    // Rate limit нашего бэкенда
     if (errorMessage.includes('rate_limit_exceeded') || errorMessage.includes('conversation limit')) {
       return t('errors.rateLimitExceeded');
     }
 
-    // No API key configured
+    // API-ключ не настроен
     if (errorMessage.includes('no api key') || errorMessage.includes('not configured')) {
       return t('errors.noApiKeyConfigured');
     }
 
-    // Network errors
+    // Сетевая ошибка
     if (errorMessage.includes('network') || errorMessage.includes('fetch') || errorMessage.includes('connection')) {
       return t('errors.networkError');
     }
@@ -159,9 +153,8 @@ export default function Playground() {
 
   const handleSendMessage = useCallback(async () => {
     const effectiveAgentId = agentId || agent?.id || null;
-    // #66: a keyless agent is no longer a wall in the Playground. The backend
-    // serves the keyword path for an authenticated `preview: true` turn, so the
-    // send gate is gone; the missing-key banner explains what will answer.
+    // #66: без ключа send не блокируем — бэкенд отдаёт keyword path при
+    // `preview: true`; баннер объясняет, кто ответит.
     if (!input.trim() || isLoading || isSettingsSaving || !effectiveAgentId) return;
 
     streamAbortControllerRef.current?.abort();
@@ -271,9 +264,7 @@ export default function Playground() {
           temperature: chatParams.temperature,
           max_tokens: chatParams.max_tokens,
         },
-        /* #66: the Playground is the operator's own test surface. The backend
-         * honours the flag only for an admin bearer token; for that turn a
-         * keyless agent serves the keyword path regardless of fallback_mode. */
+        /* #66: preview только с admin bearer; агент без ключа — keyword path. */
         preview: true,
       };
 
@@ -362,9 +353,7 @@ export default function Playground() {
   }, [t]);
 
   const handleInputChange = useCallback((value: string) => {
-    // The composer lives in the shared ChatPanel (no `maxLength` prop), so the
-    // cap is applied at the state boundary every path funnels through — typing,
-    // paste and programmatic prefill alike.
+    // Лимит в state: ChatPanel без `maxLength` — единая точка для ввода/paste/prefill.
     setInput(value.slice(0, MAX_MESSAGE_LENGTH));
   }, []);
 
@@ -441,19 +430,11 @@ export default function Playground() {
   }, []);
 
   /*
-   * Two layouts, one URL contract.
+   * Два layout, один URL.
    *
-   * Tabbed (<= 1024px, the two-column breakpoint in index.css): two tabs,
-   * exactly one pane mounted (`?tab=settings|chat`, default chat) so chat owns
-   * the full width; the strip is arrow-key driven and the panes are
-   * `tabpanel`s.
-   *
-   * Desktop (>= 1025px): both panes are mounted side by side — settings left, chat right, each with its own scroll — and
-   * they are plain `region`s labelled by their own heading. The tab strip stays
-   * in the DOM for the mobile contract but is hidden (from the screen and from
-   * the a11y tree), and `?tab=` no longer hides a pane: on desktop it only
-   * records the last tab picked on a phone. Mounting both is the point —
-   * `AISettingsForm`'s chat params reach the chat panel without a remount.
+   * ≤1024px: вкладки, одна панель (`?tab=`, дефолт chat), стрелки, `tabpanel`.
+   * ≥1025px: обе колонки, `region` с заголовками; полоска вкладок скрыта,
+   * `?tab=` только память с телефона. Оба mount — chat params без remount.
    */
   return (
     <AdminLayout>
@@ -553,13 +534,8 @@ export default function Playground() {
                 </h2>
               </div>
             )}
-            {/* #66: a keyless agent still answers here — the backend serves the
-             * keyword path for an authenticated `preview: true` turn — so the
-             * transcript carries a PERSISTENT banner saying what is answering,
-             * with a door to the model settings. It disappears the moment a key
-             * is saved, because `apiKeySet` is re-read from the save callback.
-             * This is not the old "configure a key first" warning: nothing is
-             * blocked, the copy explains real behaviour. */}
+            {/* #66: без ключа ответ идёт по keyword path; баннер что отвечает и
+             * ссылка в настройки; пропадает после сохранения ключа. */}
             {apiKeySet === false && (
               <div
                 role="status"
@@ -567,10 +543,8 @@ export default function Playground() {
                 data-testid="playground-no-model-banner"
               >
                 <span>{t('playground.noModelBanner')}</span>
-                {/* A real link, not a styled button: the target is a URL
-                    (`?tab=settings`), so it can be opened in a new tab and its
-                    destination is visible. The click handler only avoids a full
-                    navigation on the tabbed layout. */}
+                {/* Ссылка на `?tab=settings` (новая вкладка, виден URL);
+                    onClick — без полной перезагрузки в tabbed layout. */}
                 <a
                   className="btn btn-ghost"
                   href="?tab=settings"

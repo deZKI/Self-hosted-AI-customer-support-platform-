@@ -1,17 +1,17 @@
 import { defineConfig, devices } from "@playwright/test";
 
 /**
- * Playwright E2E configuration for Basjoo.
+ * Конфигурация Playwright E2E для Basjoo.
  *
- * Two primary project modes:
- * - 'smoke': Fast functional E2E against dev environment (localhost:3000)
- * - 'prod-like': Production-approximate E2E via nginx (localhost:80/443)
+ * Два основных режима проектов:
+ * - 'smoke': быстрый функциональный E2E на dev (localhost:3000)
+ * - 'prod-like': E2E, близкий к продакшену, через nginx (localhost:80/443)
  *
- * Environment variables:
- * - BASE_URL: Admin dashboard URL (default: http://localhost:3000)
- * - API_BASE_URL: Backend API URL (default: http://localhost:8000)
- * - ADMIN_EMAIL: Test admin email (default: test@example.com)
- * - ADMIN_PASSWORD: Test admin password (default: testpassword123)
+ * Переменные окружения:
+ * - BASE_URL: URL админ-панели (по умолчанию: http://localhost:3000)
+ * - API_BASE_URL: URL backend API (по умолчанию: http://localhost:8000)
+ * - ADMIN_EMAIL: email тестового админа (по умолчанию: test@example.com)
+ * - ADMIN_PASSWORD: пароль тестового админа (по умолчанию: testpassword123)
  */
 
 const isCI = !!process.env.CI;
@@ -26,10 +26,10 @@ export default defineConfig({
 	fullyParallel: false,
 	forbidOnly: isCI,
 	retries: isCI ? 2 : 0,
-	workers: 1, // Sequential execution to avoid race conditions in login tests
+	workers: 1, // Последовательный запуск, чтобы избежать гонок в тестах логина
 	ignoreSnapshots: false,
 	reporter: [["html", { outputFolder: "../playwright-report" }], ["list"]],
-	// Avoid picking up non-playwright test files (e.g. frontend vitest tests)
+	// Не подхватывать vitest-файлы frontend (не Playwright)
 	testIgnore: ["**/frontend/**", "**/widget/**", "**/backend/**"],
 	use: {
 		baseURL,
@@ -72,7 +72,7 @@ export default defineConfig({
 		// Production-approximate E2E via nginx (runs all specs via nginx)
 		{
 			name: "prod-like",
-			timeout: 60_000, // Increase from default 30s for nginx proxy latency
+			timeout: 60_000, // С 30 с по умолчанию до 60 с из-за задержки nginx
 			use: {
 				...devices["Desktop Chrome"],
 				baseURL: process.env.BASE_URL || "http://localhost",

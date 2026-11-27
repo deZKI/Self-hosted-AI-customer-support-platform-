@@ -1,8 +1,6 @@
-"""Binding contract for `PUT /api/v1/agents/{agent_id}/knowledge-base`.
-
-The KB lifecycle is decoupled from agents: binding, rebinding and unbinding never
-touch the KB's contents, and one KB is bound to at most one agent.
+"""`PUT .../knowledge-base` — bind без изменения содержимого KB.
 """
+
 
 from datetime import datetime, timezone
 from unittest.mock import AsyncMock

@@ -34,7 +34,7 @@ interface ChatPanelProps {
 	isLoading: boolean;
 	isSettingsSaving?: boolean;
 	sendDisabled?: boolean;
-	/** Cap for the composer, so paste cannot exceed what the API accepts. */
+	/** Лимит композера — paste не больше, чем принимает API. */
 	maxMessageLength?: number;
 	agent: Agent | null;
 	onInputChange: (value: string) => void;
@@ -43,14 +43,9 @@ interface ChatPanelProps {
 }
 
 /*
- * Shared chat surface (spec §20). Used by Playground and by the admin chat
- * screen, so this file is a restyle only: the props contract, the streamed
- * message shapes and the `data-testid` hooks (`chat-messages`,
- * `message-bubble`, `chat-message-input`) are unchanged.
- *
- * Colour rule: every fill/stroke below resolves to a design token — the chat
- * pane has no literal hex and no alpha-tinted glass, so it reads the same in
- * both themes.
+ * Общая чат-поверхность (§20). Playground и admin chat — только рестайл:
+ * props, stream-сообщения и `data-testid` без изменений.
+ * Цвета — design tokens, без literal hex.
  */
 
 const streamingCursorStyle: React.CSSProperties = {
@@ -88,7 +83,7 @@ function StreamingCursor({ marginLeft }: { marginLeft?: string }) {
 	);
 }
 
-// Loading dots animation
+// Анимация точек загрузки
 function LoadingDots() {
 	return (
 		<div style={{ display: "flex", gap: "var(--space-1)", alignItems: "center" }}>
@@ -196,7 +191,7 @@ function ChatPanel({
 	const isMobile = useIsMobile();
 	const messagesEndRef = useRef<HTMLDivElement>(null);
 	const [agentIdCopied, setAgentIdCopied] = useState(false);
-	// MobileLayout idiom: icon-only controls become >= 44px tap targets.
+	// MobileLayout: иконки — touch target ≥ 44px.
 	const iconButtonStyle = isMobile
 		? { minWidth: 44, minHeight: 44 }
 		: undefined;
@@ -219,7 +214,7 @@ function ChatPanel({
 		window.setTimeout(() => setAgentIdCopied(false), 2000);
 	};
 
-	// Scroll to bottom when messages change
+	// Прокрутка вниз при новых сообщениях
 	useEffect(() => {
 		messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
 	}, [messages]);

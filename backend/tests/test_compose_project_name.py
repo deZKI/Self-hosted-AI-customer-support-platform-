@@ -1,12 +1,11 @@
-"""The compose project name must be pinned in the file, not derived from $PWD.
+"""Имя compose-проекта должно быть зафиксировано в файле, а не выводиться из $PWD.
 
-`docker compose` defaults the project name to the checkout directory. Run the
-same file from a second checkout — a git worktree, a release tarball — and its
-volumes get that prefix instead (`basjoo-ui_backend-data`), which means a fresh
-empty database and an instance that looks like it lost its admin accounts.
+`docker compose` по умолчанию берёт имя проекта из каталога checkout. Запуск
+того же файла из другого checkout — worktree, tarball — даст другой префикс томов
+(`basjoo-ui_backend-data`): пустая БД и «пропавшие» admin-аккаунты.
 
-`name:` is the only thing that prevents that, so deleting it is a regression
-even though nothing in the app imports it.
+Только `name:` это предотвращает; удаление — регрессия, хотя приложение
+поле не импортирует.
 """
 
 from pathlib import Path
@@ -27,7 +26,7 @@ def test_compose_pins_the_project_name():
 
 
 def test_named_volumes_are_plain_so_compose_prefixes_them_consistently():
-    """Volume keys stay unprefixed; the pinned project name supplies the prefix."""
+    """Ключи volume без префикса; префикс задаёт зафиксированное имя проекта."""
     config = yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))
     volumes = config.get("volumes") or {}
     assert "backend-data" in volumes

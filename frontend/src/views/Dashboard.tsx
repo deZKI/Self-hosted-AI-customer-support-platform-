@@ -14,13 +14,11 @@ import type {
 import { useTranslation } from "react-i18next";
 
 /**
- * Placeholder for statistics the API cannot currently supply. It is a
- * typographic symbol, not translatable copy: it must never be replaced with a
- * fabricated number.
+ * Заглушка, если API не отдало метрику — символ «—», не выдуманное число.
  */
 const NO_VALUE = "—";
 
-/** The ranges the console offers, and how many days each one covers. */
+/** Диапазоны аналитики и число дней. */
 const RANGES: Array<{ key: AnalyticsRange; days: number }> = [
 	{ key: "24h", days: 1 },
 	{ key: "7d", days: 7 },
@@ -29,9 +27,7 @@ const RANGES: Array<{ key: AnalyticsRange; days: number }> = [
 ];
 
 /**
- * Metrics where "more" is worse. The delta is coloured by meaning, not by sign:
- * a rise in unanswered questions is not good news, and a dashboard that paints
- * every upward line green teaches the operator to ignore the colour.
+ * Метрики, где рост — плохо. Цвет дельты по смыслу, не по знаку плюс/минус.
  */
 const LOWER_IS_BETTER = new Set<keyof AnalyticsOverview["tiles"]>([
 	"unanswered",
@@ -40,13 +36,8 @@ const LOWER_IS_BETTER = new Set<keyof AnalyticsOverview["tiles"]>([
 ]);
 
 /**
- * One tile's delta, in the operator's words.
- *
- * The three zero-previous cases are all distinct and all handled here, because
- * this is the only place the payload's numbers become text: `pct` prints a
- * signed percentage, `new` says the metric did not exist in the comparison
- * window, and `none` says it did not move. None of them can print `NaN` or
- * `Infinity`, because `delta_pct` is `null` in the last two cases.
+ * Текст дельты плитки. `pct` / `new` / `none` — единственное место,
+ * где числа payload становятся строками; без NaN/Infinity.
  */
 function deltaText(
 	tile: AnalyticsTile | undefined,
@@ -66,11 +57,7 @@ function deltaText(
 }
 
 /**
- * The comparison window in words; the payload owns the wording when it can.
- *
- * The fallback is only used before the payload arrives (or after it failed), so
- * it carries a singular key of its own: "vs the previous 1 days" is the kind of
- * detail that makes an operator distrust every other number on the page.
+ * Окно сравнения словами из payload; fallback — до загрузки/после ошибки.
  */
 function windowText(
 	overview: AnalyticsOverview | null,
@@ -84,10 +71,8 @@ function windowText(
 }
 
 /**
- * The secondary tiles, in reading order. The three primary tiles (visitors,
- * sessions, unanswered) are written out because the unanswered one is a link
- * into #42's queue; these are rendered from a list because they differ only in
- * their metric name.
+ * Вторичные плитки списком; первичные (visitors/sessions/unanswered) отдельно —
+ * unanswered ведёт в очередь #42.
  */
 const SECONDARY_TILES: Array<{
 	name: keyof AnalyticsOverview["tiles"];
@@ -100,10 +85,10 @@ const SECONDARY_TILES: Array<{
 	{ name: "positive_feedback_rate", label: "analytics.metrics.positiveRate" },
 ];
 
-/** Metrics whose value is a 0..1 ratio and must be read as a percentage. */
+/** Метрики 0..1 — показываем как проценты. */
 const RATIO_TILES = new Set<string>(["positive_feedback_rate"]);
 
-/** A metric's value as the operator reads it — never `NaN`, never a blank. */
+/** Значение плитки для оператора — не NaN, не пусто. */
 function tileValue(tile: AnalyticsTile | undefined, name: string): string {
 	if (!tile || typeof tile.value !== "number" || !Number.isFinite(tile.value)) {
 		return NO_VALUE;
@@ -113,11 +98,8 @@ function tileValue(tile: AnalyticsTile | undefined, name: string): string {
 }
 
 /**
- * `is-better` / `is-worse` / `is-flat`, from the metric's meaning.
- *
- * A rise in unanswered questions is bad news; a rise in resolved conversations
- * is good. The colour therefore follows the metric, not the arithmetic sign —
- * otherwise the dashboard teaches the operator that green means "went up".
+ * Классы `is-better` / `is-worse` / `is-flat` по смыслу метрики,
+ * не по арифметическому знаку дельты.
  */
 function deltaTone(
 	tile: AnalyticsTile | undefined,
@@ -153,13 +135,9 @@ export default function Dashboard() {
 		null,
 	);
 	const [visitorCount, setVisitorCount] = useState<number | null>(null);
-	// #42: unanswered questions in the last 7 days. The analytics endpoint is
-	// workstream 6's; until it lands this is one dedicated call to the triage
-	// queue's own `total`, so no counter column exists either way.
+	// #42: без ответа за 7д — пока `total` очереди триажа.
 	const [unansweredCount, setUnansweredCount] = useState<number | null>(null);
-	// #45: the analytics payload behind the tiles, the outcome split, the top
-	// unanswered list and the export link. One request, so every number on the
-	// page describes the same window.
+	// #45: один overview — плитки, split, топ без ответа, экспорт; одно окно.
 	const [range, setRange] = useState<AnalyticsRange>("7d");
 	const [overview, setOverview] = useState<AnalyticsOverview | null>(null);
 	const [overviewLoading, setOverviewLoading] = useState(true);
@@ -196,7 +174,7 @@ export default function Dashboard() {
 					? agent.active_session_count
 					: null,
 			);
-			// Absent on an older payload: render NO_VALUE rather than invent a 0.
+			// Старый payload без поля — NO_VALUE, не 0.
 			setVisitorCount(
 				typeof agent.visitor_count === "number" ? agent.visitor_count : null,
 			);
@@ -205,16 +183,11 @@ export default function Dashboard() {
 			navigate("/agents");
 			return;
 		}
-		// Independent of the identity block: a missing quality signal must
-		// never send the operator to /agents.
+		// Пропуск сигнала качества не редиректит на /agents.
 		await loadUnanswered(routeAgentId);
 	};
 
-	/**
-	 * #45: the window's tiles, outcome split and top unanswered questions.
-	 * Failure is a rendered state, not a redirect: the rest of the dashboard
-	 * still loads when the analytics query fails.
-	 */
+	/** #45: overview при ошибке — состояние на экране, не редирект; остальное грузится. */
 	const loadOverview = async (agentIdValue: string, rangeKey: AnalyticsRange) => {
 		setOverviewLoading(true);
 		try {
@@ -233,12 +206,7 @@ export default function Dashboard() {
 		}
 	};
 
-	/**
-	 * #42's stat: how many answers in the last 7 days did not really answer.
-	 * The analytics endpoint (workstream 6) will own this number; until then the
-	 * triage queue's own `total` is the same count from the same rows, so no
-	 * counter column is introduced.
-	 */
+	/** #42: счётчик «не ответили» — пока `total` очереди триажа (те же строки). */
 	const loadUnanswered = async (agentIdValue: string) => {
 		const since = new Date(
 			Date.now() - 7 * 24 * 60 * 60 * 1000,
@@ -284,14 +252,7 @@ export default function Dashboard() {
 		};
 	}, []);
 
-	/**
-	 * #45: download the CSV for exactly the filters on screen.
-	 *
-	 * The same `range` and `agent_id` go to the export route as to the tile
-	 * query, so the file always describes the numbers the operator is looking
-	 * at — an export that silently used a default window would be a report about
-	 * a period nobody asked for.
-	 */
+	/** #45: CSV с теми же `range` и `agent_id`, что на экране — не чужое окно. */
 	const handleExport = async () => {
 		if (!routeAgentId) return;
 		setExporting(true);
@@ -307,8 +268,7 @@ export default function Dashboard() {
 			document.body.appendChild(anchor);
 			anchor.click();
 			document.body.removeChild(anchor);
-			// Revoking immediately after click is safe (the navigation has
-			// already started) and keeps a long session from leaking blobs.
+			// revoke object URL сразу после клика — меньше утечек blob в длинной сессии.
 			URL.revokeObjectURL(url);
 		} catch (error) {
 			console.error("Failed to export stats:", error);
@@ -317,13 +277,11 @@ export default function Dashboard() {
 		}
 	};
 
-	// Tones are resolved here, not inline, so the `className` templates carry no
-	// string literal the design-system scan could mistake for a CSS class name.
+	// Тоны дельты здесь — без литералов в className под DS-сканер.
 	const userTone = deltaTone(overview?.tiles.visitors, "visitors");
 	const sessionTone = deltaTone(overview?.tiles.sessions, "sessions");
 	const unansweredTone = deltaTone(overview?.tiles.unanswered, "unanswered");
-	// The number of days in the selected range, used only as the fallback when
-	// the payload could not supply its own wording.
+	// Дней в выбранном range — fallback подписи окна без payload.
 	const rangeDays = RANGES.find((option) => option.key === range)?.days ?? 7;
 	const comparison = windowText(overview, rangeDays, t);
 
@@ -333,9 +291,8 @@ export default function Dashboard() {
 				<header className="page-header">
 					<div>
 						<h1 className="page-title">{t("navigation.dashboard")}</h1>
-						{/* The comparison window, in words, stated once above the tiles.
-						 * The wording comes from the payload so the page, every tile and
-						 * the exported header cannot describe different periods. */}
+						{/* Окно сравнения словами — один раз над плитками.
+						 * Текст из payload: страница, плитки и CSV не расходятся. */}
 						<p className="page-subtitle" data-testid="dashboard-window">
 							{comparison}
 						</p>
@@ -371,16 +328,14 @@ export default function Dashboard() {
 					</div>
 				</header>
 
-				{/* Usage counters only: three large numbers, not six equal cards.
-				 * Each carries its delta AND the window that delta was measured
-				 * against, so "+12%" can never appear unlabelled. */}
+				{/* Только счётчики использования: три крупных числа, не шесть карт.
+				 * У каждого дельта И окно измерения — «+12%» не бывает без подписи. */}
 				<div className="stat-grid" data-testid="dashboard-stats">
 					<div className="stat" data-testid="dashboard-stat-user">
 						<div className="stat-label">{t("dashboard.userCount")}</div>
 						<div className="stat-value">
-							{/* The value and its delta must describe the same number, so
-							 * the window's own count wins and the agent's lifetime
-							 * `visitor_count` is only the fallback for a failed query. */}
+							{/* Значение и дельта — одно число: побеждает счётчик окна,
+							 * `visitor_count` агента — только fallback при ошибке запроса. */}
 							{overview
 								? tileValue(overview.tiles.visitors, "visitors")
 								: visitorCount === null
@@ -412,8 +367,8 @@ export default function Dashboard() {
 							{comparison}
 						</div>
 					</div>
-					{/* #42: the whole card is the link to the filtered session list, so
-					 * the number is one click away from the rows that produced it. */}
+					{/* #42: вся карточка — ссылка на отфильтрованный список сессий,
+					 * число в один клик от строк-источников. */}
 					<Link
 						className="stat stat-link"
 						to={`/agents/${routeAgentId ?? ""}/sessions?unanswered=1`}
@@ -438,8 +393,7 @@ export default function Dashboard() {
 					</Link>
 				</div>
 
-				{/* Loading / failure / content. A failed analytics query leaves the
-				 * rest of the page intact and says so, rather than blanking it. */}
+				{/* Загрузка / ошибка / контент. Сбой аналитики не обнуляет страницу. */}
 				{overviewLoading && !overview && (
 					<p className="field-hint" data-testid="dashboard-analytics-loading">
 						{t("analytics.loading")}
@@ -467,9 +421,8 @@ export default function Dashboard() {
 									>
 										<div className="stat-label">{t(label)}</div>
 										<div className="stat-value">{tileValue(tile, name)}</div>
-										{/* The delta and its window are one line: a percentage
-										 * without the period it was measured over is the bug the
-										 * issue names, so they are never rendered apart. */}
+										{/* Дельта и окно в одной строке: процент без периода —
+										 * баг из тикета; не рендерим по отдельности. */}
 										<div className={`stat-delta ${deltaTone(tile, name)}`}>
 											{deltaText(tile, t)} {comparison}
 										</div>
@@ -478,8 +431,7 @@ export default function Dashboard() {
 							})}
 						</div>
 
-						{/* What actually happened in those conversations — the async
-						 * classifier's verdict, not a second guess. */}
+						{/* Что случилось в диалогах — вердикт async-классификатора, не догадка. */}
 						<h2 className="card-title" data-testid="dashboard-outcomes-title">
 							{t("analytics.outcomesTitle")}
 						</h2>
@@ -528,9 +480,8 @@ export default function Dashboard() {
 							</ul>
 						)}
 
-						{/* "What to do next": the questions this agent could not answer,
-						 * each a click into #42's queue. The list is a pointer, not a
-						 * second implementation of the triage flow. */}
+						{/* «Что дальше»: вопросы без ответа — клик в очередь #42.
+						 * Список — указатель, не вторая реализация триажа. */}
 						<h2 className="card-title" data-testid="dashboard-top-unanswered-title">
 							{t("analytics.topUnansweredTitle")}
 						</h2>
@@ -577,10 +528,8 @@ export default function Dashboard() {
 					</>
 				)}
 
-				{/* Status and identity: a definition list, not a card per fact. The
-				 * heading carries the same accent tick as every other section on
-				 * the shell, so the dashboard's lower half is a titled section
-				 * rather than an unlabelled block under two cards. */}
+				{/* Статус и идентичность: dl, не карточка на факт. Заголовок с тем же
+				 * акцентом, что у секций оболочки — нижняя половина дашборда подписана. */}
 				<h2 className="card-title" data-testid="dashboard-identity-title">
 					{t("dashboard.agentInfo")}
 				</h2>
@@ -635,9 +584,8 @@ export default function Dashboard() {
 							)}
 						</dd>
 					</div>
-					{/* R3: the knowledge base is part of the agent's identity, with the
-					 * name as a link to its source page. Rebinding is deliberately absent
-					 * here (#30): the binding is changed from the agent or the KB list. */}
+					{/* R3: БЗ — часть идентичности агента, имя — ссылка на источники.
+					 * Перепривязки здесь нет (#30): меняется со списка агентов или БЗ. */}
 					<div className="identity-row" data-testid="dashboard-kb-row">
 						<dt className="identity-label">
 							{kbId

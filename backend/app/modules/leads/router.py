@@ -1,14 +1,11 @@
-"""Lead capture (#41): the widget's public form plus the operator's list.
+"""Захват лидов (#41): публичная форма виджета и список для оператора.
 
-The write route is **public on purpose** — it is what a visitor who got no
-answer submits — so it enforces the same rules the chat surface does: the agent
-must exist and be live (a paused or soft-deleted agent answers exactly like an
-unknown one), and the widget origin whitelist applies. Nothing here reads an
-admin token.
+Write-маршрут **намеренно публичный** — отправка посетителя без ответа — те же
+правила, что у chat: agent существует и live (paused/soft-deleted = как неизвестный),
+whitelist origin виджета. Admin-токен не читается.
 
-The read/write-admin routes (`/admin/leads*`) are agent-scoped for members and
-workspace-scoped for a super_admin: a lead on an agent the caller does not work
-answers the same 404 as a missing one.
+Маршруты `/admin/leads*` — agent-scope для участников, workspace-scope для super_admin:
+лид чужого agent = 404 как отсутствующий.
 """
 
 from __future__ import annotations
@@ -78,17 +75,15 @@ async def submit_lead(
     response: Response,
     db: AsyncSession = Depends(get_db),
 ):
-    """Capture one visitor's details. **Idempotent per session.**
+    """Сохранить данные посетителя. **Идемпотентно на сессию.**
 
-    A second submit from the same session updates the row instead of creating
-    one, so a double click cannot invent a second lead. A new capture answers
-    201; a re-submit answers 200 with the same body, which is how the widget
-    tells "saved" from "saved again" without ever creating a duplicate.
+    Повторный submit той же сессии обновляет строку, а не создаёт лид.
+    Первый раз — 201; повтор — 200 с тем же телом: виджет отличает «сохранено»
+    от «сохранено снова» без дубликата.
     """
     agent = await db.scalar(select(Agent).where(Agent.id == payload.agent_id))
     if agent is None or getattr(agent, "deleted_at", None):
-        # An unknown and a deleted agent answer the same way: existence is
-        # never confirmed to the public.
+        # Неизвестный и удалённый агент — один ответ 404; существование не подтверждаем.
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Agent not found"
         )
@@ -109,8 +104,7 @@ async def submit_lead(
             )
             .order_by(ChatSession.created_at.desc(), ChatSession.id.desc())
         )
-        # An enumerable public id must not let one visitor attach details to a
-        # stranger's conversation; an unknown id is simply not linked.
+        # Публичный session_id не должен привязать лид к чужому диалогу; неизвестный — без связи.
         if session is None:
             logger.info(
                 "Лид отправлен для агента %s с неизвестным session id %r",
@@ -152,13 +146,11 @@ async def list_leads(
     current_user: AdminUser = Depends(require_chat_operator),
     db: AsyncSession = Depends(get_db),
 ):
-    """The operator's lead list, newest first.
+    """Список лидов оператора, сначала новые.
 
-    Scoped like `list_sessions`: `?agent_id=` goes through the shared agent
-    access helper (403 for a stranger, 403 "Agent not in your workspace" for a
-    super_admin from elsewhere), a super_admin without it gets the workspace
-    roll-up, and anybody else gets only the agents they are a member of — a
-    member with no membership sees an empty inbox, never the whole workspace.
+    Область как у `list_sessions`: `?agent_id=` через общий helper доступа;
+    super_admin без фильтра — rollup workspace; остальные — только свои агенты.
+    Без membership — пустой inbox, не весь workspace.
     """
     conditions = []
     if agent_id:
@@ -187,8 +179,7 @@ async def list_leads(
 
     scoped = _scoped().subquery()
     total = (await db.scalar(select(func.count()).select_from(scoped))) or 0
-    # How much of the inbox still needs a human: one count from the same rows,
-    # never a counter column the writer could forget to bump.
+    # Сколько лидов ещё без контакта: COUNT из тех же строк, не отдельная колонка-счётчик.
     uncontacted = (
         await db.scalar(
             select(func.count())
@@ -214,10 +205,9 @@ async def list_leads(
 
 
 async def _load_lead(db: AsyncSession, lead_id: str, current_user: AdminUser) -> Lead:
-    """One lead, visible only to its own operator.
+    """Один лид, видимый только своему оператору.
 
-    A non-super_admin must be a member of the lead's agent; anything else
-    answers the same 404 an unknown id gets, so ids stay non-enumerable.
+    Не super_admin — только при membership у агента лида; иначе 404 как у неизвестного id.
     """
     query = (
         select(Lead)
@@ -250,7 +240,7 @@ async def update_lead_contacted(
     current_user: AdminUser = Depends(require_chat_operator),
     db: AsyncSession = Depends(get_db),
 ):
-    """Toggle "contacted". Both directions are idempotent."""
+    """Переключить «contacted». Идемпотентно в обе стороны."""
     lead = await _load_lead(db, lead_id, current_user)
     lead = await set_contacted(db, lead, payload.contacted)
     return serialize_lead(lead)

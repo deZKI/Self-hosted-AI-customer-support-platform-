@@ -21,7 +21,7 @@ from app.core.database import Base
 
 
 class ChatSession(Base):
-    """聊天会话模型"""
+    """Модель чат-сессии"""
 
     __tablename__ = "chat_sessions"
 
@@ -30,62 +30,57 @@ class ChatSession(Base):
     )
     agent_id = Column(String(50), ForeignKey("agents.id"), nullable=False, index=True)
 
-    # 会话标识
+    # Идентификатор сессии
     session_id = Column(
         String(100), nullable=False, index=True
-    )  # 客户端提供的session_id
+    )
     locale = Column(String(10), nullable=True, default="ru-RU")
 
-    # 访客信息
-    # #46: a signed identity is `<email>:<hmac hex>` (254 + ':' + 64 <= 319), so
-    # the column has to hold an address as well as the old anonymous random id.
-    visitor_id = Column(String(320), nullable=True, index=True)  # 访客标识
-    visitor_ip = Column(String(50), nullable=True)  # 访客 IP
-    visitor_user_agent = Column(String(500), nullable=True)  # 访客浏览器信息
-    visitor_country = Column(String(50), nullable=True)  # 访客国家
-    visitor_region = Column(String(50), nullable=True)  # 访客省份/地区
-    visitor_city = Column(String(50), nullable=True)  # 访客城市
+    # Данные посетителя
+    # #46: подписанная identity — `<email>:<hmac hex>` (254 + ':' + 64 <= 319),
+    # колонка должна вместить email, не только старый случайный id.
+    visitor_id = Column(String(320), nullable=True, index=True)  # Идентификатор посетителя
+    visitor_ip = Column(String(50), nullable=True)  # IP посетителя
+    visitor_user_agent = Column(String(500), nullable=True)  # User-Agent / браузер посетителя
+    visitor_country = Column(String(50), nullable=True)  # Страна посетителя
+    visitor_region = Column(String(50), nullable=True)  # Регион/область посетителя
+    visitor_city = Column(String(50), nullable=True)  # Город посетителя
 
-    # 会话状态: active-活跃, taken_over-已接管, resolved-已解决, closed-已关闭, paused-已暂停(垃圾消息)
+    # Статус: active, taken_over, resolved, closed, paused (спам)
     status = Column(String(20), nullable=False, default="active", index=True)
-    # #75 — who closed the session: `visitor` when the widget's End-chat action
-    # did it, NULL for an idle-sweep / operator close. Informational only: the
-    # operator's reopen route keeps working on every closed row.
+    # #75 — кто закрыл: `visitor` при End chat в виджете, NULL при idle-sweep /
+    # закрытии оператором. Только информация: reopen оператора работает на closed.
     closed_by = Column(String(20), nullable=True)
-    # Who is expected to answer: "ai" or "human". A single operator reply sets
-    # mode="human" without touching `status`, so "human answered, bot still
-    # available" is representable (#43).
+    # Кто должен отвечать: "ai" или "human". Ответ оператора ставит mode="human"
+    # без смены `status` — «человек ответил, бот ещё доступен» (#43).
     mode = Column(String(10), nullable=False, default="ai")
-    # First human message time; NULL means the bot has answered everything.
+    # Время первого сообщения человека; NULL — бот ответил на всё сам.
     human_replied_at = Column(DateTime(timezone=True), nullable=True)
-    # Set when a lead form was submitted from this session (#41). These are
-    # operator metadata captured by the widget's prechat/offline form and are
-    # NEVER part of the prompt handed to the model (asserted by
-    # tests/test_prechat_isolation.py on the assembled message array).
+    # Заполнено при отправке lead-формы из сессии (#41). Метаданные prechat/offline
+    # виджета — НИКОГДА не в промпте модели (test_prechat_isolation.py).
     contact_email = Column(String(255), nullable=True)
     contact_name = Column(String(100), nullable=True)
-    # Idempotency guard for the closing transcript email (#41).
+    # Защита идемпотентности письма с транскриптом при закрытии (#41).
     transcript_sent_at = Column(DateTime(timezone=True), nullable=True)
-    # Active procedure + step pointer (#39).
+    # Активная процедура и указатель шага (#39).
     active_procedure_id = Column(String(36), nullable=True)
     procedure_step = Column(Integer, default=0)
-    # Async classification (#45): filled ~30 min after the session goes quiet.
+    # Асинхронная классификация (#45): ~30 мин после тишины в сессии.
     topic = Column(String(100), nullable=True)
     sentiment = Column(String(20), nullable=True)
     outcome = Column(String(20), nullable=True)
-    # Number of messages in this session that got an AI answer (spam-check
-    # sampling counts turns, #44).
+    # Сколько ходов в сессии получили ответ ИИ (сэмплинг спама, #44).
     ai_turn_count = Column(Integer, default=0)
 
-    # 统计
+    # Статистика
     message_count = Column(Integer, default=0)
     total_tokens = Column(Integer, default=0)
 
-    # 时间
+    # Временные метки
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
 
-    # 关系
+    # Связи
     agent = relationship("Agent", back_populates="chat_sessions")
     messages = relationship(
         "ChatMessage", back_populates="session", cascade="all, delete-orphan"
@@ -94,7 +89,7 @@ class ChatSession(Base):
         "ChatAttachment", back_populates="session", cascade="all, delete-orphan"
     )
 
-    # 索引
+    # Индексы
     __table_args__ = (
         Index(
             "uq_chat_sessions_active_session",
@@ -108,7 +103,7 @@ class ChatSession(Base):
     )
 
 class ChatMessage(Base):
-    """聊天消息模型"""
+    """Модель сообщения чата"""
 
     __tablename__ = "chat_messages"
 
@@ -117,61 +112,55 @@ class ChatMessage(Base):
         String(50), ForeignKey("chat_sessions.id"), nullable=False, index=True
     )
 
-    # 消息内容
+    # Текст сообщения
     role = Column(
         SQLEnum("user", "assistant", "system", name="message_role"), nullable=False
     )
     content = Column(Text, nullable=False)
 
-    # 发送者信息（用于区分人工和 Agent）
+    # Отправитель (человек vs Agent)
     sender_type = Column(String(20), nullable=True)  # 'agent', 'human'
-    sender_id = Column(String(50), nullable=True)  # 管理员ID（人工发送时）
+    sender_id = Column(String(50), nullable=True)
 
-    # Answer quality (#42). Both nullable/defaulted so existing rows need no
-    # backfill: confidence 0..1 from the retrieval score, is_unanswered set when
-    # the answer was the fallback or nothing was retrieved for a real question.
+    # Качество ответа (#42). Nullable/default — без backfill: confidence 0..1
+    # из retrieval; is_unanswered при fallback или пустом retrieval на реальный вопрос.
     confidence = Column(Float, nullable=True)
     is_unanswered = Column(Boolean, nullable=False, default=False)
-    # Thumbs vote (#41): -1 / 0 / +1, where 0 retracts. Stored on the visitor's
-    # own message so the vote renders in the transcript's own context.
+    # Оценка (#41): -1 / 0 / +1, 0 — отзыв. На сообщении посетителя для контекста в транскрипте.
     rating = Column(Integer, nullable=True)
-    # #60: how this answer was produced. `ai` for every model answer (today's
-    # only value), `scripted` for a keyword-matched curated pair. Distinct from
-    # `ChatSession.mode`, which says who is *expected* to answer.
+    # #60: источник ответа: `ai` (модель), `scripted` (keyword-пара). Не путать с
+    # `ChatSession.mode` — кто *ожидается* отвечать.
     mode = Column(String(20), nullable=False, default="ai")
-    # #60: what matched a `scripted` answer: `keyword`, or NULL for a miss / for
-    # every `ai` turn. The transcript needs it to tell an FAQ hit from the
-    # operator's apology — both are `mode="scripted"` and only one is an answer.
+    # #60: что сматчило `scripted`: `keyword` или NULL. В транскрипте отличить
+    # FAQ от apology оператора — оба `mode="scripted"`, ответ только у одного.
     matched_by = Column(String(20), nullable=True)
 
-    # 引用来源
+    # Источники цитирования
     sources = Column(
         JSON, nullable=True
     )  # [{"type": "url", "title": "...", "url": "...", "snippet": "..."}]
 
-    # Token使用
+    # Использование токенов
     prompt_tokens = Column(Integer, nullable=True)
     completion_tokens = Column(Integer, nullable=True)
 
-    # 时间
+    # Временные метки
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
-    # 关系
+    # Связи
     session = relationship("ChatSession", back_populates="messages")
 
-    # 索引
+    # Индексы
     __table_args__ = (
         Index("ix_chat_messages_session_created", "session_id", "created_at"),
     )
 
 class ChatAttachment(Base):
-    """One file a visitor attached to a chat turn (#71).
+    """Файл, прикреплённый посетителем к ходу чата (#71).
 
-    The file itself lives on disk (``<CHAT_ATTACHMENTS_ROOT>/<session_id>/
-    <id>_<safe filename>``); this row is the metadata and the parse result.
-    ``text_content`` holds the extracted plain text for a document — it is
-    prompt material, never rendered to a client. Images are stored only (no OCR
-    this batch), so their ``text_content`` stays NULL.
+    Байты на диске (``<CHAT_ATTACHMENTS_ROOT>/<session_id>/<id>_<safe filename>``);
+    строка — метаданные и результат разбора. ``text_content`` — plain text документа
+    для промпта, клиенту не отдаётся. Картинки только хранятся (без OCR), ``text_content`` NULL.
     """
 
     __tablename__ = "chat_attachments"
@@ -180,16 +169,15 @@ class ChatAttachment(Base):
     session_id = Column(
         String(50), ForeignKey("chat_sessions.id"), nullable=False, index=True
     )
-    # No FK on purpose, same reason as ``QaItem.source_message_id``: an upload
-    # is stored before its turn exists and must survive the message row being
-    # pruned by history cleanup. NULL = not sent with a turn yet.
+    # Без FK, как ``QaItem.source_message_id``: загрузка до хода, переживает
+    # удаление сообщения при чистке истории. NULL — ещё не привязано к ходу.
     message_id = Column(Integer, nullable=True)
-    # image | document
+    # image | document (см. attachment_kind)
     kind = Column(String(20), nullable=False, default="document")
     filename = Column(String(500), nullable=False)
     mime = Column(String(255), nullable=True)
     size_bytes = Column(Integer, nullable=False, default=0)
-    # uploaded | parsed | failed
+    # uploaded | parsed | failed — этапы разбора
     status = Column(String(20), nullable=False, default="uploaded")
     text_content = Column(Text, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
@@ -197,12 +185,10 @@ class ChatAttachment(Base):
     session = relationship("ChatSession", back_populates="attachments")
 
 class ReplyMacro(Base):
-    """A saved reply an operator can drop into the composer (#74).
+    """Сохранённый ответ для вставки в composer оператора (#74).
 
-    Workspace-scoped, not agent-scoped: the same house-keeping answers serve
-    every agent an operator runs. The 200/2500 character caps live in
-    ``api.v1.schemas`` (the API contract) — ``body`` is ``Text`` so the row is
-    never rejected by a database that counts bytes instead of characters.
+    Scope workspace, не agent: одни шаблоны на все агенты workspace.
+    Лимиты 200/2500 в ``api.v1.schemas``; ``body`` — ``Text``, не урезается БД по байтам.
     """
 
     __tablename__ = "reply_macros"
@@ -213,8 +199,7 @@ class ReplyMacro(Base):
     )
     name = Column(String(200), nullable=False)
     body = Column(Text, nullable=False)
-    # NULL for a macro whose author has since been deleted; the macro is still
-    # the workspace's, so the row must not disappear with the account.
+    # NULL, если автор удалён; макрос остаётся property workspace, не исчезает с аккаунтом.
     created_by = Column(Integer, ForeignKey("admin_users.id"), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())

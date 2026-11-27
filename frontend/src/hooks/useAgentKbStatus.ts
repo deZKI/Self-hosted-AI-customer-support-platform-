@@ -5,17 +5,17 @@ import type { KbStatusPayload } from "../services/api";
 interface AgentKbStatusState {
 	loading: boolean;
 	error: string | null;
-	/** True only when the agent has a bound KB whose status is `active`. */
+	/** true, если у агента привязана БЗ со статусом `active`. */
 	kbSetupCompleted: boolean;
 	raw: KbStatusPayload | null;
 	recheck: () => Promise<void>;
 }
 
 /**
- * Derived KB binding state for one agent.
+ * Состояние привязки БЗ агента.
  *
- * The backend computes `kb_setup_completed` from `agent.kb_id` plus the KB
- * status, so this hook never inspects legacy agent embedding fields.
+ * `kb_setup_completed` считает бэкенд по `agent.kb_id` и статусу БЗ;
+ * legacy embedding-поля агента здесь не смотрим.
  */
 export function useAgentKbStatus(agentId: string | null): AgentKbStatusState {
 	const [loading, setLoading] = useState<boolean>(Boolean(agentId));

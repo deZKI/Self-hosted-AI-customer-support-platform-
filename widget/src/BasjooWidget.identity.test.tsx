@@ -1,14 +1,8 @@
 /**
- * #46 — signed visitor identity in the widget.
- *
- * The host application holds the secret and computes `hmac_sha256(secret,
- * email)` on its own server. It then calls `window.Basjoo.identify({ email,
- * hash })`. These tests drive the real `init()` against jsdom and assert what
- * crosses the wire: the `visitor_id` the widget sends is `email:hash`, the
- * second "device" resumes the thread the server reports for that identity, and
- * a rejected identity produces a readable sentence instead of a bare 403.
- *
- * The backend half lives in backend/tests/test_visitor_identity.py.
+ * #46 — подписанная identity: хост считает `hmac_sha256(secret, email)` и зовёт
+ * `identify({ email, hash })`. В wire — `visitor_id` = `email:hash`, resume сессии
+ * на «втором устройстве», отказ — читаемое сообщение, не голый 403.
+ * Бэкенд: test_visitor_identity.py.
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
@@ -76,13 +70,7 @@ interface Call {
   body?: unknown;
 }
 
-/**
- * Stub fetch for the identity flow.
- *
- * `currentSession` is what `/chat/session:current` answers — the server's view
- * of "which thread belongs to this identity", which is precisely the thing a
- * second device cannot know on its own.
- */
+/** Заглушка fetch; `currentSession` — ответ `/chat/session:current` (неизвестен второму устройству). */
 function installFetch(options: {
   config?: Record<string, unknown>;
   currentSession?: string | null;
@@ -175,10 +163,10 @@ describe('BasjooWidget signed identity (#46)', () => {
 
     const streamCall = calls.find((call) => call.url.includes('/api/v1/chat/stream'));
     expect(streamCall).toBeTruthy();
-    // The signed identity *is* the visitor id — no join table, no accounts.
+    // Подписанная identity = visitor_id (email:hash).
     expect((streamCall?.body as { visitor_id?: string }).visitor_id).toBe(SIGNED);
 
-    // And it survives a reload under the same storage key the widget always used.
+    // Тот же ключ в localStorage после перезагрузки.
     expect(window.localStorage.getItem('basjoo_visitor_id')).toBe(SIGNED);
 
     widget.destroy();
@@ -203,7 +191,7 @@ describe('BasjooWidget signed identity (#46)', () => {
   });
 
   it('resumes the server-reported session on a second device', async () => {
-    // Nothing in localStorage: this is a fresh browser for a known person.
+    // Пустой localStorage — «новый браузер» для известной identity.
     const calls = installFetch({ currentSession: 'sess_returning' });
 
     const widget = makeWidget();
@@ -214,12 +202,12 @@ describe('BasjooWidget signed identity (#46)', () => {
     basjoo().identify({ email: EMAIL, hash: HASH });
     await new Promise((resolve) => setTimeout(resolve, 20));
 
-    // The widget asked the server which session belongs to this identity…
+    // Запрос `/chat/session:current` по identity…
     const resumeCall = calls.find((call) => call.url.includes('/chat/session:current'));
     expect(resumeCall).toBeTruthy();
     expect(resumeCall?.url).toContain(`visitor_id=${encodeURIComponent(SIGNED)}`);
 
-    // …adopted it, cached it, and painted the transcript from device 1.
+    // …принял session, положил в storage, нарисовал history.
     expect(widget.sessionId).toBe('sess_returning');
     expect(window.localStorage.getItem('basjoo_session_agent-1')).toBe('sess_returning');
     const messages = document.querySelector('.basjoo-messages')?.textContent || '';
@@ -260,7 +248,7 @@ describe('BasjooWidget signed identity (#46)', () => {
     expect(error.textContent).toBe(
       'We could not verify your identity. Please refresh the page and sign in again.',
     );
-    // The raw machine code is not what a visitor reads.
+    // Код ошибки посетителю не показываем.
     expect(error.textContent).not.toContain('identity_mismatch');
     expect(error.textContent).not.toContain('403');
 
@@ -289,9 +277,7 @@ describe('BasjooWidget signed identity (#46)', () => {
   });
 
   it('explains a rejected identity on the handoff route too, not the generic failure', async () => {
-    // `/chat/escalate` is not the SSE surface: the code arrives as a JSON
-    // `detail`, so without mapping it the visitor would read "Could not reach a
-    // human agent" for what is really "sign in again".
+    // На escalate — JSON `detail`, не SSE; иначе generic «не дозвонились до оператора».
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: RequestInfo | URL) => {
@@ -314,9 +300,7 @@ describe('BasjooWidget signed identity (#46)', () => {
 
     basjoo().identify({ email: EMAIL, hash: HASH });
     await new Promise((resolve) => setTimeout(resolve, 0));
-    // `identify()` drops any cached session (a different person may be using
-    // this browser), so the handoff target is seeded afterwards, like a visitor
-    // who has already sent a message with this identity.
+    // identify() сбрасывает cache session — session для escalate задаём после.
     widget.sessionId = 'sess_1';
 
     (document.querySelector('.basjoo-human') as HTMLButtonElement).click();
@@ -337,14 +321,13 @@ describe('BasjooWidget signed identity (#46)', () => {
     const widget = makeWidget('en-US');
     await widget.init();
 
-    // No identify() call: the agent requires a signature, so the composer is
-    // closed with a sentence rather than a 403 after the visitor typed.
+    // Без identify() при identity_required — заглушка, не 403 после ввода.
     const away = document.querySelector('.basjoo-away') as HTMLElement;
     expect(away).toBeTruthy();
     expect(away.textContent).toBe('Please sign in on this page to start chatting.');
     expect((document.querySelector('.basjoo-input-area') as HTMLElement).hidden).toBe(true);
 
-    // identify() opens it again, with no reload.
+    // identify() открывает композер без reload.
     basjoo().identify({ email: EMAIL, hash: HASH });
     await new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -361,7 +344,7 @@ describe('BasjooWidget signed identity (#46)', () => {
     const widget = makeWidget('en-US');
     await widget.init();
 
-    // No identity needed: the composer is open and no resume lookup happens.
+    // Без обязательной identity — композер открыт, resume lookup нет.
     expect(document.querySelector('.basjoo-away')).toBeNull();
     expect((document.querySelector('.basjoo-input-area') as HTMLElement).hidden).toBe(false);
     expect(calls.some((call) => call.url.includes('/chat/session:current'))).toBe(false);
@@ -379,7 +362,7 @@ describe('BasjooWidget signed identity (#46)', () => {
       streamEvents: ['event: done\ndata: {"message_id": 1, "session_id": "sess_new"}'],
     });
 
-    // The host page identifies on load; the server-rendered loader mounts later.
+    // identify() на хосте до mount виджета (SSR loader).
     basjoo().identify({ email: EMAIL, hash: HASH });
 
     const widget = makeWidget('en-US');
@@ -424,14 +407,13 @@ describe('BasjooWidget signed identity (#46)', () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(widget.sessionId).toBe('sess_returning');
 
-    // A different person logs in on the same browser: the old thread must not
-    // leak and the visitor id must change with them.
+    // Другой пользователь — новый visitor_id, старый тред не утекает.
     basjoo().identify({ email: 'grace@example.com', hash: 'b'.repeat(64) });
     await new Promise((resolve) => setTimeout(resolve, 20));
     const lastResume = calls.filter((call) => call.url.includes('/chat/session:current')).pop();
     expect(lastResume?.url).toContain(encodeURIComponent(`grace@example.com:${'b'.repeat(64)}`));
 
-    // Logout forgets the identity entirely.
+    // identify(null) — анонимный visitor_id.
     basjoo().identify(null);
     const anonymous = window.localStorage.getItem('basjoo_visitor_id') || '';
     expect(anonymous).toMatch(/^visitor_/);

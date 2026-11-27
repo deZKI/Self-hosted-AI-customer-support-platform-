@@ -1,4 +1,4 @@
-"""Add yandex to llm_provider enum.
+"""Добавить yandex в enum llm_provider.
 
 Revision ID: b8d4f2a61c30
 Revises: a7c3e1b94d20
@@ -16,13 +16,13 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
-    # PostgreSQL: ADD VALUE is not transactional on older versions; IF NOT EXISTS
-    # keeps re-runs safe. folder_id lives in existing provider_config JSON.
+    # PostgreSQL: на старых версиях ADD VALUE не транзакционен; IF NOT EXISTS
+    # безопасен при повторном прогоне. folder_id лежит в существующем JSON provider_config.
     op.execute("ALTER TYPE llm_provider ADD VALUE IF NOT EXISTS 'yandex'")
 
 
 def downgrade() -> None:
-    # PostgreSQL cannot drop a single enum value safely without recreating the
-    # type and rewriting every column that uses it. Leave the value in place;
-    # application code simply stops selecting it.
+    # PostgreSQL нельзя безопасно убрать одно значение enum без пересоздания типа
+    # и переписывания всех колонок. Оставляем значение; код приложения просто
+    # перестаёт его выбирать.
     pass

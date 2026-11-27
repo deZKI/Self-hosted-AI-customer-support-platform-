@@ -1,10 +1,8 @@
-"""Agent ⇄ KB binding contract, exercised through `KbService.bind_agent`.
+"""Agent ⇄ KB через `KbService.bind_agent`.
 
-Binding is decoupled from the KB lifecycle: unbinding keeps every document, chunk
-and vector, and rebinding makes the previous agent's content retrievable by the
-new one. Binding is strictly one-to-one and explicit — there is no auto-create
-path, so an unbound agent is simply unbound.
+Отвязка не трогает контент; 1:1; нет auto-create.
 """
+
 
 from datetime import datetime, timezone
 
@@ -206,7 +204,7 @@ async def test_bind_one_kb_to_two_agents_is_rejected(setup_test_db):
 
 @pytest.mark.asyncio
 async def test_unbound_agent_stays_unbound(setup_test_db):
-    """No implicit KB creation: an agent without kb_id is simply unbound."""
+    """Без implicit KB: агент без kb_id просто unbound."""
     workspace_id = await _workspace_id()
     agent_id = await _create_agent(workspace_id, "Never Bound Agent")
 

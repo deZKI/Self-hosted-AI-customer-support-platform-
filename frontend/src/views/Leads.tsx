@@ -1,29 +1,20 @@
 'use client';
 
 /**
- * #72 — the lead inbox.
+ * #72 — inbox лидов.
  *
- * One page over `GET /api/v1/admin/leads` (see
- * `backend/api/v1/leads_endpoints.py`): every visitor who left contact details,
- * newest first, with the queue size in the header and a manual "contacted"
- * mark per row (`PATCH /api/v1/admin/leads/{id}` with `{contacted}`).
+ * `GET /api/v1/admin/leads` (`leads_endpoints.py`): контакты посетителей,
+ * новые сверху, `uncontacted` в шапке, PATCH `{contacted}` по строке.
  *
- * The payload drives everything — the view never invents a field:
+ * UI только по payload:
  *
- *   items[] : id, agent_id, session_id?, name?, email?, phone?, message?,
- *             source, page_url?, contacted, contacted_at?, created_at?, updated_at?
- *   total   : rows in the workspace scope
- *   uncontacted : rows in the same scope still waiting for a human
+ *   items[] — поля лида; total — scope воркспейса;
+ *   uncontacted — ждут оператора.
  *
- * `session_id` is the PUBLIC chat session id, so the detail panel links back to
- * that agent's session centre (`/agents/:agentId/sessions`). The rows carry
- * `agent_id` for exactly this reason: a session lives under its agent, and the
- * workspace inbox spans every agent.
+ * `session_id` — публичный id чата → `/agents/:agentId/sessions`.
  *
- * Two entry points, one view: `/leads` is the super_admin's cross-agent
- * roll-up, `/agents/:agentId/leads` is the same inbox narrowed to the agent the
- * operator works. The scoping is the server's (`?agent_id=`), never a
- * client-side filter of the workspace payload.
+ * `/leads` — сводка super_admin; `/agents/:agentId/leads` — тот же экран,
+ * фильтр `?agent_id=` на сервере, не на клиенте.
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -38,15 +29,14 @@ import { api } from '../services/api';
 import type { Lead } from '../services/api';
 
 /**
- * The sources `backend/services/lead_service.py` normalises into — `LEAD_SOURCES`.
- * The filter lists the contract, not whatever happens to be on screen, so an
- * empty bucket is still a choice the operator can make.
+ * Источники из `lead_service.py` — `LEAD_SOURCES`.
+ * Фильтр по контракту, не по текущему экрану.
  */
 const LEAD_SOURCES = ['offline-form', 'prechat', 'trigger', 'manual'] as const;
 
 type LeadSourceFilter = 'all' | (typeof LEAD_SOURCES)[number];
 
-/** `2026-01-02T03:04:05Z` -> localized short date+time; absent → em dash. */
+/** ISO-дата → локальное краткое время; пусто — «—». */
 function formatCreated(
 	value: string | null | undefined,
 	locale?: string | null,
@@ -57,7 +47,7 @@ function formatCreated(
 export default function Leads() {
 	const { t, i18n } = useTranslation('common');
 	const isMobile = useIsMobile();
-	// Present only on `/agents/:agentId/leads`; absent on the root roll-up.
+	// Только на `/agents/:agentId/leads`; на `/leads` нет.
 	const { agentId } = useParams<{ agentId?: string }>();
 
 	const [leads, setLeads] = useState<Lead[]>([]);
@@ -67,8 +57,7 @@ export default function Leads() {
 	const [loading, setLoading] = useState(true);
 	const [error, setError] = useState<string | null>(null);
 	const [selectedId, setSelectedId] = useState<string | null>(null);
-	// The id whose toggle is in flight: one PATCH at a time per row, and the
-	// checkbox is disabled meanwhile so a double click cannot race itself.
+	// Один PATCH на строку; чекбокс disabled — без гонки двойного клика.
 	const [togglingId, setTogglingId] = useState<string | null>(null);
 	const [toggleError, setToggleError] = useState<string | null>(null);
 
@@ -106,11 +95,7 @@ export default function Leads() {
 		[visibleLeads, selectedId],
 	);
 
-	/**
-	 * The header count is the server's `uncontacted`, and it is not decremented
-	 * locally: the same number is the workspace's queue, so it has to come back
-	 * from the server rather than be re-derived from the one page on screen.
-	 */
+	/** Счётчик `uncontacted` с сервера; локально не пересчитываем очередь воркспейса. */
 	const handleToggleContacted = async (lead: Lead) => {
 		if (togglingId) return;
 		const next = !lead.contacted;
@@ -121,8 +106,7 @@ export default function Leads() {
 			setLeads((current) =>
 				current.map((row) => (row.id === lead.id ? { ...row, ...updated } : row)),
 			);
-			// The row is now the opposite of what the queue counted, so the count
-			// moves with it — one row, one PATCH, one number.
+			// Оптимистично сдвигаем uncontacted на ±1 после PATCH.
 			setUncontacted((current) => Math.max(0, next ? current - 1 : current + 1));
 		} catch (err) {
 			setToggleError(
@@ -164,7 +148,7 @@ export default function Leads() {
 					</div>
 				</header>
 
-				{/* The queue size: how much of this inbox still needs a human. */}
+				{/* Размер очереди: сколько лидов ещё ждут оператора. */}
 				<div
 					data-testid="leads-uncontacted-count"
 					style={{
@@ -242,8 +226,7 @@ export default function Leads() {
 					</div>
 				) : (
 					<>
-						{/* Column labels sit OUTSIDE the <ul> so they never become a
-						 * phantom list item (same contract as the KB list). */}
+						{/* Заголовки колонок ВНЕ <ul> — не phantom list item (как у БЗ). */}
 						<div
 							className="list-header list-grid list-grid--leads"
 							data-testid="leads-list-header"
@@ -276,9 +259,8 @@ export default function Leads() {
 										}}
 									>
 										<span className="list-cell" data-testid={`lead-name-${lead.id}`}>
-											{/* The name is the row's only keyboard affordance: the row's own
-											 * click is a pointer convenience, so the panel opens from a
-											 * focusable button here too. */}
+											{/* Имя — единственный keyboard affordance: клик по строке
+											 * для указателя; панель открывается и с кнопки. */}
 											<button
 												type="button"
 												className="list-cell-value list-row-affordance"
@@ -334,8 +316,8 @@ export default function Leads() {
 					</>
 				)}
 
-				{/* The row's detail: everything the row had no room for, plus the way
-				 * back to the conversation the lead was captured in. */}
+				{/* Деталь строки: то, что не влезло в строку, и путь
+				 * обратно в чат, где поймали лида. */}
 				{selectedLead && (
 					<section
 						className="card"
@@ -384,9 +366,8 @@ export default function Leads() {
 							/>
 						</dl>
 
-						{/* A lead captured in a conversation links back to that agent's
-						 * session centre. An offline-form lead has no `session_id` and
-						 * therefore no dead link. */}
+						{/* Лид из чата ведёт в центр сессий агента.
+						 * У offline-form нет `session_id` — без мёртвой ссылки. */}
 						{selectedLead.session_id && (
 							<div style={{ marginTop: 'var(--space-4)' }}>
 								<Link
@@ -409,10 +390,7 @@ export default function Leads() {
 }
 
 /**
- * The lead inbox is a column list: the rows and the label row opt into the
- * shared `.list-grid` primitive with the `list-grid--leads` column plan
- * declared in `index.css`. That is what lets the 375px media block collapse
- * the seven fixed/flexible tracks to one column instead of clipping them.
+ * Inbox на `.list-grid--leads` из `index.css` — на 375px колонки схлопываются в одну.
  */
 interface DetailRowProps {
 	label: string;

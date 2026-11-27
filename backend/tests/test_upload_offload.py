@@ -1,25 +1,6 @@
-"""Uploading a 20MB file does not block other requests (#47).
-
-The acceptance sentence is "Uploading a 20MB file does not block other requests
-(concurrent health check stays under 200ms)".
-
-Two properties, both measured on the real ASGI app:
-
-1. **The upload request does no ingest work.** ``KbDocumentProcessor.process_document``
-   is replaced by a spy that would be immediately visible, so "off the request
-   path" is not a claim about latency but a fact about which coroutine ran.
-2. **A concurrent ``GET /health`` stays under 200 ms.** The health check is issued
-   from another task while the 20 MB multipart body is still being transferred.
-   If the endpoint parsed, chunked, embedded *or wrote the file with a blocking
-   ``open()/write()``*, the event loop would be occupied and the health request
-   would queue behind it. (The blocking write was a real defect this test caught:
-   the upload endpoint used to hold the loop for ~330 ms per 20 MB.)
-
-The document row is asserted to be ``processing`` / stage ``uploaded`` *before*
-any processing happened — that is the persisted hand-off the scheduler drains, and
-the reason an interrupted deploy no longer loses uploads held in an in-process
-``BackgroundTasks`` list.
+"""20MB upload не блокирует health (#47); hand-off scheduler.
 """
+
 
 import asyncio
 import time
@@ -113,7 +94,7 @@ async def _upload_20mb(client, kb_id: str):
 async def test_upload_20mb_is_async_and_health_stays_under_200ms(
     client, unbound_kb_id, hermetic_ingest
 ):
-    """20 MB upload + concurrent health check: health answers in < 200 ms."""
+    """Upload 20 MB + параллельный health: health отвечает < 200 ms."""
     # Warm the route first. The *first* request through a fresh ASGI app pays
     # one-off costs that have nothing to do with ingest (middleware chain,
     # dependency wiring, the client's connection setup). Measuring inside that
@@ -153,7 +134,7 @@ async def test_upload_20mb_is_async_and_health_stays_under_200ms(
 async def test_upload_leaves_a_processing_row_and_does_not_process_it(
     client, unbound_kb_id, hermetic_ingest
 ):
-    """The accepted row is persisted as `processing`/`uploaded`, not processed."""
+    """Принятая строка — `processing`/`uploaded`, не processed."""
     response = await _upload_20mb(client, unbound_kb_id)
     assert response.status_code == 200, response.text[:2000]
 
@@ -180,7 +161,7 @@ async def test_upload_leaves_a_processing_row_and_does_not_process_it(
         f"{hermetic_ingest['eager_calls']}"
     )
 
-    # The list endpoint reports the same queued state a page reload would see.
+    # List отдаёт то же queued-состояние, что и перезагрузка страницы.
     listing = await client.get(
         f"/api/v1/knowledge-bases/{unbound_kb_id}/files:list"
     )
@@ -193,7 +174,7 @@ async def test_upload_leaves_a_processing_row_and_does_not_process_it(
 async def test_scheduler_drains_the_queued_upload(
     client, unbound_kb_id, hermetic_ingest, monkeypatch
 ):
-    """Phase 2: the scheduler picks the row up and finishes the ingest."""
+    """Фаза 2: scheduler подхватывает строку и доингест."""
     monkeypatch.setattr(
         "app.modules.knowledge.scheduler.AsyncSessionLocal", database.AsyncSessionLocal
     )

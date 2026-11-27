@@ -7,24 +7,23 @@ from app.core.database import Base
 
 
 class Webhook(Base):
-    """A best-effort outbound webhook. One attempt, 5s timeout, logged only."""
+    """Исходящий webhook best-effort: одна попытка, таймаут 5 с, только лог."""
 
     __tablename__ = "webhooks"
 
     id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     agent_id = Column(String(50), ForeignKey("agents.id"), nullable=False, index=True)
     url = Column(String(1000), nullable=False)
-    # Exact event names from SPEC.md C5.
+    # Точные имена событий из SPEC.md C5.
     events = Column(JSON, nullable=False, default=list)
     enabled = Column(Boolean, nullable=False, default=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
 class WebhookDelivery(Base):
-    """One queued outbound webhook, written in the domain's own transaction (#47).
+    """Одна исходящая доставка webhook в транзакции домена (#47).
 
-    The chat request (or the lead write, or the indexing commit) only ever
-    INSERTs here; the scheduler drains the queue. `payload` holds the serialised
-    body verbatim so every retry signs byte-identical JSON.
+    Chat/lead/indexing только INSERT сюда; планировщик дренирует очередь.
+    `payload` — сериализованное тело байт-в-байт для одинаковой подписи на ретраях.
     """
 
     __tablename__ = "webhook_deliveries"
@@ -44,4 +43,3 @@ class WebhookDelivery(Base):
     __table_args__ = (
         Index("ix_webhook_deliveries_status_created", "status", "created_at"),
     )
-

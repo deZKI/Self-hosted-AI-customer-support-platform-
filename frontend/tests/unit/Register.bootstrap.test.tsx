@@ -86,7 +86,7 @@ describe("Register bootstrap flow (real AuthProvider)", () => {
 			.mockImplementation((url: string, options?: RequestInit) => {
 				fetchCalls.push({ url, method: options?.method || "GET" });
 
-				// Order matters: check the longer path first to avoid partial matches
+				// Порядок важен: сначала более длинный путь to avoid partial matches
 				if (url.includes("/api/admin/registration-settings")) {
 					return Promise.resolve({
 						ok: true,
@@ -132,13 +132,13 @@ describe("Register bootstrap flow (real AuthProvider)", () => {
 			</AuthProvider>,
 		);
 
-		// Wait for registration-settings check to complete and form to render
+		// Дождаться проверки registration-settings and form to render
 		await screen.findByText("initialSetup.name");
 		expect(
 			fetchCalls.some((f) => f.url.includes("registration-settings")),
 		).toBe(true);
 
-		// Fill the form
+		// Заполнить форму
 		fireEvent.change(
 			screen.getByPlaceholderText("initialSetup.namePlaceholder"),
 			{ target: { value: "Owner" } },
@@ -156,27 +156,27 @@ describe("Register bootstrap flow (real AuthProvider)", () => {
 			{ target: { value: "password123" } },
 		);
 
-		// Submit the form
+		// Отправить форму
 		fireEvent.click(
 			screen.getByRole("button", { name: "initialSetup.registerButton" }),
 		);
 
-		// Wait for navigation to / and the home page to render
+		// Дождаться навигации на / and the home page to render
 		await waitFor(() => {
 			expect(router.state.location.pathname).toBe("/");
 		});
-		// Wait for the home page content to be rendered after navigation
+		// Дождаться контента домашней страницы to be rendered after navigation
 		await waitFor(() => {
 			expect(screen.queryByText("Home page")).toBeInTheDocument();
 		});
 
-		// Verify localStorage has the persisted session
+		// Проверить сессию в localStorage
 		expect(localStorage.getItem("token")).toBe(TEST_TOKEN);
 		expect(JSON.parse(localStorage.getItem("admin") || "{}")).toEqual(
 			TEST_ADMIN,
 		);
 
-		// Verify no call was made to /api/admin/login
+		// Проверить, что не было вызова /api/admin/login
 		const loginCalls = fetchCalls.filter((f) =>
 			f.url.includes("/api/admin/login"),
 		);

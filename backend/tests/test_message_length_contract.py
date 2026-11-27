@@ -1,21 +1,6 @@
-"""The message-length cap is ONE number, and the UIs must not advertise another.
-
-Measured before this test existed (dev stack, `/widget-demo`):
-
-    browser sends 1200 chars -> POST /api/v1/chat/stream -> 422 string_too_long
-    the widget advertised `maxlength="2000"` and its guard was `> 2000`
-    the visitor saw only "Send failed, please try again later"
-
-So the widget let the visitor type a message the schema rejects, and then
-blamed the network. The console's Playground had no cap at all and diagnosed
-that same 422 as "AI API call failed".
-
-The fix is a single source of truth per client, checked against the schema
-below rather than restated: `backend/api/v1/schemas.py` (`ChatRequest.message`),
-`widget/src/BasjooWidget.tsx` (`MAX_MESSAGE_LENGTH`) and
-`frontend/src/lib/limits.ts` (`MAX_MESSAGE_LENGTH`). A literal `2000`
-reappearing in either UI fails this test.
+"""Один лимит длины в схеме, widget и Playground.
 """
+
 
 import re
 from pathlib import Path
@@ -61,7 +46,7 @@ def _declared(source: str) -> int:
 
 
 def test_schema_rejects_exactly_one_past_the_cap() -> None:
-    """Pin the boundary itself so a silent schema change is a red test."""
+    """Пин границы — тихая смена схемы = красный тест."""
     max_length = _schema_max_length()
     assert max_length == 1000, (
         f"ChatRequest.message.max_length is {max_length}; the widget and the "
@@ -84,7 +69,7 @@ def test_console_constant_matches_schema() -> None:
 
 
 def test_widget_uses_the_constant_never_a_second_literal() -> None:
-    """The three sites the bug lived in: attribute, guard and copy."""
+    """Три места бага: attribute, guard и copy."""
     source = WIDGET_SOURCE.read_text(encoding="utf-8")
 
     assert 'maxlength="2000"' not in source
@@ -93,7 +78,7 @@ def test_widget_uses_the_constant_never_a_second_literal() -> None:
     assert "message.length > MAX_MESSAGE_LENGTH" in source
     assert "max 2000 characters" not in source
 
-    # The 422 branch: a length rejection reads `messageTooLong`, not `sendFailed`.
+    # Ветка 422: отказ по длине — `messageTooLong`, не `sendFailed`.
     assert "string_too_long" in source
     # A Pydantic 422 body carries `detail` as a LIST; stringifying it produced
     # "[object Object]" and lost the cause.
@@ -105,9 +90,9 @@ def test_console_playground_uses_the_constant_and_names_the_cause() -> None:
 
     assert "import { MAX_MESSAGE_LENGTH } from '../lib/limits'" in source
     assert "MAX_MESSAGE_LENGTH" in source
-    # The cap is applied where every input path converges.
+    # Лимит на точке схода всех входных путей.
     assert "value.slice(0, MAX_MESSAGE_LENGTH)" in source
-    # The 422 branch sits before the generic provider fallback.
+    # Ветка 422 — до generic fallback провайдера.
     too_long_at = source.index("string_too_long")
     api_error_at = source.index("errors.aiApiError")
     assert too_long_at < api_error_at, (

@@ -4,15 +4,15 @@
  * was removed.
  *
  * #44 deleted the "备用模型 / 备用 key" pair and retired two of the four modes
- * with it (D4): `llm` and `llm_then_keyword` no longer exist and an agent that
+ * with it (D4): `llm` and `llm_then_keyword` больше не exist and an agent that
  * still stores one reads as `off`. These assertions pin the *smaller* surface:
  *
  * 1. the select offers exactly two options, `off` and `keyword`;
  * 2. a stored `keyword` hydrates as `keyword`, a stored retired value hydrates
  *    as `off` (not as itself, and not as `keyword`);
  * 3. changing the mode auto-saves within the existing debounce and the payload
- *    no longer carries `fallback_model` / `fallback_api_key`;
- * 4. the 备用模型 and 备用 API key fields are gone from the form.
+ *    больше не carries `fallback_model` / `fallback_api_key`;
+ * 4. the 备用模型 and 备用 API key fields убраны from the form.
  *
  * Helpers mirror `AISettingsForm.playground.test.tsx` (same api mock, same
  * i18n mock returning keys, same `agent` fixture shape).
@@ -133,7 +133,7 @@ describe("AISettingsForm fallback mode (#60 / #62)", () => {
 		for (const retired of ["llm", "llm_then_keyword"]) {
 			// A row that still holds one of the retired values: the migration
 			// rewrites it to `off`, and this form must not echo the stale
-			// string into a select that no longer has that option.
+			// string into a select that больше не has that option.
 			mockedApi.getAgent.mockResolvedValue({
 				...baseAgent,
 				fallback_mode: retired,
@@ -166,7 +166,7 @@ describe("AISettingsForm fallback mode (#60 / #62)", () => {
 		const [agentId, payload] = mockedApi.updateAgent.mock.calls[0];
 		expect(agentId).toBe("agt_fallback");
 		expect(payload).toMatchObject({ fallback_mode: "off" });
-		// #62: the #44 pair is gone from the wire, not merely hidden.
+		// #62: the #44 pair убран from the wire, not merely hidden.
 		expect(payload).not.toHaveProperty("fallback_model");
 		expect(payload).not.toHaveProperty("fallback_api_key");
 	});

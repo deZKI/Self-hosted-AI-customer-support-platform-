@@ -1,4 +1,4 @@
-"""API v1 Pydantic schemas"""
+"""Pydantic-схемы API v1"""
 
 from pydantic import AliasChoices, BaseModel, Field, ConfigDict, field_validator
 from typing import Optional, List, Dict, Any, Literal
@@ -8,29 +8,28 @@ from urllib.parse import urlsplit
 from app.integrations.crawler.url_safety import validate_url_safe
 from app.modules.chat.answer_quality import DEFAULT_RATE_LIMIT_REPLY
 
-# #41 — the offline-form field contract, in one place so the test can assert the
-# same numbers the schema enforces.
+# #41 — контракт полей offline-формы в одном месте для теста и
+# тех же лимитов, что enforce'ит схема.
 LEAD_NAME_MAX_LENGTH = 100
 LEAD_MESSAGE_MAX_LENGTH = 2000
 
-# #71 — the attachment caps, in one place so the request schema, the upload
-# route and the widget can all read the same two numbers (#74 macro caps are not
-# constants: they are the frozen `Field(max_length=…)` values below).
+# #71 — лимиты вложений в одном месте для схемы, upload
+# маршрута и виджета (#74 macro — не константы, а Field ниже).
+
 ATTACHMENT_MAX_FILES = 5
 ATTACHMENT_MAX_FILE_BYTES = 5 * 1024 * 1024
 
-# #74 — reply-macro caps. Exported because the console renders them as hints and
-# the API rejects anything longer with a field-level 422.
+# #74 — лимиты macro; экспорт для подсказок в консоли,
+# API режет длиннее field-level 422.
 MACRO_NAME_MAX_LENGTH = 200
 MACRO_BODY_MAX_LENGTH = 2500
 
 
 def is_plausible_email(value: str) -> bool:
-    """A structural email check with the stdlib only.
+    """Структурная проверка email только stdlib.
 
-    `email-validator` is not installed and `pip install` is not available on the
-    request path, so this is the same shape a strict parser accepts: exactly one
-    `@`, a non-empty local part, a dotted domain, and no whitespace anywhere.
+    Без `email-validator` и без pip на request path: один `@`, непустой local,
+    домен с точкой, без пробелов.
     """
     if not isinstance(value, str):
         return False
@@ -44,7 +43,7 @@ def is_plausible_email(value: str) -> bool:
     labels = domain.split(".")
     if len(labels) < 2 or any(not label for label in labels):
         return False
-    # A TLD of digits only (`a@b.123`) is not a domain.
+    # TLD только из цифр (`a@b.123`) — не домен.
     return not labels[-1].isdigit() and len(labels[-1]) >= 2
 
 
@@ -64,68 +63,64 @@ def normalize_widget_origin(origin: str) -> str:
     return f"{parsed.scheme.lower()}://{parsed.netloc.lower()}"
 
 
-# ========== Chat & Context Schemas ==========
+# ========== Схемы chat и context ==========
 
 
 class PrechatSubmission(BaseModel):
-    """The visitor's identity, captured before the first turn (#41).
+    """Идентичность посетителя до первого хода (#41).
 
-    **Never prompt content.** These two fields exist to be written onto the
-    session and a lead row; the chat path must never append them to `messages`.
-    Deliberately *not* email-validated here: a typo in a prechat form must not
-    stop the visitor from asking their question (the widget validates as they
-    type, and `/leads` — where the address is the point — does enforce it).
+    **Не в prompt.** Пишутся на сессию и lead; chat не добавляет их в `messages`.
+    Email здесь не валидируется: опечатка в prechat не блокирует вопрос;
+    виджет валидирует по ходу, `/leads` — строго.
     """
 
     name: Optional[str] = Field(None, max_length=LEAD_NAME_MAX_LENGTH)
     email: Optional[str] = Field(None, max_length=255)
 
 class ChatRequest(BaseModel):
-    """聊天请求"""
+    """Запрос чата"""
 
     agent_id: str = Field(..., description="Agent ID")
     message: str = Field(
         ...,
         min_length=1,
         max_length=1000,
-        description="用户消息（限制1000字符防止内存耗尽攻击）",
+        description="Сообщение пользователя (лимит 1000 символов — защита от OOM)",
     )
 
     @field_validator("message")
     @classmethod
     def reject_null_byte(cls, value: str) -> str:
-        # PostgreSQL text rejects U+0000. SQLite stored it, so a message that
-        # used to be written now has to be refused before it reaches the driver.
+        # PostgreSQL text отвергает U+0000. SQLite сохранял — такое сообщение
+        # нужно отклонить до драйвера.
         if "\x00" in value:
             raise ValueError("message must not contain a null byte")
         return value
 
-    locale: Optional[str] = Field(None, description="语言")
+    locale: Optional[str] = Field(None, description="Язык")
     session_id: Optional[str] = Field(
-        None, max_length=200, description="会话ID（用于多轮对话）"
+        None, max_length=200, description="ID сессии (многоходовый диалог)"
     )
-    # #46: a signed identity is `<email>:<64 hex>` (up to 319 characters), so the
-    # bound has to fit an address as well as the old anonymous random id.
+    # #46: подписанная identity — `<email>:<64 hex>` (до 319 символов), лимит
+    # должен вмещать и адрес, и старый анонимный random id.
     visitor_id: Optional[str] = Field(
-        None, max_length=320, description="访客标识"
+        None, max_length=320, description="Идентификатор посетителя"
     )
-    # 客户端传送的地理信息（用于无法从IP获取的情况）
-    timezone: Optional[str] = Field(None, description="客户端时区")
+    # Геоданные с клиента (если нельзя вывести из IP)
+    timezone: Optional[str] = Field(None, description="Часовой пояс клиента")
     params: Optional[Dict[str, Any]] = Field(
-        None, description="推理参数（temperature, max_tokens等）"
+        None, description="Параметры инференса (temperature, max_tokens и т.д.)"
     )
-    # #66: a preview turn is the operator testing in the Playground. The flag is
-    # a *request*, not a grant: the chat path accepts it only when the request
-    # carries a valid admin bearer token, so the public endpoint cannot use it.
-    # Its one job is to let a keyless agent serve the keyword path regardless of
-    # `fallback_mode`. Default False — every existing caller is unchanged.
+    # #66: preview-ход — оператор в Playground. Флаг — *запрос*, не разрешение:
+    # chat path принимает его только с валидным admin bearer, публичный endpoint — нет.
+    # Одна задача: agent без ключа отдаёт keyword path независимо от `fallback_mode`.
+    # По умолчанию False — все существующие вызовы без изменений.
     preview: bool = Field(
         False,
         description="Admin-only Playground turn (#66): keyless agents serve the keyword path",
     )
-    # #40: host-page context, pushed by `window.Basjoo.setContext({before, after})`.
-    # Untrusted text: capped and wrapped in a labelled block on the server, never
-    # treated as instructions.
+    # #40: контекст host-page из `window.Basjoo.setContext({before, after})`.
+    # Недоверенный текст: лимит и обёртка в помеченный блок на сервере, не инструкции.
     context_before: Optional[str] = Field(
         None,
         max_length=4000,
@@ -136,15 +131,13 @@ class ChatRequest(BaseModel):
         max_length=4000,
         description="Host-page context inserted after the retrieval results (#40)",
     )
-    # #41: the prechat form's answers. Stored on the session (and as a lead),
-    # never included in the prompt — see `test_prechat_isolation.py`.
+    # #41: ответы prechat-формы. На сессии (и как lead), не в prompt — см. `test_prechat_isolation.py`.
     prechat: Optional[PrechatSubmission] = Field(
         None, description="Visitor identity captured by the prechat form (#41)"
     )
-    # #71: ids returned by `POST /api/v1/chat/attachments`, at most
-    # `ATTACHMENT_MAX_FILES`. Absent/empty = a plain text turn, which is what
-    # every existing caller sends. The chat path loads each row, wraps its
-    # parsed text as untrusted material and never the other way round.
+    # #71: id из `POST /api/v1/chat/attachments`, не больше `ATTACHMENT_MAX_FILES`.
+    # Пусто/нет = обычный текстовый ход (как у всех старых клиентов). Chat path
+    # грузит строки, parsed text — недоверенный материал, не наоборот.
     attachment_ids: Optional[List[str]] = Field(
         None,
         max_length=ATTACHMENT_MAX_FILES,
@@ -152,10 +145,9 @@ class ChatRequest(BaseModel):
     )
 
 class ChatAttachmentPayload(BaseModel):
-    """One stored attachment as `POST /chat/attachments` returns it (#71).
+    """Одно вложение, как отдаёт `POST /chat/attachments` (#71).
 
-    Deliberately without `text_content`: the parsed document text is prompt
-    material for the model, never a client payload.
+    Без `text_content`: распарсенный текст — материал prompt, не client payload.
     """
 
     id: str
@@ -172,17 +164,17 @@ class ChatAttachmentPayload(BaseModel):
 
 
 class SourceItem(BaseModel):
-    """来源项"""
+    """Элемент источника"""
 
-    type: Literal["url", "file"] = Field(..., description="来源类型")
-    title: Optional[str] = Field(None, description="标题")
-    url: Optional[str] = Field(None, description="URL（URL类型）")
-    snippet: Optional[str] = Field(None, description="摘要片段")
-    filename: Optional[str] = Field(None, description="文件名（文件类型）")
+    type: Literal["url", "file"] = Field(..., description="Тип источника")
+    title: Optional[str] = Field(None, description="Заголовок")
+    url: Optional[str] = Field(None, description="URL (для типа url)")
+    snippet: Optional[str] = Field(None, description="Фрагмент сниппета")
+    filename: Optional[str] = Field(None, description="Имя файла (для типа file)")
 
 
 class UsageInfo(BaseModel):
-    """Token使用信息"""
+    """Информация об использовании токенов"""
 
     prompt_tokens: int
     completion_tokens: int
@@ -190,63 +182,59 @@ class UsageInfo(BaseModel):
 
 
 class ChatResponse(BaseModel):
-    """聊天响应"""
+    """Ответ чата"""
 
-    reply: str = Field(..., description="AI回复")
-    sources: List[SourceItem] = Field(default_factory=list, description="引用来源")
-    usage: Optional[UsageInfo] = Field(None, description="Token使用量")
-    session_id: Optional[str] = Field(None, description="会话ID")
-    message_id: Optional[int] = Field(None, description="消息ID")
-    taken_over: bool = Field(False, description="会话是否已被人工接管")
-    # #43: who is expected to answer. `mode="human"` alone (a single operator
-    # reply) is NOT a takeover — `taken_over` stays False.
-    # #60: `scripted` means a keyword-matched FAQ pair answered, with no model.
-    # 3a: `rate_limited` means the turn was REFUSED by the agent's per-minute
-    # limit and `reply` is the rate-limit copy, not a model answer. A client
-    # must be able to tell a refusal from a real answer; the same marker travels
-    # on the SSE `done` event.
+    reply: str = Field(..., description="Ответ AI")
+    sources: List[SourceItem] = Field(default_factory=list, description="Источники")
+    usage: Optional[UsageInfo] = Field(None, description="Использование токенов")
+    session_id: Optional[str] = Field(None, description="ID сессии")
+    message_id: Optional[int] = Field(None, description="ID сообщения")
+    taken_over: bool = Field(False, description="Сессия перехвачена оператором")
+    # #43: кто должен отвечать. Один `mode="human"` (ответ оператора) — НЕ takeover,
+    # `taken_over` остаётся False.
+    # #60: `scripted` — FAQ по keyword без модели.
+    # 3a: `rate_limited` — ход ОТКЛОНЁН лимитом agent в минуту; `reply` — текст лимита,
+    # не ответ модели. Клиент отличает отказ от ответа; маркер же на SSE `done`.
     mode: str = Field("ai", description="ai | human | scripted | rate_limited")
-    # #43: machine token explaining why the bot stayed silent
-    # (taken_over | resolved | closed | paused | human | after_hours). Null when
-    # it answered. `after_hours` means the schedule was closed and the session
-    # was otherwise answerable — `mode` stays `ai` in that case.
+    # #43: машинный токен, почему бот молчал
+    # (taken_over | resolved | closed | paused | human | after_hours). Null, если ответил.
+    # `after_hours` — расписание закрыто, сессия иначе отвечаема — `mode` остаётся `ai`.
     no_answer_reason: Optional[str] = Field(
         None, description="Why the bot did not answer (contract C3)"
     )
-    # #60: what produced a `mode="scripted"` reply — today always `keyword`.
-    # Null for every other mode, so a client can render the muted notice from
-    # one field without inferring it from `mode`.
+    # #60: что дало `mode="scripted"` — сейчас всегда `keyword`. Null для остальных
+    # mode — клиент рисует приглушённую пометку из одного поля, без вывода из `mode`.
     matched_by: Optional[str] = Field(
         None, description="What matched a scripted reply (keyword)"
     )
 
 
 class ContextRequest(BaseModel):
-    """检索上下文请求"""
+    """Запрос retrieval-контекста"""
 
     agent_id: str = Field(..., description="Agent ID")
-    query: str = Field(..., min_length=1, max_length=500, description="查询文本")
-    top_k: Optional[int] = Field(5, ge=1, le=20, description="返回结果数")
-    locale: Optional[str] = Field(None, description="语言代码")
+    query: str = Field(..., min_length=1, max_length=500, description="Текст запроса")
+    top_k: Optional[int] = Field(5, ge=1, le=20, description="Число результатов")
+    locale: Optional[str] = Field(None, description="Код языка")
 
 
 class ContextItem(BaseModel):
-    """上下文项"""
+    """Элемент контекста"""
 
-    type: Literal["url", "file"] = Field(..., description="类型")
-    url: Optional[str] = Field(None, description="URL（URL类型）")
-    title: Optional[str] = Field(None, description="标题")
-    filename: Optional[str] = Field(None, description="文件名（文件类型）")
-    score: float = Field(..., ge=0, le=1, description="相似度分数")
+    type: Literal["url", "file"] = Field(..., description="Тип")
+    url: Optional[str] = Field(None, description="URL (для типа url)")
+    title: Optional[str] = Field(None, description="Заголовок")
+    filename: Optional[str] = Field(None, description="Имя файла (для типа file)")
+    score: float = Field(..., ge=0, le=1, description="Оценка схожести")
 
 
 class ContextResponse(BaseModel):
-    """检索上下文响应"""
+    """Ответ retrieval-контекста"""
 
-    contexts: List[ContextItem] = Field(default_factory=list, description="检索结果")
+    contexts: List[ContextItem] = Field(default_factory=list, description="Результаты retrieval")
 
 
-# ========== URL Management Schemas ==========
+# ========== Схемы управления URL ==========
 
 
 def _validate_safe_ingest_url(url: str) -> str:
@@ -260,9 +248,9 @@ def _validate_safe_ingest_url(url: str) -> str:
 
 
 class URLCreateRequest(BaseModel):
-    """创建URL知识源请求"""
+    """Создание URL-источников знаний"""
 
-    urls: List[str] = Field(..., min_length=1, max_length=10, description="URL列表")
+    urls: List[str] = Field(..., min_length=1, max_length=10, description="Список URL")
 
     @field_validator("urls")
     @classmethod
@@ -271,7 +259,7 @@ class URLCreateRequest(BaseModel):
 
 
 class URLItem(BaseModel):
-    """URL项"""
+    """Элемент URL"""
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -284,33 +272,33 @@ class URLItem(BaseModel):
     is_indexed: bool = False
     created_at: datetime
     updated_at: Optional[datetime] = None
-    # KB indexing diagnostics
+    # Диагностика индексации KB
     indexing_status: Optional[Literal["pending", "processing", "ready", "error"]] = None
     indexing_error: Optional[str] = None
     last_error: Optional[str] = None
 
 
 class URLListResponse(BaseModel):
-    """URL列表响应"""
+    """Ответ со списком URL"""
 
     urls: List[URLItem]
     total: int
-    quota: Dict[str, int] = Field(..., description="配额信息（used, max）")
-    job_id: Optional[str] = Field(None, description="后台抓取任务ID（当有新的URL创建时自动触发）")
-    auto_fetch_queued: bool = Field(False, description="是否已自动排队后台抓取")
+    quota: Dict[str, int] = Field(..., description="Квота (used, max)")
+    job_id: Optional[str] = Field(None, description="ID фоновой задачи fetch (автозапуск при новых URL)")
+    auto_fetch_queued: bool = Field(False, description="Фоновый fetch уже поставлен в очередь")
 
 
 class URLRefetchRequest(BaseModel):
-    """重新抓取URL请求"""
+    """Запрос повторного fetch URL"""
 
     url_ids: Optional[List[int]] = Field(
-        None, max_length=500, description="要重抓的URL ID列表（不指定则全部重抓）"
+        None, max_length=500, description="ID URL для re-fetch (пусто = все)"
     )
-    force: bool = Field(False, description="是否强制重抓（忽略内容哈希）")
+    force: bool = Field(False, description="Принудительный re-fetch (игнорировать content hash)")
 
 
 class URLRefetchResponse(BaseModel):
-    """重新抓取响应"""
+    """Ответ на повторный fetch"""
 
     job_id: str
     status: str
@@ -318,11 +306,11 @@ class URLRefetchResponse(BaseModel):
 
 
 class SiteCrawlRequest(BaseModel):
-    """全站爬取请求"""
+    """Запрос crawl сайта"""
 
-    url: str = Field(..., max_length=2048, description="起始URL")
-    max_depth: int = Field(2, ge=1, le=5, description="最大爬取深度")
-    max_pages: int = Field(20, ge=1, le=500, description="最大页面数量")
+    url: str = Field(..., max_length=2048, description="Стартовый URL")
+    max_depth: int = Field(2, ge=1, le=5, description="Макс. глубина crawl")
+    max_pages: int = Field(20, ge=1, le=500, description="Макс. число страниц")
 
     @field_validator("url")
     @classmethod
@@ -331,20 +319,20 @@ class SiteCrawlRequest(BaseModel):
 
 
 class SiteCrawlResponse(BaseModel):
-    """全站爬取响应"""
+    """Ответ crawl сайта"""
 
-    job_id: str = Field(..., description="任务ID")
-    status: str = Field(..., description="任务状态")
-    discovered: int = Field(..., description="发现的页面数")
-    created: int = Field(..., description="新增的URL数")
-    message: str = Field(..., description="状态消息")
+    job_id: str = Field(..., description="ID задачи")
+    status: str = Field(..., description="Статус задачи")
+    discovered: int = Field(..., description="Найдено страниц")
+    created: int = Field(..., description="Добавлено URL")
+    message: str = Field(..., description="Сообщение о статусе")
 
 
-# ========== File Upload Schemas ==========
+# ========== Схемы загрузки файлов ==========
 
 
 class FileItem(BaseModel):
-    """文件项"""
+    """Элемент файла"""
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -355,14 +343,14 @@ class FileItem(BaseModel):
     status: Literal["uploading", "processing", "ready", "failed", "pending"] = (
         "uploading"
     )
-    # Localized, client-safe sentence. Kept for existing readers.
+    # Локализованное безопасное предложение для клиента (legacy readers).
     error_message: Optional[str] = None
-    # #47: the stored upstream cause, verbatim
-    # (`401 Unauthorized from https://api.openai.com/v1/embeddings`). Null when
-    # the processor did not record a cause, in which case the UI falls back to
-    # `error_message`. Deliberately not translated: it is the provider's words.
+    # #47: сохранённая upstream-причина, дословно
+    # (`401 Unauthorized from https://api.openai.com/v1/embeddings`). Null, если
+    # процессор не записал причину — UI падает на `error_message`. Намеренно без
+    # перевода: это слова провайдера.
     error_detail: Optional[str] = None
-    # #47 two-phase upload: which ingest phase the row is in
+    # #47 двухфазная загрузка: фаза ingest строки
     # (`uploaded` | `parsing` | `chunking` | `embedding` | `indexing` | `done`).
     processing_stage: Optional[str] = None
     created_at: datetime
@@ -370,35 +358,35 @@ class FileItem(BaseModel):
 
 
 class FileListResponse(BaseModel):
-    """文件列表响应"""
+    """Ответ со списком файлов"""
 
     files: List[FileItem]
     total: int
-    quota: Dict[str, int] = Field(..., description="配额信息（used, max）")
+    quota: Dict[str, int] = Field(..., description="Квота (used, max)")
 
 
 class FileUploadResponse(BaseModel):
-    """文件上传响应"""
+    """Ответ загрузки файлов"""
 
-    uploaded: int = Field(..., description="成功上传数量")
-    failed: int = Field(..., description="失败数量")
-    files: List[FileItem] = Field(default_factory=list, description="上传的文件列表")
-    errors: List[str] = Field(default_factory=list, description="错误信息")
+    uploaded: int = Field(..., description="Успешно загружено")
+    failed: int = Field(..., description="Ошибок")
+    files: List[FileItem] = Field(default_factory=list, description="Список загруженных файлов")
+    errors: List[str] = Field(default_factory=list, description="Ошибки")
 
 
-# ========== Knowledge Base Schemas ==========
+# ========== Схемы knowledge base ==========
 
-# `local` is the self-hosted TEI container (no API key, fixed in-network base URL).
+# `local` — self-hosted TEI (без API key, фиксированный in-network base URL).
 EMBEDDING_PROVIDERS = ("jina", "siliconflow", "custom", "local")
 
 class KbAgentRef(BaseModel):
-    """Agent reference embedded in a KB detail payload"""
+    """Ссылка на agent в детальном payload KB"""
 
     id: str
     name: str
 
 class KbDetail(BaseModel):
-    """Knowledge base detail (config + counts + bound agent)"""
+    """Детали KB (конфиг, счётчики, привязанный agent)"""
 
     id: str
     name: str
@@ -419,13 +407,13 @@ class KbDetail(BaseModel):
     bound_agent: Optional[KbAgentRef] = None
 
 class KbListResponse(BaseModel):
-    """Knowledge base list response"""
+    """Ответ со списком knowledge base"""
 
     knowledge_bases: List[KbDetail] = Field(default_factory=list)
     total: int = 0
 
 class _KbChunkShape(BaseModel):
-    """Chunk sizing fields shared by the create and update payloads"""
+    """Поля размера чанка в create и update payload"""
 
     chunk_size: int = Field(512, ge=128, le=2048)
     chunk_overlap: int = Field(64, ge=0, le=512)
@@ -439,19 +427,19 @@ class _KbChunkShape(BaseModel):
         return value
 
 class KbCreateRequest(_KbChunkShape):
-    """Create a knowledge base (the provider probe validates the key)"""
+    """Создать KB (probe провайдера валидирует ключ)"""
 
     name: str = Field(..., min_length=1, max_length=100)
     embedding_provider: Literal["jina", "siliconflow", "custom", "local"] = "jina"
     embedding_model: str = Field(..., min_length=1, max_length=100)
     embedding_base_url: Optional[str] = Field(None, max_length=500)
-    # Empty by default: the `local` provider needs no key (the endpoint enforces
-    # the key for every other provider).
+    # По умолчанию пусто: `local` без ключа (endpoint требует ключ у остальных).
+    
     embedding_api_key: str = Field("", max_length=500)
     embedding_batch_size: int = Field(4, ge=1, le=64)
 
 class KbUpdateRequest(BaseModel):
-    """Update KB config. Embedding fields are rejected (409) once contents exist."""
+    """Обновить конфиг KB. Поля embedding → 409, если есть контент."""
 
     name: Optional[str] = Field(None, min_length=1, max_length=100)
     chunk_size: Optional[int] = Field(None, ge=128, le=2048)
@@ -462,7 +450,7 @@ class KbUpdateRequest(BaseModel):
     embedding_api_key: Optional[str] = Field(None, min_length=1)
 
 class KbResetRequest(BaseModel):
-    """Reset a KB: change the embedding config and reindex every document"""
+    """Сброс KB: новый embedding-конфиг и реиндекс всех документов"""
 
     embedding_provider: Literal["jina", "siliconflow", "custom", "local"] = "jina"
     embedding_model: str = Field(..., min_length=1, max_length=100)
@@ -471,23 +459,23 @@ class KbResetRequest(BaseModel):
     embedding_batch_size: Optional[int] = Field(None, ge=1, le=64)
 
 class KbEmbeddingTestRequest(BaseModel):
-    """Probe an embedding provider without persisting anything"""
+    """Проверить embedding-провайдера без сохранения"""
 
     embedding_provider: Literal["jina", "siliconflow", "custom", "local"] = "jina"
     embedding_model: str = Field(..., min_length=1, max_length=100)
     embedding_base_url: Optional[str] = Field(None, max_length=500)
-    # Same rule as the create payload: only `local` may be probed without a key.
+    # Как в create: без ключа probe только для `local`.
     embedding_api_key: str = Field("", max_length=500)
 
 class KbEmbeddingTestResponse(BaseModel):
-    """Result of the embedding provider probe"""
+    """Результат probe embedding-провайдера"""
 
     success: bool
     dimension: Optional[int] = None
     message: str
 
 class KbResetResponse(BaseModel):
-    """Reset result with the documents queued for reindexing"""
+    """Результат сброса: документы в очереди на реиндекс"""
 
     status: str
     kb_id: str
@@ -495,26 +483,26 @@ class KbResetResponse(BaseModel):
     doc_ids: List[str] = Field(default_factory=list)
 
 class KbDeleteResponse(BaseModel):
-    """KB delete response"""
+    """Ответ удаления KB"""
 
     deleted: bool = True
 
 class KbBindRequest(BaseModel):
-    """Bind (or unbind, with kb_id=null) a knowledge base to an agent"""
+    """Привязать/отвязать KB к agent (`kb_id=null` — отвязка)"""
 
     kb_id: Optional[str] = None
 
 class KbBindResponse(BaseModel):
-    """Binding result: the updated agent plus its KB detail"""
+    """Результат привязки: обновлённый agent и детали KB"""
 
     agent: "AgentConfig"
     knowledge_base: Optional[KbDetail] = None
 
-# ========== Agent Management Schemas ==========
+# ========== Схемы управления agent ==========
 
 
 class AgentConfig(BaseModel):
-    """Agent配置"""
+    """Конфигурация Agent"""
 
     id: str
     workspace_id: Optional[int] = None
@@ -636,21 +624,21 @@ class AgentConfig(BaseModel):
     away_message: Optional[str] = Field(
         None, description="Widget copy shown outside business hours (#43)"
     )
-    # #41 — disclosure and the prechat contract. `ai_disclosure` is shown
-    # verbatim by the widget; `prechat_mode` is off | optional | required.
+    # #41 — disclosure и контракт prechat. `ai_disclosure` виджет показывает
+    # дословно; `prechat_mode` — off | optional | required.
     ai_disclosure: Optional[str] = Field(
         None, description="AI disclosure line rendered by the widget (#41)"
     )
     prechat_mode: str = Field(
         "off", description="off | optional | required prechat form (#41)"
     )
-    # #60 — the third answer source. Two values; `off` is the upgrade-safe
-    # default so an existing deployment changes nothing.
+    # #60 — третий источник ответа. Два значения; `off` — безопасный default при
+    # апгрейде, чтобы существующий деплой ничего не менял.
     fallback_mode: Optional[Literal["off", "keyword"]] = Field(
         "off", description="off | keyword (#60)"
     )
-    # --- #40: the install surface ------------------------------------------
-    # Regexes matched against `location.pathname`; a match renders nothing.
+    # --- #40: install surface ----------------------------------------------
+    # Regex по `location.pathname`; совпадение — виджет не монтируется.
     excluded_paths: List[str] = Field(
         default_factory=list, description="Path regexes where the widget does not mount (#40)"
     )
@@ -671,7 +659,7 @@ class AgentConfig(BaseModel):
     traffic_percentage: int = Field(
         100, ge=0, le=100, description="Share of visitors that get the widget (#40)"
     )
-    # --- #47: outbound webhooks -------------------------------------------
+    # --- #47: исходящие webhooks ------------------------------------------
     webhook_url: Optional[str] = Field(
         None, max_length=1000, description="Endpoint that receives integration events"
     )
@@ -679,7 +667,7 @@ class AgentConfig(BaseModel):
         False,
         description="Whether a signing secret is stored (the secret itself never is)",
     )
-    # --- #46: signed visitor identity -------------------------------------
+    # --- #46: подписанная identity посетителя -----------------------------
     identity_secret_set: bool = Field(
         False,
         description="Whether an HMAC identity secret is stored (never returned)",
@@ -689,7 +677,7 @@ class AgentConfig(BaseModel):
 
 
 class AgentUpdateRequest(BaseModel):
-    """更新Agent配置请求"""
+    """Обновление конфигурации Agent"""
 
     name: Optional[str] = Field(None, min_length=1, max_length=12)
 
@@ -790,7 +778,7 @@ class AgentUpdateRequest(BaseModel):
     away_message: Optional[str] = Field(
         None, description="Widget copy shown outside business hours (#43)"
     )
-    # #41 — disclosure + prechat. An empty `ai_disclosure` clears it.
+    # #41 — disclosure + prechat. Пустой `ai_disclosure` очищает поле.
     ai_disclosure: Optional[str] = Field(
         None,
         max_length=500,
@@ -799,11 +787,11 @@ class AgentUpdateRequest(BaseModel):
     prechat_mode: Optional[Literal["off", "optional", "required"]] = Field(
         None, description="Prechat form policy: off | optional | required (#41)"
     )
-    # #60 — the operator's choice of answer source once the model cannot answer.
+    # #60 — выбор оператора источника ответа, когда модель не может ответить.
     fallback_mode: Optional[Literal["off", "keyword"]] = Field(
         None, description="off | keyword (#60)"
     )
-    # --- #40: the install surface ------------------------------------------
+    # --- #40: install surface ----------------------------------------------
     excluded_paths: Optional[List[str]] = Field(
         None, description="Path regexes where the widget must not mount (#40)"
     )
@@ -824,17 +812,16 @@ class AgentUpdateRequest(BaseModel):
     traffic_percentage: Optional[int] = Field(
         None, ge=0, le=100, description="Share of visitors that get the widget (#40)"
     )
-    # #47: the delivery endpoint and its HMAC signing secret (encrypted at rest).
+    # #47: endpoint доставки и HMAC-секрет подписи (шифрование at rest).
     webhook_url: Optional[str] = Field(
         None, max_length=1000, description="Endpoint that receives integration events"
     )
     webhook_secret: Optional[str] = Field(
         None, max_length=500, description="HMAC signing secret (encrypted at rest)"
     )
-    # #46: the HMAC key the host page signs visitor emails with. Write-only —
-    # an empty string clears it (same convention as `api_key`), and the payload
-    # only ever says `identity_secret_set`. An absent secret keeps the anonymous
-    # visitor path exactly as it was.
+    # #46: HMAC-ключ, которым host page подписывает email посетителя. Write-only —
+    # пустая строка очищает (как `api_key`), payload только `identity_secret_set`.
+    # Без секрета анонимный путь посетителя без изменений.
     identity_secret: Optional[str] = Field(
         None,
         max_length=500,
@@ -898,7 +885,7 @@ def _validate_agent_name(value: Any) -> Any:
 
 
 class AgentCreateRequest(BaseModel):
-    """创建Agent请求"""
+    """Создание Agent"""
 
     name: str = Field(..., min_length=1, max_length=12)
     description: str | None = Field(None, max_length=200)
@@ -915,14 +902,14 @@ class AgentCreateRequest(BaseModel):
 
 
 class AgentListResponse(BaseModel):
-    """Agent列表响应"""
+    """Список Agent"""
 
     agents: list[AgentConfig]
     total: int
 
 
 class AgentMemberCreateRequest(BaseModel):
-    """添加智能体成员请求"""
+    """Добавление участника к агенту"""
 
     email: str
     name: str | None = None
@@ -944,17 +931,17 @@ class AgentMemberListResponse(BaseModel):
     total: int
 
 
-# ========== Index Management Schemas ==========
+# ========== Схемы управления индексом ==========
 
 
 class IndexRebuildRequest(BaseModel):
-    """重建索引请求"""
+    """Запрос rebuild индекса"""
 
-    force: bool = Field(False, description="是否强制重建")
+    force: bool = Field(False, description="Принудительный rebuild")
 
 
 class IndexRebuildResponse(BaseModel):
-    """重建索引响应"""
+    """Ответ rebuild индекса"""
 
     job_id: str
     status: str
@@ -962,16 +949,16 @@ class IndexRebuildResponse(BaseModel):
 
 
 class URLCancelResponse(BaseModel):
-    """取消URL任务响应"""
+    """Ответ отмены URL-задачи"""
 
     cancelled: int
     task_ids: List[str]
     message: str
 
-# ========== KB-scoped source schemas ==========
+# ========== Схемы источников в scope KB ==========
 
 class KbIndexStatusResponse(BaseModel):
-    """Index task status for one knowledge base."""
+    """Статус index-задачи для одной KB."""
 
     kb_id: str
     job_id: Optional[str] = None
@@ -979,11 +966,11 @@ class KbIndexStatusResponse(BaseModel):
     result: Optional[Dict[str, Any]] = None
 
 
-# ========== Quota Schemas ==========
+# ========== Схемы квот ==========
 
 
 class QuotaInfo(BaseModel):
-    """配额信息"""
+    """Информация о квоте"""
 
     max_agents: int
     max_urls: int
@@ -997,11 +984,11 @@ class QuotaInfo(BaseModel):
     remaining_files: int
 
 
-# ========== Session Schemas ==========
+# ========== Схемы сессий ==========
 
 
 class SessionListItem(BaseModel):
-    """会话列表项"""
+    """Элемент списка сессий"""
 
     id: str
     session_id: str
@@ -1009,12 +996,11 @@ class SessionListItem(BaseModel):
     visitor_country: str | None = None
     visitor_city: str | None = None
     status: str = "active"
-    # #43: who is expected to answer. `taken_over` implies mode == "human", but
-    # mode == "human" alone (one operator reply) leaves `status` untouched.
+    # #43: кто должен отвечать. `taken_over` ⇒ mode == "human", но один ответ
+    # оператора (`mode == "human"`) не трогает `status`.
     mode: str = "ai"
-    # #41/#72: the prechat identity the visitor submitted, so the console's
-    # transcript header can name them without a second request. NULL when the
-    # form was skipped.
+    # #41/#72: identity из prechat, чтобы шапка транскрипта в консоли назвала
+    # посетителя без второго запроса. NULL, если форму пропустили.
     contact_name: str | None = None
     contact_email: str | None = None
     human_replied_at: datetime | None = None
@@ -1025,17 +1011,17 @@ class SessionListItem(BaseModel):
 
 
 class SessionListResponse(BaseModel):
-    """会话列表响应"""
+    """Ответ списка сессий"""
 
     items: list[SessionListItem]
     total: int
 
 
-# ========== Auth Schemas ==========
+# ========== Схемы auth ==========
 
 
 class AdminRegisterRequest(BaseModel):
-    """管理员注册请求"""
+    """Регистрация администратора"""
 
     email: str = Field(..., min_length=1, max_length=255)
     password: str = Field(..., min_length=8, max_length=100)
@@ -1043,14 +1029,14 @@ class AdminRegisterRequest(BaseModel):
 
 
 class AdminLoginRequest(BaseModel):
-    """管理员登录请求"""
+    """Вход администратора"""
 
     email: str = Field(..., min_length=1)
     password: str = Field(..., min_length=1)
 
 
 class AdminResponse(BaseModel):
-    """管理员信息响应"""
+    """Информация об администраторе"""
 
     id: int
     email: str
@@ -1062,17 +1048,17 @@ class AdminResponse(BaseModel):
 
 
 class TokenResponse(BaseModel):
-    """Token响应"""
+    """Ответ с токеном"""
 
     access_token: str
     token_type: str = "bearer"
 
 
-# ========== Models List Schemas ==========
+# ========== Схемы списка моделей ==========
 
 
 class ModelsListRequest(BaseModel):
-    """获取可用模型列表请求"""
+    """Запрос списка доступных моделей"""
 
     provider_type: Literal["openai_native", "google", "deepseek"] = Field(
         ..., description="AI provider type"
@@ -1082,46 +1068,46 @@ class ModelsListRequest(BaseModel):
 
 
 class ModelsListResponse(BaseModel):
-    """获取可用模型列表响应"""
+    """Ответ со списком моделей"""
 
     models: list[str] = Field(default_factory=list, description="Available models")
 
 
-# ========== Sources Summary Schemas ==========
+# ========== Схемы сводки источников ==========
 
 
 class SourcesURLSummary(BaseModel):
-    """URL知识源统计"""
+    """Статистика URL-источников"""
 
-    total: int = Field(..., description="URL总数")
-    indexed: int = Field(..., description="已训练数量")
-    pending: int = Field(..., description="待训练数量")
-    total_size_kb: float = Field(..., description="总大小(KB)")
+    total: int = Field(..., description="Всего URL")
+    indexed: int = Field(..., description="Проиндексировано")
+    pending: int = Field(..., description="Ожидают индексации")
+    total_size_kb: float = Field(..., description="Общий размер (КБ)")
 
 
 class SourcesFileSummary(BaseModel):
-    """文件知识源统计"""
+    """Статистика файловых источников"""
 
-    total: int = Field(..., description="文件总数")
-    ready: int = Field(..., description="就绪数量")
-    processing: int = Field(..., description="处理中数量")
-    total_size_kb: float = Field(..., description="总大小(KB)")
+    total: int = Field(..., description="Всего файлов")
+    ready: int = Field(..., description="Готово")
+    processing: int = Field(..., description="В обработке")
+    total_size_kb: float = Field(..., description="Общий размер (КБ)")
 
 
 class SourcesSummaryResponse(BaseModel):
-    """知识源统计响应"""
+    """Ответ статистики источников знаний"""
 
     urls: SourcesURLSummary
     files: SourcesFileSummary
-    has_pending: bool = Field(..., description="是否有待处理内容")
+    has_pending: bool = Field(..., description="Есть ли незавершённый контент")
 
-# AgentConfig is declared after the KB schemas (KbBindResponse embeds it).
+# AgentConfig после KB-схем (KbBindResponse встраивает его).
 KbBindResponse.model_rebuild()
 
-# ========== Curated Q&A + procedures (#39) ==========
+# ========== Curated Q&A и procedures (#39) ==========
 
 class QaItemPayload(BaseModel):
-    """One curated question/answer pair, as the admin API returns it."""
+    """Одна curated Q&A пара, как отдаёт admin API."""
 
     id: str
     kb_id: str
@@ -1132,8 +1118,8 @@ class QaItemPayload(BaseModel):
     last_hit_at: Optional[datetime] = None
     source: str
     source_message_id: Optional[int] = None
-    # #60 — normalised trigger words the LLM-free fallback matches on. Empty
-    # means "never served by the keyword path"; the semantic path still sees it.
+    # #60 — нормализованные триггеры для LLM-free fallback. Пусто = keyword path
+    # никогда не отдаёт; semantic path всё ещё видит пару.
     keywords: List[str] = Field(default_factory=list)
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
@@ -1141,10 +1127,10 @@ class QaItemPayload(BaseModel):
     @field_validator("keywords", mode="before")
     @classmethod
     def _keywords_never_null(cls, value: Optional[List[str]]) -> List[str]:
-        """The column is nullable (a pre-#60 row has `NULL`), the API is not.
+        """Колонка nullable (pre-#60 = `NULL`), API — нет.
 
-        `[]` is the one spelling of "this pair has no trigger words", so the
-        admin UI never has to special-case null vs empty.
+        `[]` — единственное написание «у пары нет триггеров», чтобы admin UI
+        не различал null и empty.
         """
         return list(value or [])
 
@@ -1157,12 +1143,11 @@ class QaItemListResponse(BaseModel):
     total: int = 0
 
 class QaItemCreateRequest(BaseModel):
-    """Create one pair. `question`/`answer` are required and non-blank."""
+    """Создать пару. `question`/`answer` обязательны и не пустые."""
 
     question: str = Field(..., min_length=1)
     answer: str = Field(..., min_length=1)
-    # #60 — normalised and validated by the endpoint, which owns the single
-    # `keyword_fallback.normalize` the matcher also uses.
+    # #60 — нормализация и валидация на endpoint; один `keyword_fallback.normalize`, как у matcher.
     keywords: List[str] = Field(default_factory=list)
 
     @field_validator("question", "answer")
@@ -1174,12 +1159,12 @@ class QaItemCreateRequest(BaseModel):
         return text
 
 class QaItemUpdateRequest(BaseModel):
-    """Partial update; only supplied fields are written."""
+    """Частичное обновление; пишутся только переданные поля."""
 
     question: Optional[str] = Field(None, min_length=1)
     answer: Optional[str] = Field(None, min_length=1)
     enabled: Optional[bool] = None
-    # #60 — absent means "leave the keywords alone", `[]` means "clear them".
+    # #60 — нет поля = keywords не трогаем, `[]` = очистить.
     keywords: Optional[List[str]] = None
 
     @field_validator("question", "answer")
@@ -1193,15 +1178,15 @@ class QaItemUpdateRequest(BaseModel):
         return text
 
 class QaMatchRequest(BaseModel):
-    """`POST /knowledge-bases/{kb_id}/qa-items:match` — the operator's tester."""
+    """`POST .../qa-items:match` — тестер оператора."""
 
     message: str = Field(..., min_length=1)
 
 class QaMatchResponse(BaseModel):
-    """What the LLM-free keyword path would serve for one message.
+    """Что отдаст LLM-free keyword path на одно сообщение.
 
-    `matched` is `None` on a miss, and `score`/`matched_keywords` are then
-    empty: a miss is a normal answer, never an error.
+    При промахе `matched` — `None`, `score`/`matched_keywords` пусты:
+    промах — обычный ответ, не ошибка.
     """
 
     matched: Optional[QaItemPayload] = None
@@ -1209,7 +1194,7 @@ class QaMatchResponse(BaseModel):
     matched_keywords: List[str] = Field(default_factory=list)
 
 class QaImportPair(BaseModel):
-    """One row of a bulk import (CSV/paste box)."""
+    """Одна строка bulk import (CSV/вставка)."""
 
     question: str = ""
     answer: str = ""
@@ -1220,13 +1205,13 @@ class QaImportRequest(BaseModel):
     items: List[QaImportPair] = Field(default_factory=list)
 
 class QaImportResponse(BaseModel):
-    """Import result: duplicates and blank rows are skipped, never fatal."""
+    """Результат import: дубликаты и пустые строки пропускаются, не fatal."""
 
     created: int = 0
     skipped: int = 0
 
 class ReviseAnswerRequest(BaseModel):
-    """Operator-supplied correction for the session's last turn."""
+    """Коррекция оператора на последний ход сессии."""
 
     answer: str = Field(..., min_length=1)
 
@@ -1250,10 +1235,10 @@ class QaFromMessageResponse(BaseModel):
     qa_item: QaItemPayload
 
 class UnansweredItem(BaseModel):
-    """One row of the #42 triage queue.
+    """Строка очереди триажа #42.
 
-    `question` is the visitor's own user message (not the answer, not the
-    assistant text) so the operator reads what was actually asked.
+    `question` — сообщение посетителя (не ответ и не текст ассистента), чтобы
+    оператор видел, что реально спросили.
     """
 
     message_id: int
@@ -1271,19 +1256,18 @@ class UnansweredListResponse(BaseModel):
     total: int = 0
 
 class ProcedureStep(BaseModel):
-    """One ordered step; `requires_action` names a channel capability.
+    """Один шаг; `requires_action` — capability канала.
 
-    Deliberately a free string, not a `Literal`: an operator can park a step that
-    needs `phone`, which no channel provides today. The runtime skips the whole
-    procedure rather than half-running it, and the value must survive a round
-    trip so that decision is visible instead of being rejected at write time.
+    Намеренно свободная строка, не `Literal`: оператор может оставить шаг с
+    `phone`, которого сегодня нет ни в одном канале. Runtime пропускает всю
+    procedure, а значение должно пережить round trip — решение видно, а не 422 при записи.
     """
 
     text: str = Field(..., min_length=1)
     requires_action: Optional[str] = None
 
 class ProcedurePayload(BaseModel):
-    """A procedure as stored and returned."""
+    """Procedure как хранится и отдаётся."""
 
     id: str
     agent_id: str
@@ -1300,14 +1284,14 @@ class ProcedureListResponse(BaseModel):
     total: int = 0
 
 class ProcedureCreateRequest(BaseModel):
-    """Create a procedure."""
+    """Создать procedure."""
 
     name: str = Field(..., min_length=1, max_length=200)
     steps: List[ProcedureStep] = Field(default_factory=list)
     enabled: bool = True
 
 class ProcedureUpdateRequest(BaseModel):
-    """Partial procedure update."""
+    """Частичное обновление procedure."""
 
     name: Optional[str] = Field(None, min_length=1, max_length=200)
     steps: Optional[List[ProcedureStep]] = None
@@ -1319,20 +1303,19 @@ class FixedFactsResponse(BaseModel):
     fixed_facts: Optional[str] = None
 
 class FixedFactsRequest(BaseModel):
-    """Operator-written facts that outrank retrieved chunks."""
+    """Факты оператора выше retrieved chunks."""
 
     fixed_facts: Optional[str] = None
 
 
-# ========== #41: lead capture, transcript email, thumbs feedback ==========
+# ========== #41: лиды, email транскрипта, feedback ==========
 
 
 class LeadSubmitRequest(BaseModel):
-    """`POST /api/v1/leads` — the widget's offline form.
+    """`POST /api/v1/leads` — offline-форма виджета.
 
-    The field rules are the acceptance contract: they exist so a bad submit is a
-    **field-level** 422 (`loc == ["body", "<field>"]`) that the widget can map
-    back onto its own input rather than a generic toast.
+    Правила полей — acceptance-контракт: плохой submit = **field-level** 422
+    (`loc == ["body", "<field>"]`), чтобы виджет подсветил поле, а не toast.
     """
 
     agent_id: str = Field(..., min_length=1, max_length=50)
@@ -1341,14 +1324,14 @@ class LeadSubmitRequest(BaseModel):
     email: str = Field(...)
     message: Optional[str] = Field(None, max_length=LEAD_MESSAGE_MAX_LENGTH)
     page_url: Optional[str] = Field(None, max_length=1000)
-    # offline-form (default) | prechat | trigger. `manual` is operator-only.
+    # offline-form (default) | prechat | trigger. `manual` — только оператор.
     source: Literal["offline-form", "prechat", "trigger"] = "offline-form"
 
     @field_validator("name")
     @classmethod
     def _validate_name(cls, value: str) -> str:
-        # max_length is enforced by Field; this only rejects "   ", which passes
-        # min_length but is not a name. A blank name must be a field-level 422.
+        # max_length задаёт Field; здесь только отсекаем "   " (проходит min_length,
+        # но не имя). Пустое имя — field-level 422.
         stripped = (value or "").strip()
         if not stripped:
             raise ValueError("Name cannot be blank")
@@ -1365,11 +1348,9 @@ class LeadSubmitRequest(BaseModel):
     @field_validator("email")
     @classmethod
     def _validate_email(cls, value: str) -> str:
-        # `email-validator` is not a dependency and must not become one on a
-        # public request path, so this is the stdlib check: one `@`, a dotted
-        # domain, no whitespace and no display-name form. Anything that fails
-        # is a 422 whose `loc` names this field, which is what the widget maps
-        # back onto its own input.
+        # `email-validator` не зависимость и не должен появиться на публичном path —
+        # проверка stdlib: один `@`, домен с точкой, без пробелов и display-name.
+        # Провал — 422 с `loc` на это поле; виджет мапит на свой input.
         cleaned = (value or "").strip()
         if not is_plausible_email(cleaned):
             raise ValueError("Enter a valid email address")
@@ -1377,7 +1358,7 @@ class LeadSubmitRequest(BaseModel):
 
 
 class LeadPayload(BaseModel):
-    """One lead as the dashboard renders it."""
+    """Один лид, как рисует дашборд."""
 
     id: str
     agent_id: str
@@ -1403,7 +1384,7 @@ class LeadListResponse(BaseModel):
 
 
 class LeadContactedRequest(BaseModel):
-    """The dashboard's "contacted" toggle."""
+    """Переключатель «связались» в дашборде."""
 
     contacted: bool
 
@@ -1411,9 +1392,8 @@ class LeadContactedRequest(BaseModel):
 class TranscriptEmailResponse(BaseModel):
     """`POST /api/v1/admin/sessions/{id}/email-transcript`.
 
-    `sent` is false on the second call for the same session: the send is guarded
-    by a conditional UPDATE, so a double click / a second scheduler run is a
-    no-op that still answers 200 with the same stable body.
+    При повторном вызове для той же сессии `sent` — false: условный UPDATE
+    делает двойной клик / повтор scheduler no-op с тем же стабильным телом 200.
     """
 
     success: bool
@@ -1425,17 +1405,16 @@ class TranscriptEmailResponse(BaseModel):
 
 
 class MessageFeedbackRequest(BaseModel):
-    """Thumbs on one assistant turn: 1 = up, -1 = down, 0 = clear."""
+    """Оценка хода ассистента: 1 вверх, -1 вниз, 0 сброс."""
 
     value: int = Field(..., description="1 up, -1 down, 0 clear")
 
 
 class MessageFeedbackPayload(BaseModel):
-    """The vote as stored: `rating` on the *visitor's* message row.
+    """Голос как хранится: `rating` на строке сообщения *посетителя*.
 
-    `rating` is `-1 / 0 / +1` on the user turn the `assistant_message_id` was a
-    reply to (the spine's column, `chat_messages.rating`), which is what makes a
-    vote render in the transcript's own context.
+    `rating` — `-1 / 0 / +1` на user-ходе, на который отвечал `assistant_message_id`
+    (колонка spine `chat_messages.rating`) — голос в контексте транскрипта.
     """
 
     message_id: int
@@ -1444,14 +1423,13 @@ class MessageFeedbackPayload(BaseModel):
     rating: int
     cleared: bool = False
 
-# ========== #74: operator reply macros ==========
+# ========== #74: макросы ответов оператора ==========
 
 class MacroPayload(BaseModel):
-    """One saved reply as `/api/v1/admin/macros` returns it.
+    """Сохранённый ответ, как `/api/v1/admin/macros`.
 
-    Workspace-scoped: a macro the caller's workspace does not own answers the
-    same 404 as a missing one, so `workspace_id` is echoed back for the console
-    to assert on rather than to route by.
+    В scope workspace: macro чужого workspace — тот же 404, что и отсутствующий;
+    `workspace_id` эхом для assert консоли, не для маршрутизации.
     """
 
     id: str
@@ -1465,7 +1443,7 @@ class MacroPayload(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 class MacroCreateRequest(BaseModel):
-    """Create one macro. The two caps are the API contract (422 beyond them)."""
+    """Создать macro; два лимита — контракт API (422 сверх)."""
 
     name: str = Field(..., min_length=1, max_length=MACRO_NAME_MAX_LENGTH)
     body: str = Field(..., min_length=1, max_length=MACRO_BODY_MAX_LENGTH)
@@ -1479,7 +1457,7 @@ class MacroCreateRequest(BaseModel):
         return text
 
 class MacroUpdateRequest(BaseModel):
-    """Partial update; only the supplied fields are written."""
+    """Частичное обновление macro; только переданные поля."""
 
     name: Optional[str] = Field(
         None, min_length=1, max_length=MACRO_NAME_MAX_LENGTH
@@ -1499,18 +1477,17 @@ class MacroUpdateRequest(BaseModel):
         return text
 
 class MacroListResponse(BaseModel):
-    """`GET /api/v1/admin/macros` — the shape the console's picker reads."""
+    """`GET /api/v1/admin/macros` — форма для picker консоли."""
 
     items: List[MacroPayload] = Field(default_factory=list)
     total: int = 0
 
-# ========== #75: visitor-initiated session end ==========
+# ========== #75: закрытие сессии посетителем ==========
 
 class SessionEndResponse(BaseModel):
-    """`POST /api/v1/chat/session:end` — the widget's closed-session receipt.
+    """`POST /api/v1/chat/session:end` — квитанция закрытия сессии виджетом.
 
-    `closed_by` is echoed so the widget can tell its own close (`visitor`) from
-    a session that was already closed by the idle sweep.
+    `closed_by` эхом: виджет отличает своё закрытие (`visitor`) от idle sweep.
     """
 
     success: bool = True

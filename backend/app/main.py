@@ -1,4 +1,4 @@
-"""FastAPI application entrypoint (modular monolith)."""
+"""Точка входа FastAPI (modular monolith)."""
 
 from contextlib import asynccontextmanager
 import logging
@@ -20,7 +20,7 @@ from app.core.logging import (
     setup_logging,
 )
 
-# Configure logging before importing modules that emit startup messages.
+# Логирование до импортов модулей, которые пишут startup-сообщения.
 setup_logging()
 logger = logging.getLogger(__name__)
 
@@ -166,7 +166,7 @@ app.add_middleware(
 
 @app.middleware("http")
 async def cors_for_file_protocol(request, call_next):
-    """Apply the shared early-response CORS policy to normal responses too."""
+    """Та же early-response CORS-политика и для обычных ответов."""
     response = await call_next(request)
     return apply_early_cors_headers(request, response)
 
@@ -182,7 +182,7 @@ app.add_middleware(
 
 @app.middleware("http")
 async def request_context_and_logging(request, call_next):
-    """Attach request_id, enforce body size, log significant request outcomes."""
+    """request_id, лимит размера тела, логирование значимых исходов запроса."""
     incoming = request.headers.get("x-request-id") or request.headers.get("X-Request-ID")
     request_id = (incoming or "").strip() or new_request_id()
     token = set_request_id(request_id)
@@ -279,7 +279,7 @@ async def request_context_and_logging(request, call_next):
 
 @app.exception_handler(Exception)
 async def unhandled_exception_handler(request, exc):
-    """Return JSON for unhandled exceptions instead of plain-text 500."""
+    """JSON для необработанных исключений вместо plain-text 500."""
     log_event(
         logging.getLogger("app.main"),
         logging.ERROR,
@@ -298,10 +298,10 @@ async def unhandled_exception_handler(request, exc):
     )
 
 
-# Auth API (kept for frontend login/register)
+# Auth API (логин/регистрация фронта)
 app.include_router(auth_router, prefix="/api/admin", tags=["auth"])
 
-# v1 API — order preserved where static/dynamic paths could conflict
+# v1 API — порядок важен: static/dynamic пути могут конфликтовать
 app.include_router(agents_router, tags=["v1"])
 app.include_router(chat_router, tags=["v1"])
 app.include_router(knowledge_router, tags=["knowledge-bases"])
@@ -317,7 +317,7 @@ _STATIC_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "static")
 
 @app.get("/sdk.js")
 async def get_sdk_js():
-    """返回 widget SDK 文件"""
+    """Отдаёт собранный бандл виджета (`sdk.js`)."""
     sdk_path = os.path.join(_STATIC_DIR, "sdk.js")
     if os.path.exists(sdk_path):
         return FileResponse(sdk_path, media_type="application/javascript")
@@ -326,7 +326,7 @@ async def get_sdk_js():
 
 @app.get("/basjoo-logo.png")
 async def get_logo():
-    """返回 widget logo 文件"""
+    """Отдаёт логотип виджета (имя файла сохранено для совместимости embed)."""
     logo_path = os.path.join(_STATIC_DIR, "basjoo-logo.png")
     if os.path.exists(logo_path):
         return FileResponse(logo_path, media_type="image/png")
@@ -335,7 +335,7 @@ async def get_logo():
 
 @app.get("/widget-demo", response_class=HTMLResponse)
 async def get_widget_demo():
-    """返回 widget 嵌入演示页面"""
+    """Демо-страница встраивания виджета для ручной проверки."""
     demo_path = os.path.join(_STATIC_DIR, "widget-demo.html")
     if os.path.exists(demo_path):
         with open(demo_path, "r", encoding="utf-8") as f:
@@ -345,11 +345,13 @@ async def get_widget_demo():
 
 @app.get("/health")
 async def health_check():
+    """Проверка живости процесса (без проверки зависимостей)."""
     return {"status": "healthy"}
 
 
 @app.get("/")
 async def root():
+    """Краткая информация об API для ручного открытия корня."""
     return {
         "message": f"Welcome to {settings.app_name} API",
         "version": "1.0.0",

@@ -1,8 +1,8 @@
 /**
- * Widget origin parsing and validation helpers.
+ * Разбор и валидация origin виджета.
  *
- * Used by AgentSettings to parse and validate allowed_widget_origins input.
- * Behavior mirrors backend normalization in backend/api/v1/schemas.py::normalize_widget_origin.
+ * Для поля `allowed_widget_origins` в AgentSettings.
+ * Поведение как `normalize_widget_origin` в `backend/api/v1/schemas.py`.
  */
 
 export interface WidgetOriginValidationResult {
@@ -11,8 +11,8 @@ export interface WidgetOriginValidationResult {
 }
 
 /**
- * Parse a multiline/comma-separated string into individual origin entries.
- * Splits on newlines or commas, trims whitespace, and filters empty entries.
+ * Многострочный/через запятую ввод → список origin.
+ * Режем по переводу строки или запятой, trim, пустые отбрасываем.
  */
 export function parseAllowedWidgetOriginsText(value: string): string[] {
   return value
@@ -22,16 +22,16 @@ export function parseAllowedWidgetOriginsText(value: string): string[] {
 }
 
 /**
- * Validate and normalize widget origins.
+ * Нормализация и проверка origin виджета.
  *
- * - Splits input by newline or comma
- * - Requires http: or https: protocol
- * - Rejects URLs with credentials (username/password)
- * - Normalizes to lowercase origin (protocol + host)
- * - Strips path, query, and fragment
- * - Deduplicates after normalization
+ * - Разделители: перевод строки или запятая
+ * - Только http/https
+ * - Без учётных данных в URL
+ * - origin в нижнем регистре (protocol + host)
+ * - Без path, query, fragment
+ * - Дедупликация после нормализации
  *
- * Returns normalized valid origins and list of invalid entries.
+ * Возвращает валидные origin и список невалидных строк.
  */
 export function validateAllowedWidgetOriginsText(
   value: string,

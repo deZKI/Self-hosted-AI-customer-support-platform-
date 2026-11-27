@@ -1,8 +1,7 @@
-"""KB data layer: model shape, workspace scope, service contract, Qdrant isolation.
+"""Слой данных KB: форма моделей, workspace, контракт сервиса, изоляция Qdrant.
 
-These are structural assertions over the models and service signatures; behaviour
-lives in `test_kb_workspace_scope.py`, `test_kb_document_pipeline.py` and
-`test_kb_retrieval.py`.
+Структурные проверки моделей и сигнатур; поведение — в
+`test_kb_workspace_scope.py`, `test_kb_document_pipeline.py`, `test_kb_retrieval.py`.
 """
 
 import inspect
@@ -24,7 +23,7 @@ def test_models_are_importable():
     assert hasattr(Agent, "kb_id")
 
 def test_kb_ownership_columns():
-    """A KB is workspace-scoped and owns its embedding config."""
+    """KB привязана к workspace и владеет своим embedding-конфигом."""
     columns = sa_inspect(KnowledgeBase).columns
 
     assert "workspace_id" in columns
@@ -49,7 +48,7 @@ def test_kb_status_and_error_message_columns():
     assert columns["error_message"].nullable is True
 
 def test_agent_kb_binding_is_unique_and_one_to_one():
-    """Strictly one-to-one: the column is unique and the relationship is scalar."""
+    """Строго 1:1: уникальная колонка, scalar relationship."""
     columns = sa_inspect(Agent).columns
     assert "kb_id" in columns
     assert columns["kb_id"].nullable is True
@@ -72,7 +71,7 @@ def test_document_provenance_column():
     assert "tenant_id" not in sa_inspect(KbChunk).columns
 
 def test_agent_embedding_columns_are_gone():
-    """Embedding config lives on the knowledge base. The agent copies are removed."""
+    """Embedding-конфиг на KB; копии на агенте убраны."""
     columns = sa_inspect(Agent).columns
     for name in (
         "embedding_provider",
@@ -86,7 +85,7 @@ def test_agent_embedding_columns_are_gone():
         assert name not in columns, f"{name} must not stay on Agent"
 
 def test_relationship_back_populates_is_consistent():
-    """Both sides of Agent ⇄ KnowledgeBase agree on the attribute names."""
+    """Обе стороны Agent ⇄ KnowledgeBase согласованы по именам атрибутов."""
     agent_rels = sa_inspect(Agent).relationships
     kb_rels = sa_inspect(KnowledgeBase).relationships
     assert agent_rels["knowledge_base"].back_populates in kb_rels
@@ -95,7 +94,7 @@ def test_relationship_back_populates_is_consistent():
 # ---- KbService public API --------------------------------------------------
 
 def test_kb_service_has_no_tenant_parameters():
-    """No tenant in any public signature: workspace is the only scope."""
+    """В публичных сигнатурах нет tenant: только workspace."""
     for name, member in inspect.getmembers(KbService, inspect.isfunction):
         if name.startswith("_"):
             continue

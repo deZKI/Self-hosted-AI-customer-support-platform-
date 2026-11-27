@@ -1,13 +1,9 @@
-"""Issue #11 regression: the embedding API key comes from the KB, never the agent.
+"""Регресс #11: embedding key только из KB.
 
-Before the KB-decoupling change the key resolver took an `Agent` and branched on
-`agent.embedding_provider`; an agent configured as `custom` with no
-`jina_api_key`/`siliconflow_api_key` therefore passed `api_key=None` to the
-provider and ingestion/retrieval failed silently.
-
-`get_embedding_api_key(kb)` is now the only resolver, and it reads the KB's own
-encrypted `embedding_api_key`.
+Раньше resolver с Agent и custom без legacy-ключей → `api_key=None`.
+Теперь только `get_embedding_api_key(kb)`.
 """
+
 
 from unittest.mock import AsyncMock
 
@@ -72,14 +68,14 @@ def test_get_embedding_api_key_returns_none_for_missing_values():
     assert get_embedding_api_key(blank_kb) is None
 
 def test_get_embedding_api_key_takes_only_a_kb():
-    """The only resolver must not accept an agent (that is what caused #11)."""
+    """Единственный резолвер не принимает agent (причина #11)."""
     import inspect
 
     parameters = list(inspect.signature(get_embedding_api_key).parameters)
     assert parameters == ["kb"]
 
 def test_get_embedding_api_key_ignores_agent_side_columns():
-    """A `custom` provider agent with no legacy keys is irrelevant to the resolver."""
+    """Агент `custom` без legacy-ключей не влияет на резолвер."""
     agent = Agent(
         id="agt_custom_provider",
         workspace_id=1,
@@ -153,7 +149,9 @@ async def _seed_custom_provider_agent_and_kb(tmp_path) -> tuple[str, str, str]:
 async def test_process_document_passes_the_kb_key_to_embed_texts(
     setup_test_db, tmp_path, monkeypatch
 ):
-    """Custom provider + no agent keys: the KB's key must reach embed_texts."""
+    """
+Custom-провайдер без ключей агента: ключ KB должен дойти до embed_texts.
+    """
     agent_id, kb_id, doc_id = await _seed_custom_provider_agent_and_kb(tmp_path)
 
     recorded: list[dict] = []
@@ -186,7 +184,7 @@ async def test_process_document_passes_the_kb_key_to_embed_texts(
 async def test_retrieve_passes_the_kb_key_to_embed_texts(
     setup_test_db, tmp_path, monkeypatch
 ):
-    """Retrieval resolves the query-embedding key from the KB as well."""
+    """Retrieval тоже берёт ключ query-embedding из KB."""
     from app.modules.knowledge.retrieval import KbRetrievalService
 
     agent_id, kb_id, _ = await _seed_custom_provider_agent_and_kb(tmp_path)
@@ -263,7 +261,7 @@ async def test_process_document_self_heals_a_null_dimension(
 async def test_chunk_payload_carries_provenance_and_no_secrets(
     setup_test_db, tmp_path, monkeypatch
 ):
-    """Qdrant payload = kb_id + provenance; the API key never leaves the DB."""
+    """Payload Qdrant = kb_id + provenance; API-ключ не покидает БД."""
     agent_id, kb_id, doc_id = await _seed_custom_provider_agent_and_kb(tmp_path)
 
     async def fake_embed_texts(self, texts, model, base_url, api_key=None):

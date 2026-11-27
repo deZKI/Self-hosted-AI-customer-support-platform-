@@ -21,13 +21,13 @@ interface NavItem {
 }
 
 /**
- * Workspace (root) navigation — spec §13: exactly these five entries, in this
- * order. 会话 `/sessions` and 用户 `/users` are gone: both routes were deleted
- * from `App.tsx` (`AdminUsers` is gone with them).
+ * Навигация workspace (корень) — spec §13: ровно пять пунктов, в этом порядке.
+ * Пункты «Сессии» `/sessions` и «Пользователи» `/users` удалены вместе с
+ * маршрутами из `App.tsx` (и `AdminUsers`).
  *
- * #72 added the fifth entry, 留资线索 `/leads`: the lead inbox is a workspace
- * surface (it spans every agent's captured visitors), so it belongs beside the
- * other root doors rather than inside one agent's workspace.
+ * #72 добавил пятый пункт — «Лиды» `/leads`: инбокс лидов — поверхность
+ * workspace (охватывает посетителей всех агентов), поэтому он рядом с другими
+ * корневыми дверями, а не внутри workspace одного агента.
  */
 const workspaceNavItems: NavItem[] = [
 	{ path: "/", i18nKey: "navigation.home", icon: "home" },
@@ -46,14 +46,14 @@ const workspaceNavItems: NavItem[] = [
 ];
 
 /**
- * Agent-scoped navigation — exactly five entries. `/agents/:id/dashboard`
- * replaces the workspace home. The old 知识库 sidebar door (which pointed at
- * `/agents/:id/knowledge`) is gone: the dashboard's knowledge row links to the
- * KB, so the sidebar entry was a second door to the same place. The route
- * itself still resolves (deep link / legacy `/urls`+`/files` redirects).
+ * Навигация в scope агента — ровно пять пунктов. `/agents/:id/dashboard`
+ * заменяет home workspace. Старая дверь «База знаний» в сайдбаре (на
+ * `/agents/:id/knowledge`) убрана: строка KB на дашборде уже ведёт туда,
+ * второй вход дублировал. Маршрут сам по себе ещё жив (deep link / legacy
+ * редиректы `/urls`+`/files`).
  *
- * The fifth entry is 留资线索 `/agents/:id/leads`: the agent's share of the
- * lead inbox (the root `/leads` stays the super_admin roll-up).
+ * Пятый пункт — «Лиды» `/agents/:id/leads`: доля агента в инбоксе лидов
+ * (корневой `/leads` остаётся сводкой для super_admin).
  */
 function agentNavItems(agentBasePath: string): NavItem[] {
 	return [
@@ -98,14 +98,12 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
 	const isSupport = admin?.role === "support";
 	const agentBasePath = agentId ? `/agents/${agentId}` : "";
 
-	// Build nav items based on role and context. A `super_admin` at workspace
-	// level sees the five §13 entries; every other root role sees none. Support
-	// users only ever get the agent-scoped sessions entry.
+	// Пункты навигации по роли. super_admin воркспейса — пять §13; support — только sessions агента.
 	const navItems: NavItem[] = agentId
 		? agentNavItems(agentBasePath)
 		: isSuperAdmin
 			? workspaceNavItems
-			: []; // Non-super users at root level should redirect, show no nav
+			: []; // Не super — редирект с корня, навигации нет
 
 	const allowedNav =
 		isSupport && agentId
@@ -121,7 +119,7 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
 
 	const isActive = (item: NavItem) => {
 		if (item.path === location.pathname) return true;
-		// Detail routes (`/knowledge-bases/:kbId`) keep their list entry active.
+		// Деталь БЗ — активен пункт списка.
 		if (item.path !== "/" && location.pathname.startsWith(`${item.path}/`)) {
 			return true;
 		}
@@ -145,8 +143,7 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
 		}
 	};
 
-	// Active-item indicator tracking (the floating marker behind the current
-	// row). Kept from the previous shell: it follows `data-nav-active`.
+	// Индикатор активного пункта (`data-nav-active`), как в старой оболочке.
 	const navRef = useRef<HTMLDivElement>(null);
 	const [indicatorStyle, setIndicatorStyle] = useState<{
 		top: number;
@@ -406,8 +403,7 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
 											color: active
 												? "var(--color-accent-primary)"
 												: "var(--fg-default)",
-											// Leave the background to CSS for the inactive rows so the
-											// `.list-row:hover` tint still applies.
+											// Фон неактивных строк — в CSS, чтобы работал hover `.list-row`.
 											background: active
 												? "var(--color-surface-selected)"
 												: undefined,
@@ -440,7 +436,7 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
 
 			{/* User profile & logout — ONE card (R3). The account block and the logout
 			 * action are no longer two siblings that touch: the logout control is a
-			 * ghost button inside the same card, below a hairline separator, so the
+			 * ghost button inside the same card, below a hairline separator, чтобы
 			 * two read as one grouped unit and the action stays reachable. */}
 			<div className="sidebar-user-card">
 				<div className="sidebar-user-account">
@@ -520,7 +516,7 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
 				<header className="mobile-header">
 					{/*
 					 * 44x44px touch target (#15) and `z-index: 45` from
-					 * `.hamburger-btn` so the scrolling `<main>` can never paint
+					 * `.hamburger-btn` чтобы scrolling `<main>` can никогда не paint
 					 * over it. `aria-controls`/`aria-expanded` expose the drawer
 					 * state; the class carries the sizing contract in index.css.
 					 */}

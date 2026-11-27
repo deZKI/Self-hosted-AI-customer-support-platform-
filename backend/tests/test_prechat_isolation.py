@@ -1,16 +1,6 @@
-"""#41 — prechat values must never reach the model.
-
-This is the assertion the issue is really about: a visitor's name and email are
-*identity*, so they may be stored, shown to the operator and emailed — but they
-must never appear in the prompt handed to the LLM. A leak here is a privacy bug
-that no UI test would catch, so the check is made on the **assembled message
-array** that the LLM service receives, with a value distinctive enough that a
-substring match is conclusive: `PREHAT_SECRET_EMAIL@example.com`.
-
-The pairing test (a normal turn still appears) is what stops the assertion from
-passing for the wrong reason — e.g. if prompt assembly silently stopped
-happening.
+"""#41 — prechat не в LLM prompt; assert на messages array.
 """
+
 
 import pytest
 from sqlalchemy import select
@@ -34,7 +24,7 @@ def captured_prompts(monkeypatch):
 
     class CapturingLLM(MockLLMService):
         def __init__(self, *args, **kwargs):
-            # The real factory takes `use_mock`, `api_key`, …; the mock only
+            # Реальная фабрика принимает `use_mock`, `api_key`…; мок только
             # needs the model.
             super().__init__(model=kwargs.get("model") or "mock-model")
 
@@ -68,7 +58,7 @@ def _flatten(messages) -> str:
 
 @pytest.mark.asyncio(loop_scope="function")
 async def test_prechat_values_never_reach_the_model(public_client, captured_prompts):
-    """The core assertion: identity is stored, and the prompt is clean."""
+    """Ключ: identity в БД, промпт чист."""
     agent_id = await _agent_id()
 
     response = await public_client.post(
@@ -85,7 +75,7 @@ async def test_prechat_values_never_reach_the_model(public_client, captured_prom
     assert captured_prompts, "the chat path must have called the LLM"
     prompt = _flatten(captured_prompts[-1])
 
-    # The normal turn IS there — so a clean prompt cannot be a false pass.
+    # Обычный ход есть — чистый промпт не может дать ложный pass.
     assert "What does the pro plan cost?" in prompt
     # ...and the prechat values are not, in any role or layer.
     assert SECRET_EMAIL not in prompt
@@ -168,7 +158,7 @@ async def test_prechat_values_never_enter_the_transcript_messages(
 async def test_multi_turn_conversation_still_carries_history(
     public_client, captured_prompts
 ):
-    """Identity stays out on turn two as well, where history is included."""
+    """На втором ходе identity тоже вне промпта."""
     from app.modules.agents.models import Agent
 
     agent_id = await _agent_id()
@@ -240,7 +230,7 @@ async def test_prechat_does_not_change_the_answer(public_client, captured_prompt
 
 @pytest.mark.asyncio(loop_scope="function")
 async def test_blank_prechat_writes_nothing(public_client, captured_prompts):
-    """An empty form submission is not a lead."""
+    """Пустая отправка формы — не лид."""
     from app.modules.leads.models import Lead
 
     agent_id = await _agent_id()

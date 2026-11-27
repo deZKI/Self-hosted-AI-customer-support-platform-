@@ -8,16 +8,8 @@ import { Agent, api } from '../services/api'
 import { useAuth } from '../context/AuthContext'
 
 /**
- * Agent picker for non-workspace roles.
- *
- * A "support" user only ever lands here (and on the agent's sessions list), so
- * the screen is the whole navigation for that role: one `list` of agents, each
- * row a full-width button that opens the role-appropriate destination.
- *
- * Restyle (spec §20): the page scaffold, the `list`/`list-row` primitive and
- * the `empty` state replace the old glass cards and hand-mixed error banner.
- * The single-agent auto-redirect and the 10s loading-timeout fallback are
- * unchanged.
+ * Выбор агента для ролей не super_admin воркспейса.
+ * Для support — почти вся навигация. Рестайл (§20): list-row. Авторедирект и таймаут 10с без изменений.
  */
 export default function AgentSelector() {
   const { t } = useTranslation('common')
@@ -29,7 +21,7 @@ export default function AgentSelector() {
 
   const isSupport = admin?.role === 'support'
 
-  // Loading timeout: prevent infinite "loading..." display
+  // Таймаут загрузки — не вечный loading
   useEffect(() => {
     const timeout = setTimeout(() => {
       if (loading) {
@@ -43,11 +35,11 @@ export default function AgentSelector() {
   useEffect(() => {
     api.listAgents()
       .then(data => {
-        // Filter to only active, non-deleted agents
+        // Только active, не deleted
         const activeAgents = data.agents.filter(agent => !agent.deleted_at && agent.is_active)
         setAgents(activeAgents)
 
-        // Auto-redirect if exactly one agent
+        // Один агент — автопереход
         if (activeAgents.length === 1) {
           const agent = activeAgents[0]
           if (isSupport) {

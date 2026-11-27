@@ -1,8 +1,7 @@
 /**
- * Locale-aware date/time helpers for the admin console.
+ * Форматирование дат/времени с учётом локали консоли.
  *
- * Uses the active i18n language when provided; falls back to `ru-RU`.
- * Russian and other 24h locales get `hour12: false`.
+ * Язык из i18n; иначе `ru-RU`. Для ru и прочих 24h — `hour12: false`.
  */
 
 const DEFAULT_LOCALE = 'ru-RU';
@@ -18,7 +17,7 @@ function wants24Hour(locale: string): boolean {
   return locale !== 'en-US';
 }
 
-/** Short date + time for lists (sessions, leads, Q&A hits). */
+/** Краткая дата + время в списках (сессии, лиды, Q&A). */
 export function formatDateTime(
   value: string | Date | null | undefined,
   locale?: string | null,
@@ -36,7 +35,7 @@ export function formatDateTime(
   });
 }
 
-/** Date only (agent list meta). */
+/** Только дата (мета списка агентов). */
 export function formatDateOnly(
   value: string | Date | null | undefined,
   locale?: string | null,

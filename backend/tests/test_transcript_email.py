@@ -1,11 +1,6 @@
-"""#41 — the transcript email: exactly once, plain text, 503 when unconfigured.
-
-The guard is `UPDATE chat_sessions SET transcript_sent_at = now
-WHERE transcript_sent_at IS NULL`, so these tests assert the database outcome
-("one send happened") rather than trusting the route to behave. The SMTP
-conversation is replaced by a recorder, so nothing leaves the test process, and
-the recorder's call count *is* the number of emails sent.
+"""#41 — email once, plain, 503; guard в БД.
 """
+
 
 import email
 import pytest
@@ -133,7 +128,7 @@ async def test_transcript_is_sent_once(client, smtp_configured):
     assert body["sent_at"] is not None
     assert len(smtp_configured.sent) == 1
 
-    # The second call is a no-op with a stable, successful body: a button that
+    # Второй вызов — no-op со стабильным успехом: кнопка, которая
     # is clicked twice must not error and must not send twice.
     second = await client.post(f"/api/v1/admin/sessions/{session_id}/email-transcript")
     assert second.status_code == 200, second.text
@@ -148,7 +143,7 @@ async def test_transcript_is_sent_once(client, smtp_configured):
 
 @pytest.mark.asyncio(loop_scope="function")
 async def test_concurrent_attempts_send_once(client, smtp_configured):
-    """The guard is in the database, so racing callers cannot both send."""
+    """Гард в БД — гонки не отправят дважды."""
     import asyncio
 
     agent_id = await _agent_id()
@@ -175,7 +170,7 @@ async def test_unconfigured_smtp_is_503_not_500(client, smtp_unconfigured):
     assert response.status_code == 503, response.text
     assert "SMTP" in response.text
 
-    # The session is still emailable: a 503 must not burn the only attempt.
+    # Сессию ещё можно отправить по почте: 503 не должен сжечь единственную попытку.
     from app.modules.chat.models import ChatSession
 
     async with database.AsyncSessionLocal() as db:
@@ -186,7 +181,7 @@ async def test_unconfigured_smtp_is_503_not_500(client, smtp_unconfigured):
 
 @pytest.mark.asyncio(loop_scope="function")
 async def test_failed_send_releases_the_claim(client, smtp_configured, monkeypatch):
-    """A refused mail must be retryable, not permanently "already sent"."""
+    """Отказ SMTP — можно повторить, не «уже отправлено»."""
     agent_id = await _agent_id()
     session_id = await _session_with_contact(agent_id)
 
@@ -255,7 +250,7 @@ async def test_transcript_requires_operator_auth(public_client, smtp_configured)
 
 @pytest.mark.asyncio(loop_scope="function")
 async def test_body_is_plain_text_and_carries_the_transcript(client, smtp_configured):
-    """Plain text, both sides of the conversation, no HTML part."""
+    """Plain text, обе стороны, без HTML."""
     from app.modules.chat.models import ChatSession
 
     agent_id = await _agent_id()
@@ -269,7 +264,7 @@ async def test_body_is_plain_text_and_carries_the_transcript(client, smtp_config
     sent = smtp_configured.sent[0]
     assert "How much is the pro plan?" in sent["body"]
     assert "And does it include support?" in sent["body"]
-    # The transcript names the *public* session id — the one the visitor sees —
+    # Транскрипт называет *публичный* id сессии — тот, что видит посетитель —
     # not the internal primary key.
     assert public_id in sent["body"]
     assert public_id in sent["subject"]
@@ -277,7 +272,7 @@ async def test_body_is_plain_text_and_carries_the_transcript(client, smtp_config
     assert "<div" not in sent["body"].lower()
 
 def test_build_email_is_a_single_plain_text_part(monkeypatch):
-    """`build_email` sets `text/plain` and nothing else — no multipart."""
+    """`build_email` — только `text/plain`, без multipart."""
     for name, value in {
         "smtp_host": "smtp.example.com",
         "smtp_port": "587",
@@ -334,7 +329,7 @@ def test_render_transcript_handles_an_empty_session():
     assert "sess_x" in body
 
 def test_smtp_settings_defaults_and_tls_flag(monkeypatch):
-    """`SMTP_USE_TLS` false-ish spellings all mean STARTTLS off."""
+    """Ложные значения `SMTP_USE_TLS` = STARTTLS off."""
     for value, expected in [
         ("true", True),
         ("1", True),

@@ -1,16 +1,6 @@
 /**
- * Malformed-event and transient-failure resilience for the widget.
- *
- * Two contracts pinned here:
- *
- *   - a single malformed SSE frame must not tear down the stream. The visitor
- *     keeps the content already received and a later `done` still finalizes it;
- *     the old code let `JSON.parse` throw out of `consumeStream`, discarding a
- *     partial answer and showing the generic "Send failed" line.
- *   - a history load that fails transiently (network, 5xx) must NOT discard the
- *     stored session. Only an explicit 404 — the session is unknown or foreign —
- *     resets it; otherwise a flaky network silently drops the visitor's thread
- *     and the next turn opens a new one.
+ * Устойчивость: битый SSE-кадр не рвёт стрим; частичный ответ + поздний `done` OK.
+ * Transient-сбой history — session в storage; сброс только на 404.
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';

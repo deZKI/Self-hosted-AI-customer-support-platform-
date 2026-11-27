@@ -245,10 +245,10 @@ async def test_google_branch_omits_stream_options_but_openai_sends_them():
 
     assert openai_completions.calls[0]["stream_options"] == {"include_usage": True}
 
-# ===== get_llm_service: Mock 只能在 use_mock=True 时出现（issue #19） =====
+# ===== get_llm_service: Mock только при use_mock=True (issue #19) =====
 
 class _AgentStub:
-    """生产路径传入的 agent 对象最小替身（只带工厂函数会读取的属性）。"""
+    """Минимальный stub agent для prod-пути (только поля, которые читает фабрика)."""
 
     def __init__(self, api_key=None, api_base=None, model=None, provider_type="openai"):
         self.api_key = api_key
@@ -268,7 +268,7 @@ class _AgentStub:
     ids=["no-args", "api-key-none", "api-key-empty", "agent-none-key", "agent-empty-key"],
 )
 def test_use_mock_true_returns_mock_service_even_without_api_key(kwargs):
-    """use_mock=True 必须无条件返回 Mock（测试/演示路径，行为保持不变）。"""
+    """use_mock=True всегда возвращает Mock (тесты/демо)."""
     service = get_llm_service(use_mock=True, **kwargs)
 
     assert isinstance(service, MockLLMService)
@@ -286,14 +286,14 @@ def test_use_mock_true_returns_mock_service_even_without_api_key(kwargs):
     ids=["api-key-empty", "api-key-none", "agent-empty-key", "agent-none-key", "agent-none"],
 )
 def test_missing_api_key_without_use_mock_raises_value_error(kwargs):
-    """生产路径缺 API Key 必须 raise，绝不静默降级成 Mock。"""
+    """Без API Key на prod-пути — raise, без тихого fallback на Mock."""
     with pytest.raises(ValueError) as excinfo:
         get_llm_service(use_mock=False, **kwargs)
 
     assert "api_key required" in str(excinfo.value)
 
 def test_real_api_key_returns_real_provider_without_network(monkeypatch):
-    """use_mock=False + 有 key 时返回真实 provider，且构造过程不做网络 I/O。"""
+    """use_mock=False + key → реальный provider; создание без сетевого I/O."""
     constructed = []
 
     class _RecordingAsyncOpenAI:
@@ -302,7 +302,7 @@ def test_real_api_key_returns_real_provider_without_network(monkeypatch):
             self.requests = []
             self.chat = types.SimpleNamespace(completions=_FakeChatCompletions())
 
-        async def _never(self, *args, **kwargs):  # pragma: no cover - 不应被调用
+        async def _never(self, *args, **kwargs):  # pragma: no cover — не должен вызываться
             self.requests.append((args, kwargs))
             raise AssertionError("构造 provider 时不应发起网络请求")
 
@@ -315,13 +315,13 @@ def test_real_api_key_returns_real_provider_without_network(monkeypatch):
     assert isinstance(service, BaseLLMService)
     assert not isinstance(service, MockLLMService)
     assert isinstance(service, OpenAIProvider)
-    # 构造期只创建了 client，没有发出任何请求
+    # При создании только client, без сетевых запросов
     assert len(constructed) == 1
     assert service.client.requests == []
     assert service.client.chat.completions.calls == []
 
 def test_agent_with_real_api_key_returns_real_provider_without_network(monkeypatch):
-    """生产实际传的是 agent 对象：有 key 时同样走真实 provider（无网络）。"""
+    """В проде передают agent: при наличии key — реальный provider (без сети)."""
     monkeypatch.setitem(
         sys.modules,
         "openai",

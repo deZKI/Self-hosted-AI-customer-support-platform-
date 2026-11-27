@@ -1,20 +1,15 @@
-"""Issue #46 — one-click visitor deletion, verified by row counts.
+"""Задача #46 — удаление посетителя в один клик, проверка по счётчикам строк.
 
-The acceptance box is *"Delete removes messages, sessions and leads (verified by
-row counts)"*, so every test here counts rows in the database before and after
-rather than trusting the response body. The fixture visitor is deliberately the
-one the brief names: **2 sessions, 6 messages, 1 lead, 1 feedback row** — one
-signed-in customer across two sessions on one agent, which is exactly the shape
-a real GDPR request has.
+Acceptance: *"Delete removes messages, sessions and leads (verified by row
+counts)"* — каждый тест считает строки в БД до/после, а не доверяет телу
+ответа. Фикстура посетителя как в брифе: **2 сессии, 6 сообщений, 1 lead,
+1 feedback** — один клиент на двух сессиях одного agent (форма GDPR-запроса).
 
-The other three guarantees:
+Ещё три гарантии:
 
-* a visit that exists only in another workspace answers 404 (same pattern as the
-  handoff routes), and nothing of theirs is deleted;
-* the response carries the counts, so the console can say "已删除 2 个会话、
-  6 条消息" instead of a shrug;
-* deletion is scoped to the visitor — a different visitor's rows on the same
-  agent survive.
+* визит только в другом workspace → 404 (как handoff), ничего не удаляется;
+* в ответе есть counts — консоль может сказать «удалено N сессий / M сообщений»;
+* удаление scoped по visitor — строки другого visitor на том же agent живы.
 """
 
 import pytest
@@ -30,7 +25,7 @@ from app.modules.workspaces.models import Workspace, WorkspaceQuota
 VISITOR = "delete-me@example.com:aaaa"
 OTHER_VISITOR = "keep-me@example.com:bbbb"
 
-# ---------------------------------------------------------------- fixtures
+# ---------------------------------------------------------------- фикстуры
 
 async def _counts() -> dict[str, int]:
     """Every row this feature can delete, counted on the real tables."""
@@ -75,7 +70,7 @@ async def _seed_visitor(agent_id: str) -> dict[str, list[str]]:
                 )
                 db.add(message)
                 await db.flush()
-                # The one vote rides on a visitor turn, exactly like thumbs-up
+                # Голос висит на ходе посетителя, как thumbs-up
                 # does in the widget (#41).
                 if index == 0 and turn == 0:
                     message.rating = 1
@@ -109,7 +104,9 @@ async def _seed_visitor(agent_id: str) -> dict[str, list[str]]:
 
 @pytest.mark.asyncio
 async def test_delete_visitor_removes_exactly_the_visitors_rows(client, default_agent_id):
-    """2 sessions / 6 messages / 1 lead / 1 feedback row go; the control stays."""
+    """
+Уходят 2 сессии / 6 сообщений / 1 lead / 1 feedback; контрольная строка остаётся.
+    """
     ids = await _seed_visitor(default_agent_id)
 
     before = await _counts()
@@ -122,7 +119,7 @@ async def test_delete_visitor_removes_exactly_the_visitors_rows(client, default_
     assert response.status_code == 200, response.text
     body = response.json()
 
-    # The response reports the same numbers the tables lost.
+    # Ответ сообщает те же числа, что потеряли таблицы.
     assert body["deleted"] == {
         "sessions": 2,
         "messages": 6,
@@ -140,7 +137,7 @@ async def test_delete_visitor_removes_exactly_the_visitors_rows(client, default_
     assert after["leads"] == before["leads"] - 1
     assert after["rated_messages"] == before["rated_messages"] - 1
 
-    # The other visitor is untouched: sessions, messages and all.
+    # Другой посетитель не тронут: сессии, сообщения и т.д.
     async with database.AsyncSessionLocal() as db:
         for session_id in ids["kept_sessions"]:
             assert await db.get(ChatSession, session_id) is not None
@@ -329,7 +326,7 @@ async def test_shaped_identity_cannot_sweep_leads_when_the_agent_has_no_secret(
     response = await client.delete(f"/api/v1/admin/visitors/{shaped}")
     assert response.status_code == 200, response.text
     assert response.json()["deleted"]["sessions"] == 1
-    # The unlinked lead survives: no secret means no verified email.
+    # Непривязанный lead остаётся: без секрета нет верифицированного email.
     assert response.json()["deleted"]["leads"] == 0
 
     async with database.AsyncSessionLocal() as db:
@@ -373,7 +370,7 @@ async def test_unsigned_visitor_does_not_sweep_leads_by_string_match(
         )
         await db.commit()
 
-    # The agent has no identity secret, so `ada@example.com` is an opaque
+    # У агента нет identity-секрета, поэтому `ada@example.com` — непроверенный
     # browser id and no email may be derived from it.
     response = await client.delete("/api/v1/admin/visitors/ada@example.com")
     assert response.status_code == 200, response.text
@@ -481,7 +478,7 @@ async def test_deletion_sweeps_attachment_rows_and_their_files(
 
 @pytest.mark.asyncio
 async def test_deletion_without_attachments_reports_zero(client, default_agent_id):
-    """The count is honest when there was nothing to sweep."""
+    """Счётчик честен, когда нечего было чистить."""
     async with database.AsyncSessionLocal() as db:
         session = ChatSession(
             agent_id=default_agent_id,

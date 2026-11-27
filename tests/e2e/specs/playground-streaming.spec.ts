@@ -42,13 +42,13 @@ test.describe("Playground Streaming Chat", () => {
 				response.status() === 200,
 		);
 
-		// Change temperature value through keyboard interaction
+		// Менять temperature с клавиатуры interaction
 		await tempInput.focus();
 		await tempInput.press(delta > 0 ? "ArrowRight" : "ArrowLeft");
 
 		await saveResponse;
 
-		// Assert the temperature label shows the new value
+		// Assert: label температуры показывает новое значение
 		await expect(
 			page.getByText(
 				new RegExp(
@@ -60,22 +60,22 @@ test.describe("Playground Streaming Chat", () => {
 	});
 
 	test("send message and receive streaming response", async ({ page }) => {
-		// Wait for chat input to be ready
+		// Дождаться готовности поля чата
 		const messageInput = page.getByTestId("chat-message-input");
 		await expect(messageInput).toBeVisible({ timeout: 10_000 });
 
-		// Wait for any saving state to clear from previous test
+		// Дождаться снятия saving от предыдущего теста
 		await page.waitForTimeout(1_000);
 
 		// Use a unique message to identify it later
 		const uniqueMessage = `test message ${Date.now()}`;
 		await messageInput.fill(uniqueMessage);
 
-		// Click send and wait for message to appear
+		// Send и дождаться сообщения
 		const sendButton = page.getByRole("button", { name: /发送|send/i });
 		await sendButton.click();
 
-		// Assert user message appears in chat using data-testid
+		// Assert: сообщение пользователя на экране in chat using data-testid
 		await expect(
 			page
 				.locator('[data-testid="message-bubble"]')
@@ -91,23 +91,23 @@ test.describe("Playground Streaming Chat", () => {
 		const messageInput = page.getByTestId("chat-message-input");
 		await expect(messageInput).toBeVisible({ timeout: 10_000 });
 
-		// Wait for any saving state to clear from previous test
+		// Дождаться снятия saving от предыдущего теста
 		await page.waitForTimeout(1_000);
 		await messageInput.fill(uniqueMessage);
 
 		const sendButton = page.getByRole("button", { name: /发送|send/i });
 		await sendButton.click();
 
-		// Assert user message appears in chat using data-testid
+		// Assert: сообщение пользователя на экране in chat using data-testid
 		await expect(
 			page
 				.locator('[data-testid="message-bubble"]')
 				.filter({ hasText: uniqueMessage }),
 		).toBeVisible({ timeout: 15_000 });
 
-		// Click clear button and accept the confirmation dialog. The label 清空 is
-		// shared with the input's inline clear icon and the settings pane's own
-		// button, so scope it to the chat pane.
+		// Clear и подтверждение диалога. The label 清空 is
+		// общая с inline clear у поля ввода and the settings pane's own
+		// button, so ограничить chat pane.
 		const clearButton = page
 			.getByTestId("playground-pane-chat")
 			.getByRole("button", { name: /^清空$|^clear$/i });
@@ -115,7 +115,7 @@ test.describe("Playground Streaming Chat", () => {
 		page.once("dialog", async (dialog) => dialog.accept());
 		await clearButton.click();
 
-		// After clearing, the unique user message should no longer be visible in the transcript
+		// After clearing, the unique user message should больше не be visible in the transcript
 		await expect(
 			page
 				.locator('[data-testid="message-bubble"]')
@@ -128,13 +128,13 @@ test.describe("Playground KB Context Retrieval", () => {
 	test("chat request succeeds after KB setup with indexed content", async ({ page, request }) => {
 		test.setTimeout(90_000);
 		// This test verifies the full flow: KB binding -> indexed content -> chat uses context
-		// 1. Get context and ensure a KB is created and bound
+		// 1. Контекст и привязанная БЗ
 		const context = await resolveAgentContext(request);
 		const token = await loginByApi(request);
 		const boundKbId = await ensureBoundKb(request, context.agentId);
 		expect(boundKbId).toBeTruthy();
 
-		// 2. Upload a file with unique content via agent-scoped file upload endpoint
+		// 2. Загрузить файл с уникальным содержимым via agent-scoped file upload endpoint
 		// Upload file with unique test content
 		const uniquePhrase = `BasjooE2ETestKBPhrase-${Date.now()}`;
 		const testContent = `This is a test document for knowledge base verification. The unique test phrase is: ${uniquePhrase}. This content should be retrievable in Playground chat after indexing.`;
@@ -159,7 +159,7 @@ test.describe("Playground KB Context Retrieval", () => {
 		expect(uploadData.uploaded).toBeGreaterThan(0);
 		expect(uploadData.failed).toBe(0);
 
-		// Wait for background document processing to settle so later smoke specs
+		// Дождаться обработки документа для следующих smoke
 		// don't race SQLite writes from the KB pipeline.
 		let lastFileStatus = "unknown";
 		let lastFileError: string | null = null;
@@ -183,13 +183,13 @@ test.describe("Playground KB Context Retrieval", () => {
 			intervals: [1_000, 2_000, 2_000, 2_000, 2_000, 2_000, 2_000, 2_000, 2_000, 2_000, 2_000, 2_000, 2_000, 2_000, 2_000, 2_000, 2_000, 2_000, 2_000, 2_000, 2_000, 2_000, 2_000, 2_000, 2_000, 2_000, 2_000, 2_000, 2_000, 2_000],
 		}).toBe("ready") // STRICT: must be ready, failed is not acceptable
 
-		// 3. Login and go to Playground
+		// 3. Залогиниться и открыть Playground
 		await adminLogin(page);
 		await page.goto(agentRoute(context.agentId, "playground"));
 		await page.waitForLoadState("domcontentloaded", { timeout: 15_000 });
 		await expect(page.getByText(context.agentId)).toBeVisible({ timeout: 45_000 });
 
-		// 4. Wait for chat input and send a query
+		// 4. Дождаться поля чата и отправить запрос
 		const messageInput = page.getByTestId("chat-message-input");
 		await expect(messageInput).toBeVisible({ timeout: 10_000 });
 
@@ -209,17 +209,17 @@ test.describe("Playground KB Context Retrieval", () => {
 
 		await messageInput.press("Enter");
 
-		// Wait for response to complete
+		// Дождаться завершения ответа
 		const chatResponse = await chatResponsePromise;
 		expect(chatResponse.status()).toBe(200);
 
-		// 5. Assert user message appears
+		// 5. Assert: сообщение пользователя на экране
 		await expect(
 			page.locator('[data-testid="message-bubble"]').filter({ hasText: query }),
 		).toBeVisible({ timeout: 15_000 });
 
-		// 6. Wait for assistant response to appear (may contain KB context or not, depending on indexing state)
-		// The key assertion is that the chat request succeeded - backend tests verify KB context injection
+		// 6. Дождаться ответа ассистента to appear (may contain KB context or not, depending on indexing state)
+		// Ключевой assert — успешный chat; инъекцию KB проверяют backend-тесты
 		const assistantMessages = page.locator('[data-testid="message-bubble"]').filter({
 			hasNot: page.locator('[data-testid="user-message"]'),
 		});
@@ -234,7 +234,7 @@ test.describe("Playground KB Context Retrieval", () => {
 		const token = await loginByApi(request);
 		const context = await resolveAgentContext(request);
 
-		// Ensure a KB is created and bound
+		// Убедиться, что БЗ создана и привязана
 		await ensureBoundKb(request, context.agentId);
 
 		// Chat request should succeed

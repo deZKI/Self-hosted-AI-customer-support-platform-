@@ -1,18 +1,15 @@
-"""#74 — operator reply macros: CRUD, the two caps, workspace scope, auth.
+"""#74 — макросы ответа оператора: CRUD, два лимита, workspace, auth.
 
-The contract these tests defend:
+Контракт, который защищают тесты:
 
-* A macro survives the round trip: create answers 201 with the row, the list
-  carries it, a patch writes only what was sent, a delete answers
-  ``{"success": true}`` and the row is gone.
-* ``name <= 200`` and ``body <= 2500`` are the **schema's** caps, not the
-  route's, so both create and patch reject an over-long value with a 422 that
-  points at ``body.<field>`` — a cap that only held on create would let the
-  console grow a macro past what its editor can render.
-* Workspace scope has no existence oracle: a macro from another workspace
-  answers the *same* 404 body as an id that never existed, on patch and on
-  delete alike.
-* Every route is admin-guarded.
+* макрос проходит круг create → list → patch → delete: create 201 с телом,
+  list несёт строку, patch пишет только переданное, delete —
+  ``{"success": true}`` и строки нет;
+* ``name <= 200`` и ``body <= 2500`` — лимиты **схемы**, не роута: и create,
+  и patch отклоняют перебор 422 на ``body.<field>`` — лимит только на create
+  позволил бы раздуть макрос вне UI-редактора;
+* чужой workspace: тот же 404, что и для несуществующего id, на patch и delete;
+* все маршруты под admin-гейтом.
 """
 
 import pytest
@@ -121,7 +118,7 @@ async def test_create_caps_are_422(client):
 
 @pytest.mark.asyncio(loop_scope="function")
 async def test_create_accepts_the_exact_caps(client):
-    """The boundary is inclusive: 200/2500 fit, 201/2501 do not."""
+    """Граница включительно: 200/2500 ок, 201/2501 — нет."""
     name_cap, body_cap = _caps()
     response = await client.post(
         "/api/v1/admin/macros",
@@ -154,7 +151,7 @@ async def test_patch_caps_are_422(client):
     assert too_long_body.status_code == 422, too_long_body.text
     assert ("body", "body") in _field_error_fields(too_long_body)
 
-    # The rejected patches did not half-apply.
+    # Отклонённые PATCH не применялись частично.
     unchanged = await client.get("/api/v1/admin/macros")
     row = unchanged.json()["items"][0]
     assert row["id"] == macro_id
@@ -163,7 +160,7 @@ async def test_patch_caps_are_422(client):
 
 @pytest.mark.asyncio(loop_scope="function")
 async def test_blank_name_and_body_are_422(client):
-    """`"   "` clears min_length but is not a macro an operator can pick."""
+    """`"   "` проходит min_length, но не macro для выбора."""
     blank_name = await client.post(
         "/api/v1/admin/macros", json=_macro_body(name="   ")
     )
@@ -220,7 +217,7 @@ async def test_foreign_workspace_macro_is_404_like_a_missing_one(client):
         # Identical, not merely both 404: a different detail is an oracle.
         assert foreign_response.json() == missing_response.json()
 
-    # The foreign row is untouched by the failed writes, and invisible to list.
+    # Чужая строка не тронута неудачными записями и не видна в list.
     listed = await client.get("/api/v1/admin/macros")
     assert listed.json()["total"] == 0
 
@@ -232,7 +229,7 @@ async def test_foreign_workspace_macro_is_404_like_a_missing_one(client):
 
 @pytest.mark.asyncio(loop_scope="function")
 async def test_routes_require_auth(public_client):
-    """Every macro route refuses an unauthenticated caller."""
+    """Каждый macro-роут отклоняет неаутентифицированный вызов."""
     created = await public_client.get("/api/v1/admin/macros")
     assert created.status_code in (401, 403), created.text
 
@@ -260,7 +257,7 @@ async def test_readonly_role_is_refused(client, readonly_client):
 
 @pytest.mark.asyncio(loop_scope="function")
 async def test_support_operator_can_use_macros(support_client):
-    """Support staff reply to customers, so they own the macros too."""
+    """Support отвечает клиентам — макросы тоже его."""
     created = await support_client.post("/api/v1/admin/macros", json=_macro_body())
     assert created.status_code == 201, created.text
 

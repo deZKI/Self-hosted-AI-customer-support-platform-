@@ -1,12 +1,6 @@
-"""Deleting one URL must delete the document/chunks/points it produced (#17).
-
-`DELETE /knowledge-bases/{kb_id}/urls:delete?url_id=…` used to drop only the
-`URLSource` row: the derived `url_{id}.txt` KbDocument, its KbChunk rows and its
-Qdrant points stayed retrievable. These tests pin the cascade and, just as
-importantly, what it must NOT touch: sibling URL documents and uploaded files.
-
-Qdrant is stubbed so nothing here touches a socket.
+"""DELETE URL каскадом чистит derived; Qdrant stub.
 """
+
 
 from unittest.mock import AsyncMock
 
@@ -141,7 +135,7 @@ async def test_delete_one_url_cascades_to_its_document_only(
 async def test_clear_all_urls_still_deletes_every_url_document(
     client, bound_kb_id, stub_qdrant
 ):
-    """`clear_all` keeps working through the shared cascade helper."""
+    """`clear_all` работает через общий cascade helper."""
     ids = await _seed(bound_kb_id)
 
     response = await client.post(

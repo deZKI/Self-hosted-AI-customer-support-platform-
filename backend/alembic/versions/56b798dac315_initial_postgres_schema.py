@@ -1,4 +1,4 @@
-"""initial postgres schema
+"""Начальная схема PostgreSQL.
 
 Revision ID: 56b798dac315
 Revises: 
@@ -11,7 +11,7 @@ from alembic import op
 import sqlalchemy as sa
 
 
-# revision identifiers, used by Alembic.
+# Идентификаторы ревизии Alembic.
 revision: str = '56b798dac315'
 down_revision: Union[str, None] = None
 branch_labels: Union[str, Sequence[str], None] = None
@@ -547,7 +547,7 @@ def downgrade() -> None:
     op.drop_table('workspaces')
     op.drop_index(op.f('ix_tenants_slug'), table_name='tenants')
     op.drop_table('tenants')
-    # PostgreSQL keeps named ENUM types after DROP TABLE.
+    # PostgreSQL сохраняет именованные ENUM-типы после DROP TABLE.
     for type_name in (
         "file_status",
         "job_status",

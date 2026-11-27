@@ -1,5 +1,5 @@
-# Development commands. Targets call the existing pip, npm, pytest, and Compose
-# entry points. `format` is never a dependency of `test`.
+# Команды разработки. Цели вызывают существующие pip, npm, pytest и Compose.
+# `format` никогда не является зависимостью `test`.
 
 .PHONY: install dev stop lint format test test-unit test-backend test-frontend test-widget test-integration test-e2e build migrate migration migration-check db-current
 
@@ -54,12 +54,12 @@ test-frontend:
 test-widget:
 	npm test --prefix widget
 
-# Requires PostgreSQL and Qdrant (QDRANT_URL, default http://localhost:6333).
+# Нужны PostgreSQL и Qdrant (QDRANT_URL, по умолчанию http://localhost:6333).
 # docker compose --profile dev up -d postgres qdrant
 test-integration:
 	cd backend && ./venv/bin/python -m pytest -m integration
 
-# Requires the Docker dev stack. Playwright starts it when the daemon is up.
+# Нужен Docker dev-стек. Playwright поднимает его, если демон запущен.
 test-e2e:
 	npm run test:e2e
 

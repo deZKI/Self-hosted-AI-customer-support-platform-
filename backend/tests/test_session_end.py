@@ -1,16 +1,6 @@
-"""#75 — visitor End chat, and the two transcript fields that ride with it.
-
-The visitor's own "we are done" signal is the interesting part: it must close the
-row with `closed_by='visitor'`, it must survive the operator's reopen, and it
-must reach the outcome classifier as a *different* fact than an idle-sweep close.
-
-Also pinned here, because they are the same transcript surface:
-
-* `GET /api/v1/chat/messages` carries `mode` (#70) so a reloaded `scripted` turn
-  can hide the thumbs;
-* `GET /api/v1/admin/sessions` carries `contact_name` / `contact_email` (#72) so
-  the console header can name the visitor without a second request.
+"""#75 — End chat, mode в messages, contact в admin sessions.
 """
+
 
 import pytest
 from sqlalchemy import select
@@ -73,7 +63,7 @@ async def test_visitor_end_chat_closes_the_row_and_records_who(
 async def test_ending_someone_elses_session_is_the_same_404(
     public_client, default_agent_id
 ):
-    """Ownership is enforced; a foreign session id is never confirmed."""
+    """Владение enforced; чужой session id не подтверждаем."""
     public_id = await _conversation(public_client, default_agent_id)
 
     foreign = await public_client.post(
@@ -103,7 +93,7 @@ async def test_end_chat_requires_the_three_identifiers(public_client, default_ag
 async def test_operator_reopen_still_works_on_a_visitor_closed_session(
     client, public_client, default_agent_id
 ):
-    """The operator's reopen is not blocked by the visitor's own close."""
+    """Reopen оператора не блокирует close посетителя."""
     public_id = await _conversation(public_client, default_agent_id)
     ended = await public_client.post(
         "/api/v1/chat/session:end",
@@ -128,7 +118,7 @@ async def test_operator_reopen_still_works_on_a_visitor_closed_session(
 async def test_chat_messages_carries_mode_for_a_reloaded_transcript(
     public_client, default_agent_id
 ):
-    """Every turn carries `mode`, so the widget can hide thumbs on a scripted one."""
+    """Каждый ход несёт `mode` — thumbs скрыть на scripted."""
     public_id = await _conversation(public_client, default_agent_id)
 
     response = await public_client.get(
@@ -150,7 +140,7 @@ async def test_chat_messages_carries_mode_for_a_reloaded_transcript(
 async def test_a_scripted_turn_reports_its_mode_on_reload(
     public_client, default_agent_id
 ):
-    """A persisted `scripted` answer is not disguised as `ai` on reload (#60/#70)."""
+    """Scripted на reload не маскируется под `ai` (#60/#70)."""
     public_id = await _conversation(public_client, default_agent_id)
 
     async with database.AsyncSessionLocal() as db:
@@ -180,7 +170,7 @@ async def test_a_scripted_turn_reports_its_mode_on_reload(
 async def test_admin_sessions_list_carries_the_prechat_contact(
     client, public_client, default_agent_id
 ):
-    """The console header names the visitor from the list payload alone."""
+    """Заголовок консоли — имя из list payload."""
     response = await public_client.post(
         "/api/v1/chat",
         json={
@@ -208,7 +198,7 @@ async def test_admin_sessions_list_carries_the_prechat_contact(
 async def test_admin_sessions_list_contact_is_null_when_the_form_was_skipped(
     client, public_client, default_agent_id
 ):
-    """The pairing guard: an absent contact is null, not a crash or an empty string."""
+    """Pairing guard: нет контакта → null, не crash."""
     public_id = await _conversation(public_client, default_agent_id, visitor_id="visitor-nocontact")
 
     listing = await client.get(

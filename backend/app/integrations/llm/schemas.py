@@ -1,4 +1,4 @@
-"""Typed LLM provider configuration (never pass ORM Agent into HTTP clients)."""
+"""Типизированный конфиг LLM-провайдера (ORM Agent не в HTTP-клиенты)."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from typing import Any, Mapping, Optional
 
 @dataclass(frozen=True)
 class LLMConfig:
-    """Validated settings for creating an LLM provider adapter."""
+    """Валидированные настройки для создания адаптера LLM."""
 
     provider_type: str
     api_key: str

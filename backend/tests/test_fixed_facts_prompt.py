@@ -1,9 +1,8 @@
-"""Issue #39 — fixed facts: an operator-written layer that wins every message.
+"""#39 — fixed facts поверх каждого сообщения.
 
-The block is hoisted out of the `if agent.kb_id` branch, so it is present even for
-an agent with no KB bound and even when retrieval returns zero chunks. Order is
-frozen: Q&A hits → fixed facts → `[Источник N]` chunks.
+Вне ветки `if agent.kb_id`; порядок: Q&A → facts → `[Источник N]`.
 """
+
 
 import pytest
 from sqlalchemy import update
@@ -48,7 +47,7 @@ async def _unbind_kb(agent_id: str) -> None:
 async def test_fixed_facts_appear_with_no_kb_bound_and_zero_chunks(
     default_agent_id, fake_qa_index
 ):
-    """Assertion 3: no KB bound at all — the facts are still in the prompt."""
+    """Проверка 3: no KB bound at all — the facts are still in the prompt."""
     await _unbind_kb(default_agent_id)
     await _set_fixed_facts(default_agent_id, f"{FACT_ONE}\n\n{FACT_TWO}")
 
@@ -141,7 +140,7 @@ async def test_put_fixed_facts_round_trips_and_feeds_the_prompt(
 
 @pytest.mark.asyncio
 async def test_agent_payload_exposes_fixed_facts(client, default_agent_id, fake_qa_index):
-    """The SPA textarea reads the value back from `GET /api/v1/agent`."""
+    """SPA textarea читает значение из `GET /api/v1/agent`."""
     await client.put(
         f"/api/v1/agents/{default_agent_id}/fixed-facts",
         json={"fixed_facts": FACT_TWO},
@@ -154,7 +153,7 @@ async def test_agent_payload_exposes_fixed_facts(client, default_agent_id, fake_
 async def test_fixed_facts_403_for_a_foreign_workspace_agent(
     client, fake_qa_index
 ):
-    """A fixed-facts write is workspace-scoped like every other agent write."""
+    """Запись fixed-facts ограничена workspace, как любая запись агента."""
     from app.modules.agents.models import Agent
     from app.modules.workspaces.models import Workspace
 

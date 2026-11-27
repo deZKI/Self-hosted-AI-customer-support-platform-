@@ -1,12 +1,11 @@
-"""Centralized application logging.
+"""Централизованное логирование приложения.
 
-Formats:
-- text — human-readable for local development
-- json — structured records for production
+Форматы:
+- text — читаемый вывод для локальной разработки
+- json — структурированные записи для продакшена
 
-Context (request_id and operation fields) is stored in contextvars and injected
-into every LogRecord via a Filter. Callers may also pass ``extra={"event": "..."}``
-and other technical fields; those stay English while ``message`` stays Russian.
+Контекст (request_id и поля операции) в contextvars, Filter внедряет их в каждый LogRecord.
+В ``extra={"event": "..."}`` и прочих техполях остаётся EN; ``message`` — на русском.
 """
 
 from __future__ import annotations
@@ -21,12 +20,12 @@ from contextvars import ContextVar, Token
 from datetime import datetime, timezone
 from typing import Any, Iterator
 
-# --- context -----------------------------------------------------------------
+# --- контекст ----------------------------------------------------------------
 
 _request_id: ContextVar[str | None] = ContextVar("log_request_id", default=None)
 _log_context: ContextVar[dict[str, Any]] = ContextVar("log_context", default={})
 
-# Technical fields that may appear on a LogRecord / JSON payload.
+# Технические поля, допустимые в LogRecord / JSON.
 CONTEXT_FIELD_NAMES = frozenset(
     {
         "request_id",
@@ -56,7 +55,7 @@ _SECRET_PATTERNS = (
     re.compile(r"(?i)(api[_-]?key|authorization|bearer|token|password|secret|jwt)\s*[:=]\s*\S+"),
     re.compile(r"(?i)postgresql(\+asyncpg)?://[^\s]+"),
     re.compile(r"(?i)sk-[A-Za-z0-9_\-]{8,}"),
-    re.compile(r"(?i)AQVN[A-Za-z0-9_\-]{8,}"),  # Yandex IAM-ish prefixes
+    re.compile(r"(?i)AQVN[A-Za-z0-9_\-]{8,}"),  # префиксы Yandex IAM
 )
 
 _EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
@@ -84,7 +83,7 @@ def get_log_context() -> dict[str, Any]:
 
 
 def bind_context(**fields: Any) -> Token:
-    """Merge fields into the current logging context; returns a reset token."""
+    """Добавить поля в текущий контекст логирования; возвращает токен для сброса."""
     current = dict(_log_context.get() or {})
     for key, value in fields.items():
         if value is None:
@@ -113,7 +112,7 @@ def log_context(**fields: Any) -> Iterator[None]:
 
 
 def redact_secrets(text: str) -> str:
-    """Strip credentials, connection URLs, emails and phone-like numbers."""
+    """Убрать credentials, URL подключений, email и номера из текста."""
     if not text:
         return text
     redacted = text
@@ -125,14 +124,14 @@ def redact_secrets(text: str) -> str:
 
 
 def safe_error_message(exc: BaseException) -> str:
-    """Exception text safe for logs — no secrets / PII."""
+    """Текст исключения, безопасный для логов — без секретов и PII."""
     return redact_secrets(f"{type(exc).__name__}: {exc}")
 
 
-# --- formatters --------------------------------------------------------------
+# --- форматтеры --------------------------------------------------------------
 
 class ContextFilter(logging.Filter):
-    """Inject request_id and bound context onto every record."""
+    """Внедрить request_id и привязанный контекст в каждую запись."""
 
     def filter(self, record: logging.LogRecord) -> bool:
         rid = _request_id.get()
@@ -148,7 +147,7 @@ class ContextFilter(logging.Filter):
 
 
 class TextFormatter(logging.Formatter):
-    """Readable local format: ``2026-11-27 12:00:00 | INFO | logger | message``."""
+    """Читаемый локальный формат: ``2026-11-27 12:00:00 | INFO | logger | message``."""
 
     default_time_format = "%Y-%m-%d %H:%M:%S"
 
@@ -162,7 +161,7 @@ class TextFormatter(logging.Formatter):
 
 
 class JsonFormatter(logging.Formatter):
-    """One JSON object per line with Unicode preserved."""
+    """Один JSON-объект на строку, Unicode не экранируется."""
 
     def format(self, record: logging.LogRecord) -> str:
         payload: dict[str, Any] = {
@@ -190,7 +189,7 @@ class JsonFormatter(logging.Formatter):
         return json.dumps(payload, ensure_ascii=False, default=str)
 
 
-# --- setup -------------------------------------------------------------------
+# --- настройка ---------------------------------------------------------------
 
 _CONFIGURED = False
 
@@ -202,10 +201,9 @@ def setup_logging(
     stream: Any | None = None,
     force: bool = True,
 ) -> None:
-    """Configure root logging once for the process.
+    """Настроить корневой логгер один раз на процесс.
 
-    ``force=True`` replaces existing root handlers (needed after Alembic
-    ``fileConfig`` and in tests).
+    ``force=True`` заменяет существующие handlers (после Alembic ``fileConfig`` и в тестах).
     """
     global _CONFIGURED
 
@@ -231,7 +229,7 @@ def setup_logging(
         root.addHandler(handler)
         root.setLevel(resolved_level)
 
-        # Keep noisy third-party libraries quieter unless DEBUG is requested.
+        # Сторонние библиотеки тише, пока не включён DEBUG.
         if resolved_level != "DEBUG":
             logging.getLogger("httpx").setLevel(logging.WARNING)
             logging.getLogger("httpcore").setLevel(logging.WARNING)
@@ -244,13 +242,13 @@ def setup_logging(
 
 
 def extra_fields(**fields: Any) -> dict[str, Any]:
-    """Build an ``extra=`` dict with only known technical fields."""
+    """Собрать ``extra=`` только из известных технических полей."""
     out: dict[str, Any] = {}
     for key, value in fields.items():
         if value is None:
             continue
         if key not in CONTEXT_FIELD_NAMES and key != "event":
-            # Allow custom technical keys but keep them flat and simple.
+            # Произвольные техключи — плоские простые типы.
             if not isinstance(value, (str, int, float, bool)):
                 continue
         out[key] = value
@@ -265,13 +263,13 @@ def log_event(
     event: str | None = None,
     **fields: Any,
 ) -> None:
-    """Log a Russian message with an English ``event`` and technical fields."""
+    """Записать русское message с английским ``event`` и техполями."""
     extra = extra_fields(event=event, **fields)
     logger.log(level, message, *args, extra=extra)
 
 
 def ensure_logging_after_alembic() -> None:
-    """Re-apply app logging if Alembic ``fileConfig`` replaced handlers."""
+    """Восстановить логирование приложения, если Alembic ``fileConfig`` сменил handlers."""
     root = logging.getLogger()
     has_app_formatter = any(
         isinstance(getattr(handler, "formatter", None), (TextFormatter, JsonFormatter))

@@ -1,10 +1,10 @@
 /**
- * Shared admin authentication fixture for Playwright E2E tests.
- * Re-exports from e2e-context for backwards compatibility.
+ * Общая фикстура авторизации админа для Playwright E2E.
+ * Реэкспорт из e2e-context для обратной совместимости.
  */
 import type { Page } from '@playwright/test';
 
-// Re-export from shared context for backwards compatibility
+// Реэкспорт из общего контекста для обратной совместимости
 export {
   ADMIN_EMAIL,
   ADMIN_PASSWORD,
@@ -21,18 +21,18 @@ export {
 import { adminLogin as sharedAdminLogin } from './e2e-context';
 
 /**
- * Login to the admin dashboard and return the page object.
- * Delegates to shared context helper with proper headers.
+ * Логин в админ-панель и возврат page.
+ * Делегирует хелперу общего контекста с корректными заголовками.
  */
 export async function adminLogin(page: Page): Promise<void> {
   await sharedAdminLogin(page);
 }
 
 /**
- * Navigate to a dashboard page with admin auth.
+ * Переход на страницу дашборда с auth админа.
  */
 export async function goToPage(page: Page, path: string): Promise<void> {
-  // Ensure logged in first
+  // Сначала убедиться, что залогинены
   const token = await page.evaluate(() => localStorage.getItem('token'));
   if (!token) {
     await adminLogin(page);

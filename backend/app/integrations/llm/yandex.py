@@ -1,4 +1,4 @@
-"""YandexGPT / Yandex AI Studio adapter on top of OpenAI-compatible client."""
+"""Адаптер YandexGPT / Yandex AI Studio поверх OpenAI-compatible клиента."""
 
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ def extract_folder_id_from_model(model: str) -> Optional[str]:
 
 
 def resolve_yandex_model(model: str, folder_id: str) -> str:
-    """Build a Yandex model URI.
+    """Собрать URI модели Yandex.
 
     Accepts a full URI (``gpt://<folder>/yandexgpt/latest``) or a short name
     (``yandexgpt/latest`` / ``yandexgpt``) that is expanded with folder_id.
@@ -43,7 +43,7 @@ def resolve_yandex_model(model: str, folder_id: str) -> str:
 
 
 class YandexProvider(OpenAICompatibleProvider):
-    """OpenAI-compatible client with Yandex Cloud folder / logging headers.
+    """OpenAI-compatible клиент с folder Yandex Cloud и logging-заголовками.
 
     Official OpenAI-compatible surface (AI Studio)::
 

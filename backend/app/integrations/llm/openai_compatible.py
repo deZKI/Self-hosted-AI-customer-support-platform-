@@ -1,4 +1,4 @@
-"""Universal OpenAI-compatible chat completions adapter."""
+"""Универсальный адаптер OpenAI-compatible chat completions."""
 
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ logger = logging.getLogger(__name__)
 
 
 class OpenAICompatibleProvider(BaseLLMService):
-    """HTTP client for any OpenAI-compatible /v1/chat/completions surface."""
+    """HTTP-клиент для любой OpenAI-compatible поверхности /v1/chat/completions."""
 
     def __init__(
         self,
@@ -60,7 +60,7 @@ class OpenAICompatibleProvider(BaseLLMService):
         self.client = AsyncOpenAI(**client_kwargs)
 
     async def aclose(self) -> None:
-        """Release the underlying HTTP client when we created it."""
+        """Освободить HTTP-клиент, если создавали сами."""
         close = getattr(self.client, "close", None)
         if callable(close):
             result = close()
@@ -199,7 +199,7 @@ class OpenAICompatibleProvider(BaseLLMService):
 
 
 class OpenAINativeProvider(OpenAICompatibleProvider):
-    """OpenAI official API with fixed base URL and reasoning-model temperature rules."""
+    """Официальный API OpenAI: фиксированный base URL и правила temperature для reasoning-моделей."""
 
     OPENAI_BASE_URL = OPENAI_NATIVE_BASE_URL
 

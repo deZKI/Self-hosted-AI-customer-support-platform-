@@ -1,17 +1,8 @@
-"""Issue #45 acceptance box 2 — the CSV export respects the active filter.
+"""Задача #45 box 2 — CSV с активным фильтром.
 
-`GET /admin/stats/export.csv?range=&agent_id=&...` is the tile query's own
-window, rendered one row per day:
-
-* `text/csv`, `Content-Disposition: attachment`, and a **UTF-8 BOM** as the very
-  first byte — the operator opens the file on Windows in Excel, and without the
-  BOM every Chinese cell is mojibake;
-* the frozen column set, in order;
-* the agent filter is applied, so `agent_id=A` contains A's rows and nobody
-  else's, and the row count matches the same filtered tile query;
-* a cell that starts with `=`, `+`, `-` or `@` is prefixed with `'`, so Excel
-  treats it as text instead of evaluating it.
+Окно tile → строка/день; BOM, колонки, agent filter, защита Excel от формул.
 """
+
 
 import csv
 import io
@@ -74,7 +65,7 @@ def test_build_csv_prefixes_the_bom_and_keeps_the_frozen_column_order():
     assert CSV_COLUMNS == tuple(rows[0])
     # #62 / D6: the retired `degraded` column is gone from the frozen set.
     assert "degraded" not in rows[0]
-    # The injection guard applies to the real rendering, not just the helper.
+    # Защита от инъекции — в реальном рендере, не только в хелпере.
     assert rows[1][0] == "'=cmd|calc"
 
 # ------------------------------------------------------------- seeded scenario
@@ -159,7 +150,7 @@ async def test_export_is_a_csv_attachment_with_a_utf8_bom(client, default_agent_
     disposition = response.headers["content-disposition"]
     assert disposition.startswith("attachment;")
     assert ".csv" in disposition
-    # The BOM must be the first three bytes of the body, not somewhere inside.
+    # BOM — первые три байта тела, не где-то внутри.
     assert response.content.startswith(b"\xef\xbb\xbf")
 
     rows = _parse_csv(response)
@@ -205,7 +196,7 @@ async def test_export_row_count_matches_the_same_filtered_tile_window(
     assert sum(int(row["sessions"]) for row in rows) == tiles["sessions"]["value"]
     assert sum(int(row["messages"]) for row in rows) == tiles["messages"]["value"]
     assert sum(int(row["leads"]) for row in rows) == tiles["leads"]["value"]
-    # The one assistant turn was answered, so `answered` totals 1 and
+    # Один assistant-ход отвечен, поэтому `answered` totals 1 и
     # `unanswered` totals 0 — the two columns are counted separately rather
     # than derived from `messages`, which also counts visitor turns.
     assert sum(int(row["answered"]) for row in rows) == 1
@@ -217,7 +208,7 @@ async def test_export_row_count_matches_the_same_filtered_tile_window(
 
 @pytest.mark.asyncio
 async def test_export_for_one_agent_contains_only_that_agents_rows(client, default_agent_id):
-    """Acceptance box 2: the active filter is respected by the export."""
+    """Acceptance box 2: активный фильтр в export."""
     other_agent_id = await _make_agent("Second Agent")
     now = datetime.now(timezone.utc)
 

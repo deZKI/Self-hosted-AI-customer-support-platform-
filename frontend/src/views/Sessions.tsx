@@ -22,18 +22,16 @@ interface Session {
   visitor_country?: string
   visitor_city?: string
   /**
-   * #73/#72: the identity a prechat or offline form stored on the session.
-   * Both are nullable columns on `chat_sessions` and are filled by the lead
-   * upsert, so the transcript header can say who this is instead of only a
-   * visitor id. See the deviation note in the report: the admin session LIST
-   * payload (`SessionListItem`) does not echo them yet, so these stay empty
-   * until the backend adds the two fields — the view renders nothing in that
-   * case rather than inventing a value.
+   * #73/#72: личность из prechat/offline-формы на сессии.
+   * Nullable-колонки `chat_sessions`, заполняются lead upsert — шапка
+   * транскрипта может показать имя, а не только visitor id. В LIST
+   * (`SessionListItem`) полей ещё нет: пока пусто — ничего не рисуем,
+   * значения не выдумываем.
    */
   contact_name?: string | null
   contact_email?: string | null
   status: string
-  /** #43: who answers next. `taken_over` implies `human`. */
+  /** #43: кто отвечает дальше. `taken_over` ⇒ `human`. */
   mode?: 'ai' | 'human'
   human_replied_at?: string | null
   message_count: number
@@ -42,10 +40,10 @@ interface Session {
   last_message?: string
 }
 
-/** #43: every state the backend may store, including the legacy `closed`. */
+/** #43: все статусы бэкенда, включая legacy `closed`. */
 type SessionStatus = 'active' | 'taken_over' | 'resolved' | 'closed' | 'paused'
 
-/** The four explicit actions plus reopen (#43). */
+/** Четыре явных действия плюс reopen (#43). */
 type SessionAction = 'reply' | 'takeover' | 'release' | 'resolve' | 'reopen'
 
 interface Message {
@@ -60,27 +58,26 @@ interface Message {
     question?: string
     id?: string
   }>
-  /** #42: retrieval signal 0..1, or null when nothing was retrieved. */
+  /** #42: сигнал retrieval 0..1; null — ничего не достали. */
   confidence?: number | null
-  /** #42: true when the answer did not really answer (see answer_quality.py). */
+  /** #42: true, если ответ по сути не ответил (см. answer_quality.py). */
   is_unanswered?: boolean
   /**
-   * #60: how this answer was produced. `scripted` means a keyword-matched FAQ
-   * pair answered, with no model call at all.
+   * #60: как получен ответ. `scripted` — keyword-match FAQ, без вызова модели.
    */
   mode?: 'ai' | 'human' | 'scripted'
-  /** #60: what matched a `scripted` answer — today always `keyword`. */
+  /** #60: что сматчило `scripted` — сейчас всегда `keyword`. */
   matched_by?: string | null
   created_at: string
 }
 
-/** Below this an answer is weak enough to badge in the transcript (#42). */
+/** Ниже порога ответ достаточно слабый для badge в транскрипте (#42). */
 const LOW_CONFIDENCE_THRESHOLD = 0.5
 
-/** 3b: one page of the session list. Must stay <= the backend's `limit` cap. */
+/** 3b: размер страницы списка. Не больше backend `limit`. */
 const SESSIONS_PAGE_SIZE = 50
 
-/** The confidence chip: a percentage in the mono face, or an em dash. */
+/** Чип confidence: процент в mono или em dash. */
 function confidenceLabel(confidence: number | null | undefined): string {
   if (typeof confidence !== 'number') return '—'
   return `${Math.round(confidence * 100)}%`
@@ -101,20 +98,18 @@ export default function Sessions() {
   const [keyword, setKeyword] = useState('')
   const [inputValue, setInputValue] = useState('')
   const [loading, setLoading] = useState(false)
-  // 3b: the list is paged, not capped at the first 50 rows. `total` comes from
-  // the backend so the control can say how many are left, and `loadingMore`
-  // keeps the append from clearing the rows already on screen.
+  // 3b: список постраничный, не «первые 50». `total` с бэка — сколько ещё;
+  // `loadingMore` не даёт append стереть уже загруженные строки.
   const [total, setTotal] = useState(0)
   const [loadingMore, setLoadingMore] = useState(false)
   const sessionsRef = useRef<Session[]>([])
   const [sendingMessage, setSendingMessage] = useState(false)
-  // #43: the Reply composer is a separate, explicit action from Take over.
+  // #43: Reply-composer — отдельное явное действие, не путать с Take over.
   const [replyOpen, setReplyOpen] = useState(false)
   const [replyDraft, setReplyDraft] = useState('')
-  // #74: the reply-macro picker inside that composer. The macros come from
-  // `GET /api/v1/admin/macros` (workspace-scoped), the picker is client-side
-  // searchable, and the substitution happens at INSERT time — the composer then
-  // holds plain editable text, never a chip.
+  // #74: picker макросов в composer. Источник — `GET /api/v1/admin/macros`
+  // (workspace); поиск клиентский; подстановка при INSERT — дальше в поле
+  // обычный редактируемый текст, не chip.
   const replyTextareaRef = useRef<HTMLTextAreaElement | null>(null)
   const [macros, setMacros] = useState<Macro[]>([])
   const [macroPickOpen, setMacroPickOpen] = useState(false)
@@ -123,22 +118,22 @@ export default function Sessions() {
   const [macroError, setMacroError] = useState<string | null>(null)
   const [pendingAction, setPendingAction] = useState<SessionAction | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
-  // Issue item 4: correct one assistant answer and turn it into a curated pair.
+  // Issue item 4: поправить ответ ассистента → curated pair в KB.
   const [reviseOpen, setReviseOpen] = useState(false)
   const [reviseDraft, setReviseDraft] = useState('')
   const [reviseSaving, setReviseSaving] = useState(false)
   const [reviseError, setReviseError] = useState<string | null>(null)
   const [reviseSaved, setReviseSaved] = useState<string | null>(null)
-  // #42: the session-list quality filters and the "Add to Q&A" write-back.
-  // `?unanswered=1` is the dashboard tile's entry point into the same filter.
+  // #42: quality-фильтры списка и write-back «В Q&A».
+  // `?unanswered=1` — вход с плитки дашборда в тот же фильтр.
   const [unansweredOnly, setUnansweredOnly] = useState(
     searchParams.get('unanswered') === '1',
   )
   const [qaFromMessageSaving, setQaFromMessageSaving] = useState<number | null>(null)
   const [qaFromMessageSaved, setQaFromMessageSaved] = useState<string | null>(null)
   const [qaFromMessageError, setQaFromMessageError] = useState<string | null>(null)
-  // #46: one-click visitor deletion. `deletingVisitor` doubles as the guard so a
-  // double click cannot fire two DELETEs; the counts feed the confirmation line.
+  // #46: one-click удаление посетителя. `deletingVisitor` ещё и guard от
+  // двойного DELETE; счётчики идут в строку подтверждения.
   const [deletingVisitor, setDeletingVisitor] = useState(false)
   const [visitorDeletionResult, setVisitorDeletionResult] = useState<string | null>(
     null,
@@ -178,11 +173,11 @@ export default function Sessions() {
 
       const append = options?.append === true
       const skip = append ? sessionsRef.current.length : 0
-      // A non-append refresh (WebSocket event, filter change, action result)
-      // must not silently throw away the pages the operator already loaded.
-      // Reload as many rows as are on screen, within the backend's 200 cap.
-      // ponytail: past 200 rows a refresh truncates back to 200; raise the
-      // backend `limit` ceiling or add a real pager when a console needs more.
+      // Не-append refresh (WS, фильтр, результат action) не должен молча
+      // выбрасывать уже загруженные страницы. Перезагружаем столько строк,
+      // сколько на экране, в пределах cap 200 бэкенда.
+      // ponytail: >200 строк refresh обрежет до 200 — поднять `limit` или
+      // сделать настоящий pager, когда консоли нужно больше.
       const pageSize = append
         ? SESSIONS_PAGE_SIZE
         : Math.min(200, Math.max(SESSIONS_PAGE_SIZE, sessionsRef.current.length))
@@ -194,8 +189,8 @@ export default function Sessions() {
       try {
         const statusParam = filter === 'all' ? '' : `&status=${filter}`
         const keywordParam = keyword ? `&keyword=${encodeURIComponent(keyword)}` : ''
-        // #42: "未答问题 / Unanswered" narrows the list to sessions with at
-        // least one assistant message the quality rule flagged.
+        // #42: фильтр «Без ответа / Unanswered» сужает список до сессий,
+        // где quality-rule пометил хотя бы одно сообщение ассистента.
         const unansweredParam = unansweredOnly ? '&unanswered=true' : ''
 
         const response = await fetch(
@@ -226,8 +221,8 @@ export default function Sessions() {
     void fetchSessions({ append: true })
   }, [fetchSessions, loading, loadingMore])
 
-  // The append path reads the current length, so it must not go through the
-  // callback's dependency list (that would refetch on every page).
+  // Append читает текущую длину — её нельзя класть в deps колбэка
+  // (иначе refetch на каждой странице).
   useEffect(() => {
     sessionsRef.current = sessions
   }, [sessions])
@@ -268,9 +263,9 @@ export default function Sessions() {
       }
 
       wsRef.current.onclose = (event) => {
-        // Do not reconnect after intentional close (logout, unmount cleanup).
+        // После намеренного close (logout, unmount) не переподключаемся.
         if (!isMountedRef.current) return
-        // Normal closure (1000) or policy close (1001) should not trigger reconnect.
+        // Нормальное (1000) и policy (1001) закрытие — без reconnect.
         if (event.code === 1000 || event.code === 1001) return
 
         const delay = Math.min(30000, 1000 * (2 ** reconnectAttemptRef.current))
@@ -320,9 +315,9 @@ export default function Sessions() {
   }, [messages, scrollToBottom])
 
   /**
-   * #43: the four explicit actions. Reply never changes `status`; takeover mutes
-   * the bot; release hands it back; resolve marks the conversation handled and
-   * is deliberately distinct from the inactivity `closed`.
+   * #43: четыре явных действия. Reply не меняет `status`; takeover глушит
+   * бота; release возвращает AI; resolve = обработано и намеренно отдельно
+   * от inactivity-`closed`.
    */
   const runSessionAction = useCallback(
     async (sessionId: string, action: SessionAction, message?: string) => {
@@ -357,8 +352,8 @@ export default function Sessions() {
         }
 
         const body = await response.json()
-        // Every action route returns the session, so the row re-renders from the
-        // response instead of guessing the new state.
+        // Каждый action-роут возвращает session — строка перерисовывается
+        // из ответа, без угадывания нового состояния.
         const updated = body?.session
         if (updated) {
           setSelectedSession((current) =>
@@ -400,9 +395,9 @@ export default function Sessions() {
   }
 
   /**
-   * #74: the macro picker fetches on every open, not once per mount. A macro
-   * created or deleted on the account page is then visible/l gone on the next
-   * open without a page reload, and a failed fetch never leaves a stale list.
+   * #74: picker макросов грузит список на каждый open, не раз на mount.
+   * Макрос с страницы аккаунта виден/пропадает без reload; failed fetch
+   * не оставляет stale-список.
    */
   const loadMacros = useCallback(async () => {
     setMacrosLoading(true)
@@ -428,12 +423,12 @@ export default function Sessions() {
   }
 
   /**
-   * #74: insert one macro's body into the draft **at the caret**.
+   * #74: вставить тело макроса в draft **в позицию caret**.
    *
-   * The variables are substituted here, at insert time, from the selected
-   * session (`contact_name` / `contact_email` / public `session_id`) and the
-   * signed-in admin's name — so the composer only ever holds plain text the
-   * operator can still edit before sending. Nothing is sent until they do.
+   * Переменные подставляются здесь, при insert, из выбранной сессии
+   * (`contact_name` / `contact_email` / public `session_id`) и имени
+   * залогиненного админа — в composer только plain text, который можно
+   * править до отправки. Ничего не уходит, пока оператор сам не отправит.
    */
   const insertMacro = (macro: Macro) => {
     const body = substituteMacroVariables(macro.body, {
@@ -450,8 +445,7 @@ export default function Sessions() {
     )
     setMacroPickOpen(false)
     setMacroSearch('')
-    // Put the caret after the inserted text once React has committed it, so the
-    // operator can keep typing where the macro ends.
+    // После commit React ставим caret сразу за вставкой — можно продолжать печать.
     if (element) {
       const caret = start + body.length
       requestAnimationFrame(() => {
@@ -477,8 +471,8 @@ export default function Sessions() {
   }
 
   /**
-   * The in-transcript composer keeps using `/admin/sessions/send` (its route and
-   * response shape are unchanged); #43 only removed the forced takeover.
+   * Composer в транскрипте по-прежнему бьёт в `/admin/sessions/send`
+   * (маршрут и shape ответа те же); #43 убрал только forced takeover.
    */
   const handleSend = async () => {
     if (!inputValue.trim() || !selectedSession) return
@@ -518,9 +512,9 @@ export default function Sessions() {
     formatDateTime(dateString, i18n?.language)
 
   /**
-   * Revise answer (issue item 4): the operator's correction is posted as a
-   * curated pair on the agent's bound KB, so the *next* identical question is
-   * answered from it with no reindex.
+   * Revise answer (issue item 4): правка оператора уходит curated pair в
+   * привязанную KB агента — *следующий* такой же вопрос отвечает из неё
+   * без reindex.
    */
   const openRevise = (content: string) => {
     setReviseDraft(content)
@@ -561,11 +555,11 @@ export default function Sessions() {
   }
 
   /**
-   * "Add to Q&A" (#42): one click turns a triaged answer into a curated pair.
-   * It calls the existing `POST /admin/qa/from-message/{id}` — the backend
-   * already derives the question from the preceding user message, so the action
-   * needs no input. Adding the pair *is* the triage decision, so the row is then
-   * dismissed out of the unanswered queue (the message itself is untouched).
+   * «В Q&A» (#42): один клик превращает triage-ответ в curated pair.
+   * Зовёт существующий `POST /admin/qa/from-message/{id}` — бэкенд сам
+   * берёт вопрос из предыдущего user-сообщения, ввод не нужен. Добавление
+   * пары *и есть* решение triage: строку убираем из unanswered-очереди
+   * (само сообщение не трогаем).
    */
   const handleAddToQa = async (messageId: number) => {
     if (qaFromMessageSaving !== null) return
@@ -593,9 +587,7 @@ export default function Sessions() {
       setQaFromMessageSaving(null)
     }
 
-    // The pair exists, so the queue row is done. A dismissal failure is
-    // cosmetic — the message stays answered and the operator can retry — so it
-    // is logged rather than turned into an error toast over a success.
+    // Dismiss: ошибка косметика — ответ сохранён.
     try {
       await api.dismissUnanswered(messageId)
       void fetchSessions()
@@ -605,15 +597,13 @@ export default function Sessions() {
   }
 
   /**
-   * #46: erase one visitor's data in a single click, after a confirm step.
+   * #46: удалить данные посетителя одним кликом после подтверждения.
    *
-   * The action is scoped to a *visitor*, not a session: a signed-in customer may
-   * hold several sessions, and a GDPR-shaped request means all of them plus
-   * their leads and feedback. `window.confirm` is the confirm step — deliberately
-   * native, because a modal for a destructive admin action is not worth a new
-   * dependency, and the sentence names what will be erased.
+   * Действие на *посетителе*, не на сессии: у клиента может быть несколько
+   * сессий, GDPR-запрос затрагивает все они плюс лиды и отзывы.
+   * `window.confirm` — нативный шаг подтверждения (без нового модала).
    *
-   * The response carries row counts, so the toast says exactly what went.
+   * Ответ несёт счётчики строк — toast говорит, что именно удалено.
    */
   const handleDeleteVisitor = async (visitorId: string) => {
     if (deletingVisitor || !visitorId) return
@@ -631,7 +621,7 @@ export default function Sessions() {
           leads: result.deleted.leads,
         }),
       )
-      // The row that was open is gone, so drop the selection and refetch the list.
+      // Сброс выбора и refetch списка.
       if (selectedSession?.visitor_id === visitorId) {
         setSelectedSession(null)
         setMessages([])
@@ -657,9 +647,8 @@ export default function Sessions() {
     : undefined
 
   /**
-   * #43: `resolved` reads differently from a timeout `closed` — a distinct
-   * design-system badge variant, never a colour literal. Unknown/legacy values
-   * fall back to the neutral variant so an old row still renders.
+   * #43: `resolved` ≠ таймаут `closed` — отдельный вариант badge DS,
+   * не цветовой литерал. Неизвестные значения → нейтральный вариант.
    */
   const statusBadgeClass = (status: string): string => {
     switch (status) {
@@ -698,9 +687,9 @@ export default function Sessions() {
         style={{
           display: 'flex',
           flexDirection: 'column',
-          // R1: at mobile width the document scrolls; a 100vh flex column here
-          // would constrain the list/messages panes and give them their own
-          // scrollbars. Desktop keeps the viewport-height workspace.
+          // R1: на узкой ширине скроллится документ; колонка 100vh
+          // сожмёт панели списка/сообщений в отдельные скроллбары.
+          // На десктопе — рабочая область по высоте viewport.
           minHeight: isMobile ? 'auto' : '100vh',
           paddingBottom: 0,
         }}
@@ -738,8 +727,8 @@ export default function Sessions() {
                 {statusLabel(status)}
               </button>
             ))}
-            {/* #42: the triage filter. A chip, not a status: it composes with
-             * the status buttons instead of replacing them. */}
+            {/* #42: фильтр триажа. Чип, не статус: сочетается с
+             * кнопками статуса, а не заменяет их. */}
             <button
               type="button"
               className={unansweredOnly ? 'btn btn-primary' : 'btn btn-secondary'}
@@ -763,7 +752,7 @@ export default function Sessions() {
             paddingBottom: isMobile ? 0 : 'var(--space-4)',
           }}
         >
-          {/* Session list */}
+          {/* Список сессий */}
           <section
             aria-label={t('settings.chatCenter')}
             style={{
@@ -868,9 +857,8 @@ export default function Sessions() {
                   })}
                 </ul>
               )}
-              {/* 3b: without this the console could never show session 51+. The
-               * count comes from `total`, so the control disappears exactly when
-               * every session is on screen — including under a filter. */}
+              {/* 3b: иначе консоль не покажет сессию 51+. Счётчик из `total`:
+               * контроль исчезает, когда все сессии на экране — и под фильтром. */}
               {sessions.length < total && (
                 <button
                   type="button"
@@ -885,8 +873,7 @@ export default function Sessions() {
                     : t('sessions.loadMore', {
                         shown: sessions.length,
                         total,
-                        // Lane C owns no locale file; the copy lives here until
-                        // the catalog gains the key.
+                        // В Lane C нет своего каталога; текст здесь до появления ключа.
                         defaultValue: 'Show more ({{shown}} of {{total}})',
                       })}
                 </button>
@@ -894,7 +881,7 @@ export default function Sessions() {
             </div>
           </section>
 
-          {/* Conversation pane */}
+          {/* Панель переписки */}
           <section
             style={{
               display: isMobile && !selectedSession ? 'none' : 'flex',
@@ -973,9 +960,8 @@ export default function Sessions() {
                             id: selectedSession.visitor_id,
                           })}
                         </span>
-                        {/* #72/#73: a prechat or offline form stored who this is
-                         * on the session. Render both when the payload carries
-                         * them — nothing is invented when it does not. */}
+                        {/* #72/#73: prechat/offline-form сохранили контакт на сессии.
+                         * Показываем оба поля из payload — ничего не выдумываем. */}
                         {selectedSession.contact_name && (
                           <span
                             data-testid="session-contact-name"
@@ -1016,10 +1002,8 @@ export default function Sessions() {
                     </div>
                   </div>
                   <div className="page-actions" style={{ flexWrap: 'wrap' }}>
-                    {/* #43: four explicit actions. Reply answers one question
-                     * without muting the bot; takeover mutes it; release hands
-                     * it back; resolve closes the question (not the session
-                     * timeout). A resolved row offers Reopen instead. */}
+                    {/* #43: четыре явных действия. Reply — ответ без takeover;
+                     * takeover/release/resolve — handoff-контракт; resolved → Reopen. */}
                     {selectedSession.status !== 'resolved' &&
                       selectedSession.status !== 'closed' && (
                         <>
@@ -1069,8 +1053,7 @@ export default function Sessions() {
                               <Icon name="user-x" size={16} />
                             </button>
                           )}
-                          {/* #43: four explicit actions, all glyphs (#65). The
-                           * text primary of this view is the composer's send. */}
+                          {/* #43: действия — иконки (#65); основной текст — send композера. */}
                           <button
                             type="button"
                             className="btn btn-primary btn-icon"
@@ -1103,10 +1086,8 @@ export default function Sessions() {
                         <Icon name="rotate-ccw" size={16} />
                       </button>
                     )}
-                    {/* #46: erase the whole visitor, not just this session —
-                     * their other sessions, messages, leads and feedback go in
-                     * the same transaction. Destructive, so it is the danger
-                     * variant and asks for confirmation first. */}
+                    {/* #46: удалить всего посетителя, не одну сессию — одна транзакция.
+                     * Опасное действие: danger-кнопка и confirm. */}
                     {selectedSession.visitor_id && (
                       <button
                         type="button"
@@ -1286,9 +1267,7 @@ export default function Sessions() {
                                 >
                                   {formatTime(msg.created_at)}
                                 </span>
-                                {/* #42: a weak answer carries its own percentage, in mono so the
-                                 * column of scores lines up. NULL means "no retrieval signal"
-                                 * and stays an em dash, never 0%. */}
+                                {/* #42: слабый ответ — процент mono; NULL = нет сигнала retrieval, тире. */}
                                 {!isVisitor &&
                                   typeof msg.confidence === 'number' &&
                                   msg.confidence < LOW_CONFIDENCE_THRESHOLD && (
@@ -1305,12 +1284,11 @@ export default function Sessions() {
                                     <span className="mono">{confidenceLabel(msg.confidence)}</span>
                                   </span>
                                 )}
-                                {/* #60: a keyword-matched FAQ pair answered with no
-                                 * model call. The note is keyed off `matched_by`, not
-                                 * `mode`: a scripted MISS carries the same `mode` but no
-                                 * `matched_by`, and its text is the operator's apology,
-                                 * so calling it `由常见问题自动回答` would be a lie. Only a
-                                 * hit gets the note. */}
+                                {/* #60: FAQ по keyword-match ответил без вызова модели.
+                                 * Метка смотрит на `matched_by`, не на `mode`: у scripted
+                                 * MISS тот же `mode`, но без `matched_by`, текст —
+                                 * извинение оператора; писать «автоответ из FAQ» было бы
+                                 * ложью. Метка только у hit. */}
                                 {!isVisitor &&
                                   msg.mode === 'scripted' &&
                                   msg.matched_by && (
@@ -1325,9 +1303,7 @@ export default function Sessions() {
                                     {t('chat.scriptedNotice')}
                                   </span>
                                 )}
-                                {/* #42: one click turns the turn into a curated pair. The
-                                 * backend derives the question from the preceding user
-                                 * message, so the action needs no input. */}
+                                {/* #42: клик → кураторская пара; вопрос берёт бэкенд из предыдущего user message. */}
                                 {!isVisitor && msg.is_unanswered && (
                                   <button
                                     type="button"
@@ -1381,9 +1357,7 @@ export default function Sessions() {
                   )}
                 </div>
 
-                {/* #43: the Reply composer — answering one question without a
-                 * takeover. It posts `/reply`, which sets mode="human" and
-                 * leaves `status` alone. */}
+                {/* #43: композер Reply — ответ без takeover; POST `/reply`, mode=human. */}
                 {replyOpen &&
                   selectedSession.status !== 'resolved' &&
                   selectedSession.status !== 'closed' && (
@@ -1398,9 +1372,8 @@ export default function Sessions() {
                         background: 'var(--color-bg-panel)',
                       }}
                     >
-                      {/* #74: the macro picker. A searchable list of the
-                       * workspace's saved replies; picking one inserts its
-                       * body AT THE CARET as plain, editable text. */}
+                      {/* #74: пикер макросов — поиск по сохранённым ответам воркспейса;
+                       * вставка тела в позицию каретки. */}
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
                         <div className="page-actions" style={{ justifyContent: 'flex-start' }}>
                           <button
@@ -1497,8 +1470,7 @@ export default function Sessions() {
                           flexWrap: isMobile ? 'wrap' : 'nowrap',
                         }}
                       >
-                        {/* A textarea, not an input: a macro body is multi-line
-                         * and the caret has to survive the insertion. */}
+                        {/* textarea, не input: тело макроса многострочное, каретка после вставки. */}
                         <textarea
                           ref={replyTextareaRef}
                           className="input textarea"
@@ -1605,9 +1577,7 @@ export default function Sessions() {
           </section>
         </div>
 
-        {/* #42: the created pair is echoed inline — the backend derived the
-         * question from the preceding user message, so this is the confirmation
-         * that a real question landed in the index. */}
+        {/* #42: созданная пара в тосте — подтверждение, что вопрос попал в индекс. */}
         {(qaFromMessageSaved || qaFromMessageError) && (
           <div
             className={
@@ -1650,8 +1620,7 @@ export default function Sessions() {
           </div>
         )}
 
-        {/* #46: what the deletion actually removed. Row counts, not a shrug —
-         * "did it erase everything?" is the question being asked. */}
+        {/* #46: что именно удалили — счётчики строк, не «готово» без деталей. */}
         {(visitorDeletionResult || visitorDeletionError) && (
           <div
             className={

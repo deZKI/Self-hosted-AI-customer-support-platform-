@@ -1,4 +1,4 @@
-"""Shared LLM provider interface and usage helpers."""
+"""Общий интерфейс LLM-провайдера и хелперы usage."""
 
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ T = TypeVar("T")
 
 
 class BaseLLMService(ABC):
-    """LLM service abstract base class."""
+    """Абстрактный базовый класс LLM-сервиса."""
 
     def __init__(self, model: str, timeout: int = 30):
         self.model = model
@@ -62,7 +62,7 @@ class BaseLLMService(ABC):
             total_tokens,
         )
 
-        # Only cache confirmed provider usage — never invent zeros.
+        # Кэшировать только подтверждённый usage провайдера — не выдумывать нули.
         if all(isinstance(value, int) for value in (prompt_tokens, completion_tokens, total_tokens)):
             self.last_usage = {
                 "prompt_tokens": prompt_tokens,
@@ -86,15 +86,15 @@ class BaseLLMService(ABC):
         temperature: Optional[float] = None,
         max_tokens: Optional[int] = None,
     ) -> AsyncGenerator[str, None]:
-        """Yield response fragments (stream) or a single full message."""
+        """Фрагменты ответа (stream) или одно целое сообщение."""
 
     @abstractmethod
     async def test_connection(self) -> bool:
-        """Return True when the provider accepts a minimal request."""
+        """True, если провайдер принимает минимальный запрос."""
 
 
 def skips_openai_temperature(model: str) -> bool:
-    """Return whether an OpenAI native model rejects temperature overrides."""
+    """True, если native-модель OpenAI отклоняет override temperature."""
     return model.lower().startswith(("o1", "o3", "o4"))
 
 
@@ -102,7 +102,7 @@ async def retry_llm_operation(
     operation_name: str,
     operation: Callable[[], Awaitable[T]],
 ) -> T:
-    """Retry only transient provider failures with exponential backoff + jitter."""
+    """Retry только транзиентных сбоев провайдера: exponential backoff + jitter."""
     last_error: Optional[Exception] = None
 
     for attempt in range(1, settings.llm_retry_attempts + 1):
@@ -150,7 +150,7 @@ async def run_with_timeout(awaitable: Awaitable[T], timeout_seconds: int) -> T:
 
 
 def build_openai_http_client(*, timeout: int) -> Any:
-    """httpx client that refuses redirects (Authorization must not leak)."""
+    """httpx-клиент без redirect (Authorization не должен утекать)."""
     import httpx
 
     return httpx.AsyncClient(timeout=timeout, follow_redirects=False)

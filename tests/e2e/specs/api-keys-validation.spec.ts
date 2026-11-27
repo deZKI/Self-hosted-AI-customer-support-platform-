@@ -41,14 +41,14 @@ test.describe("Playground API Keys Validation", () => {
 			{ timeout: 45_000 },
 		);
 
-		// Change temperature value through keyboard interaction to trigger auto-save
+		// Менять temperature с клавиатуры interaction чтобы сработало автосохранение
 		await tempInput.focus();
 		await tempInput.press(delta > 0 ? "ArrowRight" : "ArrowLeft");
 
-		// Wait for save to complete
+		// Дождаться завершения сохранения
 		await saveResponse;
 
-		// Assert the temperature label shows the new value
+		// Assert: label температуры показывает новое значение
 		await expect(
 			page.getByText(
 				new RegExp(
@@ -58,7 +58,7 @@ test.describe("Playground API Keys Validation", () => {
 			),
 		).toBeVisible({ timeout: 5_000 });
 
-		// Now we can safely interact with the chat
+		// Теперь можно безопасно работать с чатом
 		const messageInput = page.getByRole("textbox", {
 			name: /输入您的问题|your question/i,
 		});
@@ -68,8 +68,8 @@ test.describe("Playground API Keys Validation", () => {
 		const uniqueMessage = `api key test message ${Date.now()}`;
 		await messageInput.fill(uniqueMessage);
 
-		// Wait for save state to clear before attempting to send
-		// The send button is disabled while isSettingsSaving is true OR input is empty
+		// Дождаться снятия состояния сохранения before attempting to send
+		// Кнопка Send disabled пока isSettingsSaving is true OR input is empty
 		await page.waitForFunction(
 			() => {
 				const sendBtn = document.querySelector(
@@ -80,11 +80,11 @@ test.describe("Playground API Keys Validation", () => {
 			{ timeout: 10_000 },
 		);
 
-		// Click send and wait for message to appear
+		// Send и дождаться сообщения
 		const sendButton = page.getByRole("button", { name: /发送|send/i });
 		await sendButton.click();
 
-		// Assert user message appears in chat using data-testid
+		// Assert: сообщение пользователя на экране in chat using data-testid
 		await expect(
 			page
 				.locator('[data-testid="message-bubble"]')

@@ -1,17 +1,6 @@
-"""Issue #62 — the daily message quota is GONE, and its absence is pinned.
-
-The rule the tests now pin, restated because every assertion hangs off it:
-
-    There is no daily message wall. A workspace can serve any number of
-    messages in a day; no code path answers `429` for a message-count reason;
-    `QUOTA_EXCEEDED` does not exist as an SSE error code; the #44 fallback
-    model and its `degraded` marker are gone.
-
-What the issue deliberately KEEPS is the other four workspace limits —
-`max_agents`, `max_urls`, `max_qa_items`, `max_total_text_mb` — because they
-are storage/abuse guards, not billing. The reverse assertions below prove the
-wall is gone AND that the guards still stand.
+"""#62 — нет daily message wall; четыре storage guard остаются.
 """
+
 
 import pytest
 from sqlalchemy import select
@@ -26,7 +15,7 @@ MOCK_REPLY_PIECE = None  # set lazily; the MockLLMService speaks for itself.
 # ------------------------------------------------------------------ the model
 
 def test_workspace_quota_has_no_message_columns():
-    """The three daily-message columns are gone from the model."""
+    """Три колонки daily-message убраны из модели."""
     from app.modules.workspaces.models import WorkspaceQuota as Q
 
     columns = {c.name for c in Q.__table__.columns}
@@ -49,7 +38,7 @@ def test_workspace_quota_has_no_message_columns():
         assert kept in columns, f"{kept} must survive"
 
 def test_the_quota_service_module_is_deleted():
-    """`services/quota.py` existed only to weight the deleted counter."""
+    """`services/quota.py` существовал только для удалённого счётчика."""
     import importlib.util
     import pathlib
 
@@ -137,7 +126,7 @@ async def test_more_than_1500_messages_in_a_day_keeps_answering(
         }
         assert "used_messages_today" not in columns
         assert "max_messages_per_day" not in columns
-        # The workspace row exists and answers nothing about message counts.
+        # Строка workspace есть и ничего не говорит о счётчике сообщений.
         row = await session.scalar(select(WorkspaceQuota).limit(1))
         assert row is not None
 
@@ -159,7 +148,7 @@ async def test_more_than_1500_messages_in_a_day_keeps_answering(
 
 @pytest.mark.asyncio
 async def test_the_agent_limit_still_enforces(client, default_agent_id, monkeypatch):
-    """`max_agents` is a storage guard, not billing — it still rejects."""
+    """`max_agents` — storage guard, не биллинг — по-прежнему режет."""
     async with database.AsyncSessionLocal() as session:
         from app.modules.workspaces.models import Workspace
 
@@ -182,7 +171,7 @@ async def test_the_agent_limit_still_enforces(client, default_agent_id, monkeypa
 
 @pytest.mark.asyncio
 async def test_the_qa_item_limit_still_enforces(bound_kb_id):
-    """`max_qa_items` still reads its quota row: a cap of 0 means "reached"."""
+    """`max_qa_items` читает quota; cap 0 = reached."""
     from app.modules.knowledge.qa import QaService
 
     from app.modules.knowledge.models import KnowledgeBase

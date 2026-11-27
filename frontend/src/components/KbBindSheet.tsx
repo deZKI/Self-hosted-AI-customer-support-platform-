@@ -12,16 +12,14 @@ type KbChooserView = "choose" | "bind" | "create";
 
 export interface KbBindSheetProps {
 	agentId: string;
-	/** First-run flow: shows the setup copy and a skip action. */
+	/** Первый запуск: текст настройки и «пропустить». */
 	onboarding?: boolean;
 	onClose: () => void;
 	onBound: (agentId: string) => void;
 }
 
 /**
- * The single knowledge-base chooser sheet (R3). It was lifted out of `Agents`
- * so the agent dashboard can open the same surface instead of a second
- * implementation: choose an existing unbound KB, create a new one, or back out.
+ * Единый лист выбора БЗ (R3). Вынесен из `Agents` — тот же UI на дашборде агента.
  */
 export default function KbBindSheet({
 	agentId,

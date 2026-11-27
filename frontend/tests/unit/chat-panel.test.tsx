@@ -1,7 +1,7 @@
 /**
- * Unit tests for ChatPanel component - selector regression tests.
+ * Юнит-тесты для ChatPanel component - selector regression tests.
  *
- * Run with: vitest run tests/unit/chat-panel.test.tsx
+ * Запуск: vitest run tests/unit/chat-panel.test.tsx
  */
 
 import { describe, it, expect, vi } from "vitest";

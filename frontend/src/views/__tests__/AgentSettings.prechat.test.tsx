@@ -1,17 +1,13 @@
 // @vitest-environment jsdom
 /**
- * #73 (console half) — the prechat form policy and the AI disclosure are
- * editable from the agent settings page.
+ * #73 — prechat и AI disclosure на странице настроек агента.
  *
- * Both fields already round-trip in the API (`AgentConfig.prechat_mode` /
- * `.ai_disclosure` and the same pair on `AgentUpdateRequest`), so the only
- * missing surface was the console. Pinned here:
+ * Поля уже в API; не хватало UI. Закреплено:
  *
- *  1. both controls render, with the stored values;
- *  2. `optional` / `required` are selectable, and the hint follows the choice;
- *  3. saving sends `prechat_mode` + `ai_disclosure` through `api.updateAgent`
- *     (there is no dedicated sub-route for them, unlike fixed facts);
- *  4. an empty disclosure box clears the line (`null`), it does not send `''`.
+ *  1. оба контрола с сохранёнными значениями;
+ *  2. optional/required и подсказка;
+ *  3. save через `api.updateAgent` (без отдельного маршрута);
+ *  4. пустой disclosure → `null`, не `''`.
  */
 import React from "react";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
@@ -125,7 +121,7 @@ describe("#73 agent settings — prechat form and AI disclosure", () => {
 		const disclosure = screen.getByTestId("agent-ai-disclosure");
 		expect(disclosure).toHaveValue("You are chatting with an AI assistant.");
 
-		// All three policies are offered — off is not the only way out.
+		// Все три политики, не только off.
 		const options = Array.from(
 			(mode as HTMLSelectElement).options,
 		).map((option) => option.value);

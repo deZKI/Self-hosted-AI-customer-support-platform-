@@ -9,35 +9,32 @@ import { api } from "../services/api";
 import type { QaImportPair, QaItem, QaMatchResponse } from "../services/api";
 
 /**
- * Curated Q&A panel for one knowledge base (#39).
+ * Панель Q&A для одной БЗ (#39).
  *
- * Rendered by `KnowledgeBaseDetail` below the source panels. A pair belongs to
- * the KB (not the agent) and is indexed the moment it is saved, so nothing here
- * ever triggers a reindex — that is the point of the feature.
+ * Рендерится в `KnowledgeBaseDetail` под панелями источников. Пара принадлежит
+ * БЗ (не агенту) и индексируется при сохранении — отдельного reindex тут нет.
  *
- * Every control is a design-system primitive: the panel is a `.card`, the pairs
- * are `.list` / `.list-row`, and the two forms are `.field` + `.input`. There is
- * no literal colour and no fixed width, so the panel reflows at 375px.
+ * Контролы из DS: `.card`, пары — `.list` / `.list-row`, формы — `.field` +
+ * `.input`. Без литеральных цветов и фиксированной ширины — reflow на 375px.
  */
 
-/** Mirrors the backend's `MIN_QA_QUESTION_LENGTH` (issue #42's rule). */
+/** Mirrors бэкенд's `MIN_QA_QUESTION_LENGTH` (issue #42's rule). */
 const MIN_QUESTION_LENGTH = 15;
 
 /**
- * Mirrors `api.v1.qa_endpoints`' keyword limits (#60). Kept in the UI so an
- * over-long paste is caught before a round trip; the backend is still the only
- * authority, and its `keyword_too_short: …` detail is what the form shows.
+ * Лимиты keyword из `api.v1.qa_endpoints` (#60). В UI ловим длинную вставку до
+ * запроса; источник истины — бэкенд, в форме показываем `keyword_too_short: …`.
  */
 const MAX_KEYWORDS = 20;
 const MAX_KEYWORD_LENGTH = 40;
 
 /**
- * Turn the operator's comma/space-separated string into the array the API wants.
+ * Превращает строку оператора (через запятую/пробел) в массив для API.
  *
- * Splitting on both separators means `退款, 退货` and `退款 退货` behave the same,
- * which matters for a Chinese IME where a comma may arrive full-width. Blank
- * entries are dropped here (a trailing comma is not an error); the backend still
- * rejects a genuinely unusable keyword with a message worth showing.
+ * Режем и по запятой, и по пробелу: `退款, 退货` и `退款 退货` ведут себя одинаково —
+ * важно для китайского IME, где запятая может прийти full-width. Пустые куски
+ * отбрасываем (хвостовая запятая — не ошибка); бэкенд всё равно отвергнет
+ * реально непригодный keyword с понятным сообщением.
  */
 export function parseKeywords(raw: string): string[] {
 	return raw
@@ -53,9 +50,8 @@ const sourceBadgeClass: Record<string, string> = {
 };
 
 /**
- * Blank-line separated blocks: the first line is the question, the remaining
- * lines are the answer. Blank rows and single-line blocks are dropped instead
- * of failing the whole import.
+ * Блоки через пустую строку: первая строка — вопрос, остальные — ответ.
+ * Пустые и однострочные блоки отбрасываем, не валим весь импорт.
  */
 export function parseImportPairs(raw: string): QaImportPair[] {
 	const blocks = raw
@@ -86,7 +82,7 @@ function formatHitTime(
 }
 
 export interface QaManagementProps {
-	/** Defaults to the `:kbId` route param, like the source panels. */
+	/** По умолчанию `:kbId` из маршрута, как у панелей источников. */
 	kbId?: string;
 }
 
@@ -100,7 +96,7 @@ export default function QaManagement({ kbId: kbIdProp }: QaManagementProps) {
 	const [loading, setLoading] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 
-	// `null` = form closed; otherwise the form is open in that mode.
+	// `null` — форма закрыта; иначе открыта в указанном режиме.
 	const [formMode, setFormMode] = useState<"create" | "edit" | null>(null);
 	const [editingId, setEditingId] = useState<string | null>(null);
 	const [question, setQuestion] = useState("");
@@ -109,7 +105,7 @@ export default function QaManagement({ kbId: kbIdProp }: QaManagementProps) {
 	const [formError, setFormError] = useState<string | null>(null);
 	const [saving, setSaving] = useState(false);
 
-	// #60 — the read-only tester: what the keyword path would serve right now.
+	// #60 — только чтение: что отдаст keyword path на введённый текст.
 	const [testerMessage, setTesterMessage] = useState("");
 	const [testerResult, setTesterResult] = useState<QaMatchResponse | null>(null);
 	const [testerError, setTesterError] = useState<string | null>(null);
@@ -197,8 +193,7 @@ export default function QaManagement({ kbId: kbIdProp }: QaManagementProps) {
 		setSaving(true);
 		try {
 			if (formMode === "edit" && editingId) {
-				// Always sent on an edit: `[]` is how "clear the trigger words" is
-				// expressed, and omitting the field means "leave them alone".
+				// При edit всегда шлём keywords: `[]` — сброс триггеров; omit — не трогать.
 				await api.updateQaItem(kbId, editingId, {
 					question: trimmedQuestion,
 					answer: trimmedAnswer,
@@ -208,16 +203,15 @@ export default function QaManagement({ kbId: kbIdProp }: QaManagementProps) {
 				await api.createQaItem(kbId, {
 					question: trimmedQuestion,
 					answer: trimmedAnswer,
-					// Omitted when empty: the backend's default is already `[]`, and a
-					// pair without trigger words is the pre-#60 shape.
+					// Пустой список не шлём: у бэкенда дефолт `[]`, пара без keyword —
+					// форма до #60.
 					...(keywords.length > 0 ? { keywords } : {}),
 				});
 			}
 			closeForm();
 			await load();
 		} catch (err) {
-			// The backend's `keyword_too_short: <kw>` detail is the useful message,
-			// so it is shown verbatim rather than replaced by a generic copy.
+			// `keyword_too_short: <kw>` с бэкенда показываем как есть.
 			setFormError(
 				err instanceof Error ? err.message : t("qa.errors.saveFailed"),
 			);
@@ -349,9 +343,9 @@ export default function QaManagement({ kbId: kbIdProp }: QaManagementProps) {
 
 			<div className="card-body">
 				{/*
-				 * #63: the same contrast sentence the 固定事实 block carries, so an
-				 * operator reading either side learns the difference between "every
-				 * turn, verbatim" and "only on a semantic hit".
+				 * #63: та же контрастная фраза, что у блока «Фиксированные факты»,
+				 * чтобы оператор с любой стороны понял разницу: «каждый ход,
+				 * дословно» vs «только при semantic hit».
 				 */}
 				<p className="field-hint" data-testid="qa-vs-fixed-facts">
 					{t("qa.vsFixedFactsHint")}

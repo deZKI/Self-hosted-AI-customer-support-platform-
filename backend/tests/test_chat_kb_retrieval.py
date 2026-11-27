@@ -1,12 +1,12 @@
-"""Tests proving Playground/chat retrieves from agent KB after URL/file indexing.
+"""Playground/chat + KB после URL/file indexing.
 
-These tests verify that:
-1. Chat endpoint includes KB context when agent has indexed content
-2. Retrieval needs no tenant at all: the KB's id is the only scope
-3. The retrieved context is actually used in the system message
-4. Ready KB document content with a unique phrase is passed into chat KB context
-5. Failed ingestion is distinguishable from chat defects
+1. Контекст KB при индексе;
+2. Retrieval только по kb_id, без tenant;
+3. Контекст в system message;
+4. Unique phrase из ready-документа;
+5. Failed ingestion отличим от бага чата.
 """
+
 
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -21,7 +21,7 @@ from app.modules.knowledge.service import KbService
 
 @pytest.mark.asyncio
 async def test_chat_calls_kb_retrieval_with_agent_threshold():
-    """prepare_chat_request should call KbRetrievalService with agent's similarity_threshold."""
+    """`prepare_chat_request` должен вызывать KbRetrievalService с `similarity_threshold` агента."""
     from app.modules.chat.router import prepare_chat_request
     from app.api.schemas import ChatRequest
 
@@ -88,7 +88,7 @@ async def test_chat_calls_kb_retrieval_with_agent_threshold():
 
 @pytest.mark.asyncio
 async def test_chat_system_message_includes_kb_context():
-    """System message should include KB context when retrieval returns results."""
+    """System message включает контекст KB при ненулевом retrieval."""
     from app.modules.chat.router import prepare_chat_request
     from app.api.schemas import ChatRequest
 
@@ -159,7 +159,7 @@ async def test_chat_system_message_includes_kb_context():
 
 @pytest.mark.asyncio
 async def test_chat_kb_retrieval_without_kb_id_returns_no_context():
-    """Agent without kb_id should not trigger KB retrieval and system message should indicate no KB."""
+    """Без kb_id у агента нет retrieval; system message сообщает об отсутствии KB."""
     from app.modules.chat.router import prepare_chat_request
     from app.api.schemas import ChatRequest
 
@@ -323,13 +323,13 @@ async def test_chat_kb_retrieval_needs_no_tenant(setup_test_db):
     assert qdrant.calls[0].keys() == {"kb_id", "query_vector", "top_k"}
     assert qdrant.calls[0]["kb_id"] == kb_id
     assert "tenant_id" not in qdrant.calls[0]
-    # The query was embedded with the KB's own config, not a tenant's.
+    # Запрос эмбедился конфигом самой KB, не tenant'а.
     assert parser.calls[0]["model"] == "jina-embeddings-v3"
     assert parser.calls[0]["api_key"] == "chat-kb-key"
 
 @pytest.mark.asyncio
 async def test_chat_kb_retrieval_unbound_agent_skips_qdrant(setup_test_db):
-    """An agent whose kb_id is NULL returns [] and never touches Qdrant."""
+    """kb_id=NULL → [] и Qdrant не вызывается."""
     workspace_id = await _workspace("chat-unbound@example.com")
     agent_id = await _agent(workspace_id, "Unbound Chat Agent", kb_id=None)
 
@@ -434,7 +434,7 @@ async def test_ready_kb_content_with_unique_phrase_passed_to_chat_context():
 
                 system_content = system_msg["content"]
 
-                # The unique phrase from the ready KB document must be in the system message
+                # Уникальная фраза из ready-документа KB должна быть в system message
                 assert unique_phrase in system_content, (
                     f"Unique phrase '{unique_phrase}' from ready KB document "
                     f"should be present in system message. Got: {system_content[:200]}..."

@@ -1,9 +1,9 @@
-"""KnowledgeBase service.
+"""Сервис KnowledgeBase.
 
-Every query is scoped to a workspace: ``KnowledgeBase.workspace_id`` is the only
-authority since the KB-decoupling change. There is no tenant parameter anywhere
-and no implicit KB creation — an agent only ever reaches a KB through
-``Agent.kb_id``, set by :meth:`KbService.bind_agent`.
+Каждый запрос ограничен workspace: ``KnowledgeBase.workspace_id`` is the only
+единственный источник правды после отвязки KB от агента. Параметра tenant нигде нет,
+неявного создания KB тоже — агент попадает в KB только через
+``Agent.kb_id``, выставляемый :meth:`KbService.bind_agent`.
 """
 
 import logging
@@ -28,11 +28,11 @@ from app.integrations.redis.task_lock import TaskType, task_lock
 
 logger = logging.getLogger(__name__)
 
-# Root for uploaded KB files: ``UPLOAD_ROOT/<workspace_id>/<kb_id>/<doc_id>/<file>``.
-# Mirrors `services.kb_document_processor.UPLOAD_ROOT` (same env override).
+# Корень загрузок: ``UPLOAD_ROOT/<workspace_id>/<kb_id>/<doc_id>/<file>``.
+# Тот же env, что у `kb_document_processor.UPLOAD_ROOT`.
 UPLOAD_ROOT = Path(os.environ.get("KB_UPLOAD_ROOT", "/app/data/kb_uploads"))
 
-# Fields a caller may change through ``update_kb_config``.
+# Поля, меняемые через ``update_kb_config``.
 UPDATABLE_FIELDS = {
     "name",
     "chunk_size",
@@ -63,10 +63,10 @@ class KbService:
     def _upload_dir(self, workspace_id: int, kb_id: str) -> Path:
         return UPLOAD_ROOT / str(workspace_id) / kb_id
 
-    # ── reads ────────────────────────────────────────────────────────────────
+    # ── чтение ────────────────────────────────────────────────────────────────
 
     async def list_knowledge_bases(self, workspace_id: int) -> list[KnowledgeBase]:
-        """List the workspace's KBs. A KB outside the workspace is never returned."""
+        """Список KB workspace; чужие KB не возвращаются."""
         if not workspace_id:
             raise ValueError("workspace_id is required")
         async with await self._get_session() as session:
@@ -81,7 +81,7 @@ class KbService:
     async def get_knowledge_base(
         self, kb_id: str, workspace_id: int
     ) -> KnowledgeBase | None:
-        """Fetch one KB. A KB from another workspace behaves like a missing KB."""
+        """Одна KB; из другого workspace — как отсутствующая."""
         if not workspace_id:
             raise ValueError("workspace_id is required")
         async with await self._get_session() as session:
@@ -93,7 +93,7 @@ class KbService:
             return result.scalar_one_or_none()
 
     async def get_kb_detail(self, kb_id: str, workspace_id: int) -> dict:
-        """Config plus document/chunk counters plus the bound agent (or None)."""
+        """Конфиг, счётчики document/chunk и привязанный агент (или None)."""
         kb = await self.get_knowledge_base(kb_id, workspace_id)
         if not kb:
             raise ValueError("KB not found")
@@ -116,8 +116,8 @@ class KbService:
                     select(Agent.id, Agent.name)
                     .where(
                         Agent.kb_id == kb_id,
-                        # Only deletion ends ownership: a paused agent (is_active
-                        # False, deleted_at NULL) still owns its binding.
+                        # Владельцем считаем, пока не deletion: paused (is_active
+                        # False, deleted_at NULL) всё ещё владеет привязкой.
                         Agent.deleted_at.is_(None),
                     )
                     .limit(1)
@@ -147,7 +147,7 @@ class KbService:
             ),
         }
 
-    # ── writes ───────────────────────────────────────────────────────────────
+    # ── запись ───────────────────────────────────────────────────────────────
 
     async def create_knowledge_base(
         self,
@@ -163,12 +163,11 @@ class KbService:
         chunk_size: int = 512,
         chunk_overlap: int = 64,
     ) -> KnowledgeBase:
-        """Create a workspace-scoped KB and its Qdrant collection.
+        """Создать KB в workspace и её Qdrant collection.
 
-        ``embedding_api_key`` is expected to be ALREADY encrypted by the caller
-        (``core.encryption.encrypt_api_key``); the service stores it verbatim and
-        never sees a plaintext key. ``embedding_dimension`` must be the width
-        MEASURED from the provider, never derived from the model name.
+        ``embedding_api_key`` уже зашифрован вызывающим
+        (``core.encryption.encrypt_api_key``); сервис хранит как есть и не видит plaintext.
+        ``embedding_dimension`` — ИЗМЕРЕННАЯ ширина, не по имени модели.
         """
         if not workspace_id:
             raise ValueError("workspace_id is required")
@@ -185,11 +184,11 @@ class KbService:
                 embedding_batch_size=embedding_batch_size,
                 chunk_size=chunk_size,
                 chunk_overlap=chunk_overlap,
-                qdrant_collection="",  # set after the id is known
+                qdrant_collection="",  # после появления id
                 status="active",
             )
             session.add(kb)
-            await session.flush()  # get id
+            await session.flush()  # получить id
 
             kb_id_str = str(kb.id)
             object.__setattr__(kb, "qdrant_collection", get_kb_collection_name(kb_id_str))
@@ -203,11 +202,11 @@ class KbService:
     async def update_kb_config(
         self, kb_id: str, workspace_id: int, updates: dict
     ) -> KnowledgeBase:
-        """Update KB config.
+        """Обновить конфиг KB.
 
-        - 423 while the KB is resetting.
-        - Embedding fields -> 409 once the KB is locked (chunks exist).
-        - A model change that alters the vector width -> 409; use reset instead.
+        - 423 пока KB в resetting.
+        - Поля embedding → 409, если KB locked (есть chunks).
+        - Смена модели с другой шириной вектора → 409; нужен reset.
         """
         from fastapi import HTTPException
 
@@ -260,9 +259,9 @@ class KbService:
             return kb
 
     async def delete_knowledge_base(self, kb_id: str, workspace_id: int) -> None:
-        """Delete an unbound KB: vectors, chunks, documents, files and the row.
+        """Удалить непривязанную KB: векторы, chunks, документы, файлы, строка.
 
-        409 while any agent is bound. A KB from another workspace is a no-op.
+        409 при привязанном агенте. Чужой workspace — no-op.
         """
         from fastapi import HTTPException
 
@@ -284,8 +283,7 @@ class KbService:
                 select(Agent.id)
                 .where(
                     Agent.kb_id == kb_id,
-                    # Only deletion releases the KB: a paused agent still owns it,
-                    # so it must keep blocking deletion.
+                    # KB освобождается только при deletion; paused всё ещё блокирует удаление.
                     Agent.deleted_at.is_(None),
                 )
                 .limit(1)
@@ -294,12 +292,12 @@ class KbService:
                 raise HTTPException(409, "KB is bound to an agent. Unbind it first.")
 
             await self.qdrant.delete_collection(kb_id)
-            # The curated Q&A index is a second collection for the same KB (#39).
+# Q&A — вторая collection той же KB (#39).
             await self.qdrant.delete_qa_collection(kb_id)
 
             await session.execute(sa_delete(KbChunk).where(KbChunk.kb_id == kb_id))
             await session.execute(sa_delete(KbDocument).where(KbDocument.kb_id == kb_id))
-            # Curated pairs belong to the KB: they go with it (#39).
+# Кураторские пары уходят вместе с KB (#39).
             await session.execute(sa_delete(QaItem).where(QaItem.kb_id == kb_id))
 
             upload_dir = self._upload_dir(workspace_id, kb_id)
@@ -310,11 +308,10 @@ class KbService:
             await session.commit()
 
     async def _reindex_qa_items(self, kb_id: str) -> None:
-        """Re-embed a KB's curated pairs after its collection was dropped.
+        """Пере-embed кураторских пар KB после удаления collection.
 
-        Best-effort on purpose: a reset must not fail because one pair's
-        embedding round trip did. `embedding_hash` is cleared first so the sync
-        cannot mistake a stale hash for a live vector.
+        Best-effort: reset не должен падать из-за одной пары.
+        Сначала сбрасывается `embedding_hash`, чтобы sync не принял stale hash за живой вектор.
         """
         from app.modules.knowledge.qa import QaService
 
@@ -347,11 +344,10 @@ class KbService:
         embedding_dimension: int,
         embedding_batch_size: int | None = None,
     ) -> dict:
-        """Rebuild the collection at a new width and re-queue every document.
+        """Пересобрать collection с новой шириной и вернуть все документы в очередь.
 
-        The API layer validates the key and measures ``embedding_dimension``
-        before calling; this method only persists what it is given. Deleting and
-        recreating the collection is what actually changes the vector width.
+        Ключ и ``embedding_dimension`` проверяет API; здесь только persist.
+        Ширину реально меняют удаление и пересоздание collection.
         """
         from fastapi import HTTPException
 
@@ -385,11 +381,10 @@ class KbService:
             raise HTTPException(423, f"Reset lock failed: {err}")
 
         try:
-            # 1. Drop the collection, 2. recreate it at the new (measured) width.
+# 1. Удалить collection, 2. создать с новой (измеренной) шириной.
             await self.qdrant.delete_collection(kb_id)
             await self.qdrant.ensure_collection(kb_id, embedding_dimension)
-            # The Q&A index was embedded at the OLD width, so it is rebuilt below
-            # from the same rows (a reset changes the KB's embedding config).
+# Q&A был на СТАРОЙ ширине — ниже пересборка из тех же строк (reset меняет embedding KB).
             await self.qdrant.delete_qa_collection(kb_id)
             async with await self._get_session() as session:
                 await session.execute(sa_delete(KbChunk).where(KbChunk.kb_id == kb_id))
@@ -420,8 +415,7 @@ class KbService:
                 )
                 doc_ids = [row[0] for row in docs.all()]
 
-            # The Q&A collection was dropped with the KB collection: re-embed the
-            # curated pairs at the new width so they survive a reset (#39).
+# Q&A collection снесли с KB: пере-embed пар на новой ширине (#39).
             await self._reindex_qa_items(kb_id)
 
             return {"status": "active", "kb_id": kb_id, "doc_ids": doc_ids}
@@ -438,16 +432,15 @@ class KbService:
         finally:
             await task_lock.release_task(kb_id, task_id)
 
-    # ── binding ──────────────────────────────────────────────────────────────
+    # ── привязка ──────────────────────────────────────────────────────────────
 
     async def bind_agent(
         self, agent_id: str, workspace_id: int, kb_id: str | None
     ) -> Agent:
-        """Bind, rebind or unbind an agent's KB. Contents are never touched.
+        """Привязать/перепривязать/отвязать KB агента; содержимое KB не трогаем.
 
-        ``kb_id is None`` unbinds. A KB outside the workspace behaves like a
-        missing KB (404), a non-active KB is 400, and a KB already bound to a
-        different agent is 409. Re-binding the current KB is idempotent.
+        ``kb_id is None`` — отвязка. Чужой workspace → 404, не active → 400,
+        занята другим агентом → 409. Повторная та же привязка — идемпотентна.
         """
         from fastapi import HTTPException
 
@@ -478,13 +471,10 @@ class KbService:
                 raise HTTPException(400, "KB is not active")
 
             if agent.kb_id == kb_id:
-                return agent  # idempotent
+                return agent  # идемпотентно
 
-            # A deleted agent that still points at this KB (a row written by a
-            # release that did not clear the binding on delete) would keep the
-            # UNIQUE index busy and every rebind would fail with a 409. Release it
-            # here so old databases heal on the next bind. Only deletion qualifies:
-            # a paused agent (is_active False) keeps its binding.
+# Soft-deleted агент с kb_id держит UNIQUE → 409 при rebind; сбрасываем здесь.
+            # Только deletion; paused сохраняет привязку.
             await session.execute(
                 sa_update(Agent)
                 .where(
@@ -500,8 +490,7 @@ class KbService:
                 .where(
                     Agent.kb_id == kb_id,
                     Agent.id != agent_id,
-                    # Only a deleted agent stops blocking: a paused agent is still
-                    # the owner, so a competing bind answers 409 instead of stealing.
+                    # Блокирует только не удалённый агент; paused — владелец, чужой bind → 409.
                     Agent.deleted_at.is_(None),
                 )
                 .limit(1)
@@ -514,7 +503,7 @@ class KbService:
                 await session.commit()
             except IntegrityError as exc:
                 await session.rollback()
-                # Defence for the race the partial unique index exists for.
+# Защита от гонки, ради которой есть partial unique index.
                 raise HTTPException(409, "KB is already bound to another agent") from exc
 
             await session.refresh(agent)
@@ -527,11 +516,10 @@ class KbService:
             return agent
 
     async def unbind_kb_from_agents(self, kb_id: str) -> int:
-        """Drop every binding pointing at *kb_id*. Returns the number cleared.
+        """Снять все привязки на *kb_id*. Returns: сколько очищено.
 
-        Deliberately ignores `deleted_at`/`is_active`: soft-deleted agents still
-        hold the UNIQUE value, and leaving one set would make the KB permanently
-        unbindable.
+        Игнорируем `deleted_at`/`is_active`: soft-delete всё ещё держит UNIQUE,
+        иначе KB навсегда непривязываема.
         """
         async with await self._get_session() as session:
             result = await session.execute(

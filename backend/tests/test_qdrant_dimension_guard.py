@@ -1,12 +1,6 @@
-"""Qdrant collection dimension guard.
-
-`ensure_collection(kb_id, dimension)` takes the MEASURED vector width. It creates a
-collection when none exists, is idempotent for the same width, and refuses to
-silently reuse a collection whose width differs (that refusal is what forces the
-reset path to delete-then-recreate).
-
-No live Qdrant: the client is a recorded fake installed via monkeypatch.
+"""Guard размерности Qdrant collection; fake client.
 """
+
 
 from types import SimpleNamespace
 
@@ -85,7 +79,7 @@ def test_ensure_collection_refuses_mismatched_dimension(monkeypatch):
     assert "1024" in message
     assert "768" in message
     assert "reset" in message
-    # The refusal must not have recreated anything.
+    # Отказ не должен был ничего пересоздавать.
     assert client.collections == {name: 1024}
     assert _create_calls(client) == [("create", name, 1024)]
 
@@ -105,7 +99,7 @@ def test_delete_then_ensure_recreates_at_new_dimension(monkeypatch):
     assert _create_calls(client) == [("create", name, 1024), ("create", name, 768)]
 
 def test_ensure_collection_recovers_when_get_collection_fails(monkeypatch):
-    """An unreachable get_collection must fall through to create, not explode."""
+    """Недоступный get_collection → create, не explode."""
     client = _install_fake_client(monkeypatch, FakeAsyncQdrantClient())
     service = QdrantKbService()
 
@@ -121,7 +115,7 @@ def test_ensure_collection_recovers_when_get_collection_fails(monkeypatch):
     ]
 
 def test_get_embedding_dimension_is_migration_only_mapping():
-    """Kept for the migration backfill; live paths pass a measured width."""
+    """Для backfill миграции; live — measured width."""
     assert qdrant_service.get_embedding_dimension("BAAI/bge-m3") == 1024
     assert qdrant_service.get_embedding_dimension("bge_m3") == 1024
     assert qdrant_service.get_embedding_dimension("jina-embeddings-v3") == 1024

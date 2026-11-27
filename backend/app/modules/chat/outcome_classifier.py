@@ -1,30 +1,23 @@
-"""Async outcome classification (#45) — and why it can never hurt live chat.
+"""Асинхронная классификация исхода (#45) — почему live-чат не страдает.
 
-The console's "what to do next" block needs to know how finished conversations
-ended: ``resolved``, ``abandoned``, ``escalated`` or ``no-answer``. That is a
-job for later, not for the visitor's request, so the classifier is a scheduler
-tick and nothing else:
+Консоли нужно знать, чем кончились закрытые беседы: ``resolved``, ``abandoned``,
+``escalated``, ``no-answer``. Это отложенная работа, не request-path посетителя —
+только тик планировщика:
 
-* it reads **only** ``closed`` / ``resolved`` sessions that went quiet at least
-  ``CLASSIFY_QUIET_MINUTES`` ago — an active conversation is never touched;
-* it runs in its own ``AsyncSessionLocal`` transaction per batch, so a failure
-  aborts that batch and rolls it back — it cannot roll back anything the chat
-  path wrote, and it cannot hold a connection the chat path wants;
-* every failure is caught and logged here; the tick returns normally. A broken
-  classifier therefore cannot fail a request, cannot retry inline, and cannot
-  corrupt a session row (a partially written batch is rolled back as a unit);
-* the classifier itself is a **plain callable** (`Classifier`), so a test can
-  inject one that raises and prove the containment.
+* читает **только** ``closed`` / ``resolved`` с тишиной ≥ ``CLASSIFY_QUIET_MINUTES`` —
+  активные сессии не трогает;
+* своя транзакция ``AsyncSessionLocal`` на батч — сбой откатывает только его,
+  не чат и не держит connection;
+* сбои ловятся здесь, тик завершается нормально — классификатор не валит запрос,
+  не ретраит inline, не портит строку сессии;
+* классификатор — **plain callable** (`Classifier`); тест может подставить raising
+  и проверить изоляцию.
 
-The shipped classifier is deterministic and needs no model: the outcome is
-derivable from rows the chat path already writes (a human reply, an unanswered
-answer, whether the visitor ever got an answer at all). A deployment that wants
-a model instead injects any async callable that returns a `Classification` and
-declares ``requires_provider = True`` on itself; such a classifier is skipped —
-logged once, never a traceback per tick — when no agent has a usable provider
-configuration. That is the "an install without an LLM key must not log a
-traceback every tick" rule, and it is why the default classifier is the
-deterministic one: a fresh install classifies from day one.
+Штатный классификатор детерминированный, без модели: исход из строк, что уже пишет
+чат (ответ человека, unanswered, был ли ответ вообще). Деплой с моделью подставляет
+async callable с `Classification` и ``requires_provider = True`` — при отсутствии
+провайдера пропуск с одним логом, без traceback на каждый тик. Отсюда default
+без LLM: свежая установка классифицирует с первого дня.
 """
 
 from __future__ import annotations
@@ -42,25 +35,23 @@ from app.modules.chat.answer_quality import normalize_text
 
 logger = logging.getLogger(__name__)
 
-#: How long a session has to be quiet before its outcome is decided. The issue
-#: says "about 30 minutes after a session goes quiet".
+#: Тишина сессии перед решением исхода (~30 мин по issue).
 CLASSIFY_QUIET_MINUTES = 30
 
-#: Only these statuses are classifiable. `active` / `taken_over` / `paused` are
-#: still in flight; `closed` (inactivity) and `resolved` (operator) are done.
+#: Только эти status для классификации. `active`/`taken_over`/`paused` — в процессе;
+#: `closed` (idle), `resolved` (оператор) — завершены.
 CLASSIFIABLE_STATUSES: tuple[str, ...] = ("closed", "resolved")
 
-#: `topic` is a display string on the session row.
+#: `topic` — строка отображения на сессии.
 TOPIC_MAX_CHARS = 100
 
 
 @dataclass(frozen=True)
 class SessionSnapshot:
-    """Everything the classifier may look at, read before it is called.
+    """Всё, что классификатору разрешено видеть — снимок до вызова.
 
-    A plain frozen value object on purpose: the classifier cannot reach back
-    into the session or the database, so it cannot leave a transaction dirty
-    when it raises.
+    Frozen value object: классификатор не лезет в сессию/БД и не оставляет
+    грязную транзакцию при raise.
     """
 
     session_db_id: str
@@ -69,11 +60,10 @@ class SessionSnapshot:
     mode: str
     human_replied_at: Optional[datetime]
     message_count: int
-    #: ``visitor`` when the visitor pressed End chat (#75), NULL for an idle-sweep
-    #: or operator close. A visitor's own done-signal is the one close reason
-    #: that is evidence rather than a timeout.
+    #: ``visitor`` при End chat (#75), NULL при idle-sweep/операторе. Сигнал
+    #: посетителя — evidence, не таймаут.
     closed_by: Optional[str] = None
-    #: ``(role, content, is_unanswered, sender_type)`` in chronological order.
+    #: ``(role, content, is_unanswered, sender_type)`` в хронологическом порядке.
     messages: tuple[tuple[str, str, bool, Optional[str]], ...] = field(default=())
 
     @property
@@ -91,21 +81,21 @@ class SessionSnapshot:
 
 @dataclass(frozen=True)
 class Classification:
-    """What the classifier decided. Every field is optional except `outcome`."""
+    """Вердикт классификатора. Кроме `outcome` все поля опциональны."""
 
     outcome: str
     topic: Optional[str] = None
     sentiment: Optional[str] = None
 
 
-#: A plain function: snapshot in, verdict (or None for "leave it alone") out.
+#: Callable: snapshot на вход, вердикт (или None «не трогать») на выход.
 Classifier = Callable[[SessionSnapshot], Awaitable[Optional[Classification]]]
 
 OUTCOMES: tuple[str, ...] = ("resolved", "abandoned", "escalated", "no-answer")
 
 
 def derive_topic(snapshot: SessionSnapshot) -> Optional[str]:
-    """The visitor's first real question, trimmed — the session's subject."""
+    """Первый осмысленный вопрос посетителя, обрезанный — тема сессии."""
     for question in snapshot.user_messages:
         text = " ".join((question or "").split())
         if text:
@@ -114,21 +104,16 @@ def derive_topic(snapshot: SessionSnapshot) -> Optional[str]:
 
 
 async def classify_snapshot(snapshot: SessionSnapshot) -> Optional[Classification]:
-    """The shipped classifier: deterministic, no model, no I/O.
+    """Штатный классификатор: детерминированный, без модели и I/O.
 
-    Reading order, first match wins:
+    Порядок чтения, первое совпадение побеждает:
 
-    1. ``escalated`` — a human was expected: they replied, or the session was
-       taken over (#43's own signal, not a guess). This precedence is absolute:
-       a visitor who ended the chat *after* asking for a human still escalated.
-    2. ``resolved`` — the visitor ended the chat themselves (#75). Pressing End
-       chat is a real "we are done" signal, so it beats the idle-sweep default
-       rather than being classified as an abandonment.
-    3. ``no-answer`` — the visitor asked something real and the last answer the
-       bot gave was flagged unanswered (#42's flag).
-    4. ``abandoned`` — the visitor never got a single answer, or never wrote
-       anything at all.
-    5. ``resolved`` — the bot answered and nobody needed a human.
+    1. ``escalated`` — ожидался человек: ответил или taken_over (#43, не догадка).
+       Абсолютный приоритет: End chat после просьбы о человеке всё равно escalated.
+    2. ``resolved`` — посетитель сам завершил (#75). End chat сильнее idle-sweep.
+    3. ``no-answer`` — реальный вопрос, последний ответ бота с флагом unanswered (#42).
+    4. ``abandoned`` — ни одного ответа посетителю или пустой диалог.
+    5. ``resolved`` — бот ответил, человек не нужен.
     """
     if snapshot.human_replied_at is not None or snapshot.mode == "human" \
             or snapshot.status == "taken_over":
@@ -147,18 +132,16 @@ async def classify_snapshot(snapshot: SessionSnapshot) -> Optional[Classificatio
     return Classification(outcome="resolved", topic=derive_topic(snapshot))
 
 
-#: The default classifier the scheduler runs.
+#: Классификатор по умолчанию для планировщика.
 DEFAULT_CLASSIFIER: Classifier = classify_snapshot
 
 
 def provider_configured(agent: Optional[Agent]) -> bool:
-    """True when the agent could actually reach a model.
+    """True, если агент реально может достучаться до модели.
 
-    Only model-backed classifiers consult this. The shipped classifier is
-    deterministic and needs no provider, so a fresh install classifies without
-    an LLM key; a *model-backed* classifier installed by a deployment declares
-    ``requires_provider = True`` and the scheduler skips it — logging the reason
-    once, never a traceback per tick — when this returns False.
+    Только model-backed классификаторы. Штатный детерминированный — без провайдера;
+    кастомный с ``requires_provider = True`` пропускается планировщиком с одним
+    логом при False, без traceback на тик.
     """
     if agent is None:
         return False
@@ -168,17 +151,17 @@ def provider_configured(agent: Optional[Agent]) -> bool:
 
 
 def requires_provider(classifier: Classifier) -> bool:
-    """Whether a classifier needs a live provider (opt-in, default False)."""
+    """Нужен ли классификатору живой провайдер (opt-in, по умолчанию False)."""
     return bool(getattr(classifier, "requires_provider", False))
 
 
-# ------------------------------------------------------------- row plumbing
+# --- строки БД для планировщика ---
 
 
 def snapshot_from_rows(
     row: ChatSession, messages: Sequence[ChatMessage]
 ) -> SessionSnapshot:
-    """Freeze a session and its messages into the value the classifier sees."""
+    """Заморозить сессию и сообщения в value object для классификатора."""
     return SessionSnapshot(
         session_db_id=row.id,
         agent_id=row.agent_id,
@@ -200,7 +183,7 @@ def snapshot_from_rows(
 
 
 def classify_candidates_query(cutoff: datetime, limit: int):
-    """The rows a tick may look at: finished, quiet, not yet classified."""
+    """Строки для тика: завершены, тихие, ещё без классификации."""
     return (
         select(ChatSession)
         .where(

@@ -1,15 +1,15 @@
-"""Pause / resume lifecycle and the chat guard (issue #29, backend half).
+"""Жизненный цикл pause/resume и гейт чата (issue #29, бэкенд).
 
-Frozen contract:
-- `POST /api/v1/agents/{id}:pause`  -> is_active False, deleted_at/purge_after NULL,
-  `kb_id` kept, `status == "inactive"`; idempotent.
-- `POST /api/v1/agents/{id}:resume` -> is_active True, `status == "active"`.
-- A soft-deleted agent is 410 on both; `:restore` stays the only way back.
-- `POST /api/v1/chat` on a paused agent -> 403 "Agent is paused"; on a deleted
-  agent -> 410. After resume the same call reaches the API-key 400 again.
-- The SSE error codes are `AGENT_PAUSED` / `AGENT_DELETED`.
-- A paused agent is never the default (`/agent:default`, `/config:public`).
-- `DELETE` still sets a ~7 day purge window and releases the KB.
+Замороженный контракт:
+- `POST /api/v1/agents/{id}:pause`  → is_active False, deleted_at/purge_after NULL,
+  `kb_id` сохраняется, `status == "inactive"`; идемпотентно.
+- `POST /api/v1/agents/{id}:resume` → is_active True, `status == "active"`.
+- Soft-delete → 410 на обоих; назад только `:restore`.
+- `POST /api/v1/chat` на paused-агенте → 403 "Agent is paused"; на deleted → 410.
+  После resume тот же вызов снова доходит до 400 по API-ключу.
+- Коды SSE: `AGENT_PAUSED` / `AGENT_DELETED`.
+- Paused-агент никогда не дефолтный (`/agent:default`, `/config:public`).
+- `DELETE` по-прежнему ставит ~7 дней purge и отвязывает KB.
 """
 
 import json
@@ -135,14 +135,14 @@ async def test_pause_and_resume_refuse_a_deleted_agent(client, default_agent_id)
     assert resumed.status_code == 410, resumed.text
     assert resumed.json()["detail"] == "Agent is deleted"
 
-    # The unchanged restore path is still the one way back.
+    # Неизменённый путь restore по-прежнему единственный возврат.
     restored = await client.post(f"/api/v1/agents/{default_agent_id}:restore")
     assert restored.status_code == 200, restored.text
     assert restored.json()["is_active"] is True
 
 
 async def test_chat_refuses_a_paused_agent_and_serves_after_resume(public_client):
-    """paused -> 403 "Agent is paused"; resumed -> the API-key 400."""
+    """paused → 403 "Agent is paused"; после resume снова 400 по API-ключу."""
     agent_id = await _keyless_agent()
 
     keyless = await public_client.post(
@@ -262,7 +262,7 @@ async def test_delete_still_opens_the_seven_day_window(client, default_agent_id)
 
 
 def test_stream_error_code_map_covers_pause_and_delete():
-    """Unit pin on the SSE mapping helpers; every old mapping stays intact."""
+    """Юнит-пин SSE mapping helpers; старые маппинги на месте."""
     from fastapi import HTTPException
 
     from app.modules.chat.router import get_safe_stream_error_message, get_stream_error_code
@@ -411,7 +411,9 @@ async def test_paused_agent_can_still_unbind(
 async def test_deleted_agent_never_owns_or_blocks_a_kb(
     client, default_agent_id, bound_kb_id
 ):
-    """Deleted (not paused) still releases ownership, even if the row kept kb_id."""
+    """
+Удалённый (не paused) всё равно снимает владение, даже если kb_id в строке.
+    """
     second = await _create_active_agent(client, "Successor")
 
     async with database.AsyncSessionLocal() as session:

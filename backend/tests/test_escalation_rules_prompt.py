@@ -1,26 +1,9 @@
-"""Issue #64 — `agent.escalation_rules` is GONE, and its absence is pinned.
+"""#64 — `escalation_rules` удалён end-to-end.
 
-The field was a prompt layer appended after the procedures block (#43). It is a
-text hint, not a rule engine, so it bought nothing an operator cannot put in
-their persona; it cost a concept to learn. It is deleted end to end: column,
-migration entry, prompt builder, API payload, settings UI.
-
-The assertions here pin the removal three ways:
-
-1. the helper (`build_escalation_rules_block`, `ESCALATION_RULES_HEADER`,
-   `MAX_ESCALATION_RULES_CHARS`) no longer exists on `api.v1.endpoints`, and
-   neither does the column on the model;
-2. a legacy raw-SQL `escalation_rules` value still sitting in a database that
-   predates the drop produces NO escalation header in the assembled prompt —
-   the value is inert, not merely hidden — and the prompt ends at the
-   procedures block;
-3. `PUT /api/v1/agent` carrying the field answers 200 and the field is absent
-   from `GET` — ignored, never rejected with a 500.
-
-Human handoff (escalate / takeover / release / resolve / reopen) and business
-hours are separate features and are untouched (covered by test_handoff.py and
-test_business_hours.py).
+Текстовый слой после procedures; удалены колонка, API, UI. Три проверки:
+хелперов нет; legacy SQL без заголовка; PUT игнорирует поле.
 """
+
 
 import pytest
 from sqlalchemy import select, text
@@ -84,7 +67,7 @@ async def _seed_procedure(client, agent_id: str) -> None:
 # --------------------------------------------- 1. the helper is gone
 
 def test_the_escalation_prompt_builder_is_gone():
-    """`build_escalation_rules_block` and its constants no longer exist."""
+    """`build_escalation_rules_block` и константы удалены."""
     from app.modules.chat import router as endpoints
 
     assert not hasattr(endpoints, "build_escalation_rules_block")
@@ -116,14 +99,14 @@ async def test_a_legacy_escalation_rules_value_produces_no_header(
 
         procedure_marker = "Текущая процедура «退款流程»"
         assert procedure_marker in system_content, "the procedure block is present"
-        # The prompt ends at the procedures block: its last line is the procedure's
+        # Промпт обрывается на блоке procedures: последняя строка — процедуры
         # last step, and NOTHING follows (#64 removed the layer that used to).
         last_line = system_content.rstrip().splitlines()[-1]
         assert last_line == f"2. {TWO_STEPS[-1]['text']}", (
             f"unexpected content after the procedures block: {last_line!r}"
         )
     finally:
-        # The column is not in the Alembic schema. Leaving it would make
+        # Колонки нет в схеме Alembic. Оставить её — значит
         # `alembic check` report drift on the shared test database.
         async with database.AsyncSessionLocal() as db:
             await db.execute(

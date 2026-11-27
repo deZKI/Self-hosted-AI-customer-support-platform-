@@ -1,17 +1,14 @@
 // @vitest-environment jsdom
 /**
- * #74 (console half) — the reply-macro CRUD on the account page.
+ * #74 — CRUD макросов на странице аккаунта.
+ * Макросы воркспейса: `/api/v1/admin/macros*`. Закреплено:
  *
- * The workspace owns its macros, so create / edit / delete all live here against
- * `/api/v1/admin/macros*` (GET/POST/PATCH/DELETE). Pinned:
- *
- *  1. the list renders from `GET /api/v1/admin/macros`;
- *  2. create POSTs `{name, body}` and adds the returned row;
- *  3. edit PATCHes only the changed macro;
- *  4. delete DELETEs that id and removes the row;
- *  5. the caps the API enforces (name 200, body 2500) are printed, and an
- *     over-cap draft is refused client-side instead of eating a 422;
- *  6. an empty name or body is refused before any request.
+ *  1. список из `GET /api/v1/admin/macros`;
+ *  2. create POST `{name, body}` и новая строка;
+ *  3. edit PATCH только изменённого;
+ *  4. delete DELETE и строка исчезает;
+ *  5. лимиты API (200/2500) в UI; переполнение — отказ на клиенте, не 422;
+ *  6. пустое имя/тело — до запроса.
  */
 import React from "react";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
@@ -208,7 +205,7 @@ describe("#74 macro caps", () => {
 		expect(caps).toContain('"count":3');
 		expect(caps).toContain('"max":200');
 		expect(caps).toContain('"max":2500');
-		// The inputs themselves stop at the cap.
+		// Поля обрезаются по лимиту.
 		expect(screen.getByTestId("macro-name-input")).toHaveAttribute(
 			"maxLength",
 			"200",

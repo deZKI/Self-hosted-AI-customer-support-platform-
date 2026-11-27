@@ -1,9 +1,8 @@
-"""URL knowledge source service.
+"""Сервис URL-источников знаний.
 
-Everything in this module is keyed by ``kb_id``: a URL source belongs to a
-knowledge base, and a KB exists with or without an agent bound to it. Agents are
-only *provenance* here (``source_agent_id`` on the derived ``KbDocument``), never
-the scoping key.
+В этом модуле всё ключируется по ``kb_id``: URL-источник принадлежит
+базе знаний; KB существует и без привязанного агента. Агенты здесь только
+provenance (``source_agent_id`` у производного ``KbDocument``), не ключ области.
 """
 
 import asyncio
@@ -18,14 +17,14 @@ import app.core.database as database
 
 logger = logging.getLogger(__name__)
 
-# ========== Diffed refetch helpers (#47) ==========
+# ========== Хелперы diffed refetch (#47) ==========
 
 def url_document_filename(url_id: int) -> str:
-    """The one name a URL-derived document ever gets for a given URL row."""
+    """Единственное имя документа, производного от строки URL."""
     return f"url_{url_id}.txt"
 
 async def _url_document(session, kb_id: str, url_id: int):
-    """Most recent document produced by this URL row (None when never indexed)."""
+    """Последний документ от этой строки URL (None, если не индексировали)."""
     from app.modules.knowledge.models import KbDocument
 
     return (
@@ -44,11 +43,10 @@ async def _url_document(session, kb_id: str, url_id: int):
 async def _drop_stale_url_documents(
     session, kb_id: str, url_id: int, *, keep_doc_id: str
 ) -> int:
-    """Delete every older document (chunks + vectors) for this URL row.
+    """Удалить все старые документы (chunks + векторы) для этой строки URL.
 
-    A changed page "replaces its chunks" rather than accumulating a new copy on
-    every refetch: without this, a daily refetch of a 300-page site left one
-    full duplicate per page per day in the collection.
+    Изменённая страница «заменяет chunks», а не копится при каждом refetch:
+    иначе ежедневный refetch 300 страниц даёт полный дубликат в collection каждый день.
     """
     from app.modules.knowledge.models import KbChunk, KbDocument
     from app.integrations.qdrant.service import QdrantKbService
@@ -73,7 +71,7 @@ async def _drop_stale_url_documents(
     for doc in stale:
         try:
             await qdrant.delete_points_by_doc_id(kb_id, str(doc.id))
-        except Exception as exc:  # the row must still go; log, never raise
+        except Exception as exc:  # строку всё равно удаляем; лог, без raise
             logger.warning(
                 "[URL Refetch] Не удалось удалить векторы устаревшего документа %s: %s",
                 doc.id,
@@ -83,7 +81,7 @@ async def _drop_stale_url_documents(
         await session.delete(doc)
     return len(stale)
 
-# ========== Background Processing Functions ==========
+# ========== Фоновые задачи обработки ==========
 
 async def process_url_refetch(
     *,
@@ -95,20 +93,17 @@ async def process_url_refetch(
     release_lock: bool = True,
     parent_job_id: Optional[str] = None,
 ) -> None:
-    """Background task: refetch URLs and index them into the KB.
+    """Фон: refetch URL и индексация в KB.
 
     Args:
-        kb_id: Knowledge base that owns the URL rows (and the task lock).
-        url_ids: List of URL IDs to refetch, None/empty for all.
-        force: Force refetch even if the content hash hasn't changed.
-        job_id: Task ID for tracking/releasing the lock.
-        source_agent_id: Optional provenance of the ingest, threaded to
-            ``KbDocument.source_agent_id``. ``None`` for KB-page ingests that
-            have no agent behind them.
-        release_lock: Whether to release the task lock on completion. Set to
-            False when called inline from another background task.
-        parent_job_id: Parent job ID to check for cancellation when called
-            from another background task (e.g., from ``process_site_crawl``).
+        kb_id: KB-владелец строк URL (и task lock).
+        url_ids: id URL для refetch; None/пусто — все.
+        force: refetch даже при неизменном hash содержимого.
+        job_id: id задачи для lock/release.
+        source_agent_id: provenance ingest в ``KbDocument.source_agent_id``;
+            ``None`` для ingest со страницы KB без агента.
+        release_lock: снять task lock по завершении; False при вложенном вызове.
+        parent_job_id: родительская job для проверки отмены (напр. из ``process_site_crawl``).
     """
     from app.integrations.redis.task_lock import task_lock
     from app.integrations.crawler.crawler import SiteCrawler
@@ -123,7 +118,7 @@ async def process_url_refetch(
     )
 
     def _is_cancelled() -> bool:
-        """Check if either this job or parent job is cancelled."""
+        """Проверить отмену этой job или родительской."""
         if task_lock.is_cancelled(kb_id, job_id):
             return True
         if parent_job_id and task_lock.is_cancelled(kb_id, parent_job_id):
@@ -131,7 +126,7 @@ async def process_url_refetch(
         return False
 
     try:
-        # Check cancellation before starting
+        # Отмена до старта
         if _is_cancelled():
             logger.info(
                 "[URL Refetch] Задача %s отменена до старта",
@@ -157,7 +152,7 @@ async def process_url_refetch(
 
             workspace_id = int(kb.workspace_id)
 
-            # Build query for URLs to process
+            # Запрос URL для обработки
             query = select(URLSource).where(
                 URLSource.kb_id == kb_id,
                 URLSource.status.in_(["pending", "success", "failed"]),
@@ -178,7 +173,7 @@ async def process_url_refetch(
             processor = KbDocumentProcessor()
 
             for url_source in urls_to_process:
-                # Check cancellation at the start of each iteration
+                # Отмена в начале каждой итерации
                 if _is_cancelled():
                     logger.info(
                         "[URL Refetch] Задача %s отменена, остановка",
@@ -190,7 +185,7 @@ async def process_url_refetch(
                 url = url_source.url
                 url_id = url_source.id
 
-                # Validate URL safety
+                # Проверка безопасности URL
                 safe, reason = validate_url_safe(url)
                 if not safe:
                     logger.warning(
@@ -203,20 +198,19 @@ async def process_url_refetch(
                     await session.commit()
                     continue
 
-                # Update status to fetching
+                # Статус fetching
                 from datetime import datetime, timezone
                 from app.modules.knowledge.models import KbDocument, compute_item_hash
 
                 try:
-                    # Written INSIDE the try on purpose: a failure here used to
-                    # escape to the outer handler and leave the row stuck in
-                    # "fetching" with last_error NULL, which neither the catch-all
-                    # nor the recurring pass retries.
+                    # Commit внутри try намеренно: сбой раньше уходил во внешний
+                    # handler и оставлял строку в «fetching» с last_error NULL —
+                    # ни catch-all, ни периодический проход её не ретраят.
                     url_source.status = "fetching"
                     url_source.last_fetch_at = datetime.now(timezone.utc)
                     await session.commit()
 
-                    # Fetch URL content
+                    # Загрузка содержимого URL
                     page_result = await crawler.crawl_single_page(url)
 
                     if page_result.error:
@@ -231,10 +225,9 @@ async def process_url_refetch(
                         await session.commit()
                         continue
 
-                    # #47 diffed refetch: key on the *normalised* text that was
-                    # actually indexed, not on the payload the fetcher returned.
-                    # An unchanged page bumps `last_fetched_at` and nothing else —
-                    # zero parse, zero chunk, zero embedding calls.
+                    # #47 diffed refetch: ключ по *нормализованному* тексту,
+                    # который реально проиндексирован, а не по сырому ответу crawler.
+                    # Без изменений — только `last_fetched_at`, без parse/chunk/embed.
                     from app.modules.knowledge.models import compute_content_hash
 
                     content_hash = compute_content_hash(page_result.content or "")
@@ -258,7 +251,7 @@ async def process_url_refetch(
                         await session.commit()
                         continue
 
-                    # Update URL source with fetched content
+                    # Обновить URLSource загруженным контентом
                     url_source.title = page_result.title
                     url_source.content = page_result.content
                     url_source.content_hash = content_hash
@@ -269,7 +262,7 @@ async def process_url_refetch(
                     }
                     await session.commit()
 
-                    # Check cancellation before indexing
+                    # Отмена перед индексацией
                     if _is_cancelled():
                         logger.info(
                             "[URL Refetch] Задача %s отменена перед индексацией %s",
@@ -279,8 +272,8 @@ async def process_url_refetch(
                         )
                         return
 
-                    # Index to KB: Create a virtual document for the URL content
-                    # This uses the existing document processing pipeline
+                    # Индекс в KB: виртуальный документ для контента URL
+                    # через существующий pipeline обработки документов
                     doc = await processor.create_document_record(
                         workspace_id,
                         kb_id,
@@ -289,7 +282,7 @@ async def process_url_refetch(
                         source_agent_id=source_agent_id,
                         db=session,
                     )
-                    # Store content as a file for processing
+                    # Контент на диск для pipeline
                     doc_content = page_result.content or ""
                     doc_content_bytes = doc_content.encode("utf-8")
                     storage_path = processor.save_uploaded_file(
@@ -297,7 +290,7 @@ async def process_url_refetch(
                     )
                     object.__setattr__(doc, "storage_path", storage_path)
                     object.__setattr__(doc, "file_type", "txt")
-                    # Store URL metadata for retrieval display
+                    # Метаданные URL для отображения в retrieval
                     object.__setattr__(doc, "metadata_json", {
                         "source_type": "url",
                         "source_url": url,
@@ -305,25 +298,22 @@ async def process_url_refetch(
                     })
                     await session.commit()
 
-                    # Stamp the diff key before indexing so a crash mid-embed
-                    # cannot leave "text stored, hash NULL" and re-embed forever.
+                    # item_hash до индексации: сбой mid-embed не оставит
+                    # «текст есть, hash NULL» и вечный re-embed.
                     object.__setattr__(doc, "item_hash", item_hash)
                     await session.commit()
 
-                    # Process the document (chunk, embed, upsert to Qdrant)
+                    # Обработка документа (chunk, embed, upsert в Qdrant)
                     await processor.process_document(str(doc.id), kb_id)
 
-                    # Critical: Commit/expire session to see changes from process_document's
-                    # separate session. Without this, the re-query below returns stale data
-                    # due to SQLAlchemy's identity map caching.
+                    # Commit, чтобы увидеть изменения из отдельной сессии
+                    # process_document; иначе identity map отдаст устаревшие данные.
                     await session.commit()
 
-                    # Re-fetch document to check actual processing status
-                    # (process_document catches exceptions internally and sets status="error").
-                    # `populate_existing` is REQUIRED: the session is built with
-                    # expire_on_commit=False, so the identity map would otherwise hand back
-                    # the row as it was BEFORE process_document's own session wrote to it —
-                    # which read as status="pending" and left every URL is_indexed=False.
+                    # Повторно прочитать статус (process_document ловит ошибки и ставит error).
+                    # `populate_existing` обязателен: при expire_on_commit=False identity map
+                    # иначе вернёт строку до записи из сессии process_document —
+                    # status=pending и is_indexed=False у всех URL.
                     doc_result = await session.execute(
                         select(KbDocument)
                         .where(KbDocument.id == doc.id, KbDocument.kb_id == kb_id)
@@ -331,12 +321,11 @@ async def process_url_refetch(
                     )
                     updated_doc = doc_result.scalar_one_or_none()
 
-                    # Only mark as indexed if document processing succeeded
+                    # is_indexed только при успешной обработке документа
                     if updated_doc and getattr(updated_doc, "status", None) == "ready":
                         url_source.is_indexed = True
-                        # A changed page replaces its chunks: the old vector
-                        # points are gone before the new ones land, so retrieval
-                        # never mixes two versions of the same page.
+                        # Новая версия страницы заменяет chunks: старые векторы
+                        # удалены до появления новых — retrieval не смешивает версии.
                         await _drop_stale_url_documents(
                             session, kb_id, url_id, keep_doc_id=str(doc.id)
                         )
@@ -396,11 +385,9 @@ async def _store_crawl_error(
     start_url: str,
     error_msg: str,
 ) -> None:
-    """Store a crawl error as a URLSource record so the frontend can display it.
+    """Сохранить ошибку crawl в URLSource для отображения во фронте.
 
-    Uses upsert semantics: if a URLSource with the same normalized URL already
-    exists for this KB (e.g. from a previous failed crawl), update its error
-    message. Otherwise create a new record.
+    Upsert: при том же normalized URL — обновить `last_error`, иначе новая строка.
     """
     import sqlalchemy as sa
 
@@ -435,15 +422,15 @@ async def process_site_crawl(
     job_id: str,
     source_agent_id: Optional[str] = None,
 ):
-    """Background task: crawl site and index pages into one KB.
+    """Фон: crawl сайта и индексация страниц в одну KB.
 
     Args:
-        kb_id: Knowledge base that owns the crawl (and the task lock).
-        start_url: Starting URL for crawl.
-        max_depth: Maximum crawl depth.
-        max_pages: Maximum pages to crawl.
-        job_id: Task ID for tracking.
-        source_agent_id: Optional provenance threaded to the derived documents.
+        kb_id: KB-владелец crawl (и task lock).
+        start_url: Стартовый URL.
+        max_depth: Максимальная глубина.
+        max_pages: Максимум страниц.
+        job_id: id задачи.
+        source_agent_id: provenance для производных документов.
     """
     from app.integrations.redis.task_lock import task_lock
     from app.integrations.crawler.crawler import SiteCrawler
@@ -458,7 +445,7 @@ async def process_site_crawl(
     )
 
     try:
-        # Check cancellation before starting
+        # Отмена до старта
         if task_lock.is_cancelled(kb_id, job_id):
             logger.info(
                 "[Site Crawl] Задача %s отменена до старта",
@@ -467,7 +454,7 @@ async def process_site_crawl(
             )
             return
 
-        # Validate start URL
+        # Валидация стартового URL
         safe, reason = validate_url_safe(start_url)
         if not safe:
             logger.error(
@@ -484,7 +471,7 @@ async def process_site_crawl(
                 await session.commit()
             return
 
-        # Check cancellation before crawling
+        # Отмена до crawl
         if task_lock.is_cancelled(kb_id, job_id):
             logger.info(
                 "[Site Crawl] Задача %s отменена до обхода",
@@ -501,7 +488,7 @@ async def process_site_crawl(
             should_cancel=lambda: task_lock.is_cancelled(kb_id, job_id),
         )
 
-        # Check cancellation after crawling
+        # Отмена после crawl
         if task_lock.is_cancelled(kb_id, job_id):
             logger.info(
                 "[Site Crawl] Задача %s отменена после обхода",
@@ -517,12 +504,11 @@ async def process_site_crawl(
             extra={"event": "knowledge.site_crawl.discovered", "job_id": job_id, "kb_id": kb_id, "results_count": len(results)},
         )
 
-        # Filter to pages with actual content
+        # Только страницы с контентом
         valid_pages = [p for p in results if not p.error and p.url]
 
-        # Deduplicate by normalized URL to prevent UNIQUE constraint violations.
-        # Required because autoflush=False means pending inserts aren't visible
-        # to SELECTs, so check-then-insert fails for within-batch duplicates.
+        # Dedupe по normalized URL — иначе UNIQUE.
+        # При autoflush=False pending INSERT не видны SELECT — дубликаты в batch.
         seen_norms: set[str] = set()
         deduped_pages = []
         for page in valid_pages:
@@ -532,18 +518,18 @@ async def process_site_crawl(
                 deduped_pages.append(page)
         valid_pages = deduped_pages
 
-        # Create URLSource records for discovered pages
+        # Создать URLSource для найденных страниц
         async with database.AsyncSessionLocal() as session:
             created_count = 0
             for page in valid_pages:
-                # Check cancellation during URL record creation
+                # Отмена при создании записей URL
                 if task_lock.is_cancelled(kb_id, job_id):
                     logger.info(
                         "[Site Crawl] Задача %s отменена при создании URL",
                         job_id,
                         extra={"event": "knowledge.site_crawl.cancelled", "job_id": job_id, "kb_id": kb_id},
                     )
-                    # Commit any records created so far
+                    # Закоммитить уже созданные записи
                     try:
                         await session.commit()
                     except IntegrityError:
@@ -570,7 +556,7 @@ async def process_site_crawl(
                 session.add(url_source)
                 created_count += 1
 
-            # If no pages were discovered, store an error so the frontend can display it
+            # Нет страниц — сохранить ошибку для UI
             if created_count == 0:
                 error_msg = (
                     f"No pages discovered from {start_url}. "
@@ -580,7 +566,7 @@ async def process_site_crawl(
                 )
                 await _store_crawl_error(session, kb_id, start_url, error_msg)
 
-            # Commit with IntegrityError safety net (defensive against race conditions)
+            # Commit с подстраховкой IntegrityError (гонки)
             try:
                 await session.commit()
             except IntegrityError as e:
@@ -589,14 +575,14 @@ async def process_site_crawl(
                     "[Site Crawl] IntegrityError при commit (дубликаты URL, некритично): %s",
                     safe_error_message(e),
                 )
-                # Duplicates are skipped — the crawl is still successful
+                # Дубликаты пропущены — crawl всё равно успешен
             logger.info(
                 "[Site Crawl] Создано %s записей URL",
                 created_count,
                 extra={"event": "knowledge.site_crawl.urls_created", "job_id": job_id, "kb_id": kb_id, "results_count": created_count},
             )
 
-        # Check cancellation before indexing
+        # Отмена перед индексацией
         if task_lock.is_cancelled(kb_id, job_id):
             logger.info(
                 "[Site Crawl] Задача %s отменена перед индексацией",
@@ -605,7 +591,7 @@ async def process_site_crawl(
             )
             return
 
-        # Trigger refetch to index all discovered URLs (only if we found pages)
+        # Refetch для индексации (только если есть страницы)
         if valid_pages:
             await process_url_refetch(
                 kb_id=kb_id,
@@ -658,13 +644,13 @@ async def process_index_rebuild(
     job_id: str,
     source_agent_id: Optional[str] = None,
 ):
-    """Background task: rebuild the index of one KB.
+    """Фон: пересборка индекса одной KB.
 
     Args:
-        kb_id: Knowledge base to rebuild.
-        force: Force rebuild (clear existing index).
-        job_id: Task ID for tracking.
-        source_agent_id: Optional provenance threaded to the derived documents.
+        kb_id: KB для rebuild.
+        force: принудительно (очистить существующий индекс).
+        job_id: id задачи.
+        source_agent_id: provenance для производных документов.
     """
     from app.integrations.redis.task_lock import task_lock
     from app.integrations.qdrant.service import QdrantKbService, get_embedding_dimension
@@ -693,7 +679,7 @@ async def process_index_rebuild(
                 )
                 return
 
-            # If force=True, clear existing Qdrant data
+            # force=True — очистить Qdrant
             if force:
                 logger.info(
                     "[Index Rebuild] Очистка существующего индекса KB %s",
@@ -710,7 +696,7 @@ async def process_index_rebuild(
                 await qdrant.delete_collection(kb_id)
                 await qdrant.ensure_collection(kb_id, dimension)
 
-                # Reset is_indexed flag for all URLs
+                # Сброс is_indexed у всех URL
                 result = await session.execute(
                     select(URLSource).where(URLSource.kb_id == kb_id)
                 )
@@ -718,7 +704,7 @@ async def process_index_rebuild(
                     url_source.is_indexed = False
                 await session.commit()
 
-        # Trigger refetch to reindex all URLs
+        # Refetch для переиндексации всех URL
         await process_url_refetch(
             kb_id=kb_id,
             url_ids=None,
@@ -745,25 +731,21 @@ async def process_index_rebuild(
         await task_lock.release_task(kb_id, job_id)
 
 async def repair_url_indexed_status(kb_id: str) -> dict:
-    """Repair is_indexed status for URLs by checking the matching KbDocument.
+    """Починить is_indexed у URL по соответствующему KbDocument.
 
-    This fixes the issue where URLs have status="success" but is_indexed=False
-    due to a session isolation bug in process_url_refetch.
-
-    For each URL with status="success" and is_indexed=False, it finds the
-    corresponding KbDocument (filename=url_{url_id}.txt in the same KB) and sets
-    is_indexed=True if the document status is "ready".
+    Исправляет success + is_indexed=False из-за изоляции сессий в process_url_refetch.
+    Для каждой такой строки ищет KbDocument ``url_{url_id}.txt`` и ставит is_indexed=True при ``ready``.
 
     Args:
-        kb_id: The knowledge base whose URL rows are repaired
+        kb_id: KB, чьи URL-строки чинятся
 
     Returns:
-        Dict with repair stats: {"fixed": int, "already_correct": int, "errors": int}
+        Статистика: ``{"fixed", "already_correct", "errors"}``
     """
     from app.modules.knowledge.models import KbDocument
 
     async with database.AsyncSessionLocal() as session:
-        # Get all URLs for this KB with status="success" but is_indexed=False
+        # URL success, но is_indexed=False
         stmt = select(URLSource).where(
             URLSource.kb_id == kb_id,
             URLSource.status == "success",
@@ -778,7 +760,7 @@ async def repair_url_indexed_status(kb_id: str) -> dict:
 
         for url_source in urls_to_fix:
             try:
-                # Find the corresponding KbDocument (filename=url_{url_id}.txt)
+                # Соответствующий KbDocument (filename=url_{url_id}.txt)
                 doc_filename = f"url_{url_source.id}.txt"
                 doc_stmt = select(KbDocument).where(
                     KbDocument.filename == doc_filename,
@@ -792,14 +774,14 @@ async def repair_url_indexed_status(kb_id: str) -> dict:
                     fixed += 1
                     logger.debug("[Repair] Исправлен URL %s: is_indexed=True", url_source.id)
                 elif doc and getattr(doc, "status", None) == "error":
-                    # Document processing failed, keep is_indexed=False
+                    # Обработка failed — is_indexed=False
                     errors += 1
                     logger.warning(
                         "[Repair] URL %s: документ в статусе error, is_indexed=False",
                         url_source.id,
                     )
                 elif not doc:
-                    # No document found - this shouldn't happen for success URLs
+                    # Документа нет — для success URL не ожидается
                     errors += 1
                     logger.warning(
                         "[Repair] KbDocument не найден для URL %s (filename=%s)",
@@ -807,7 +789,7 @@ async def repair_url_indexed_status(kb_id: str) -> dict:
                         doc_filename,
                     )
                 else:
-                    # Document exists but not ready yet (processing)
+                    # Документ есть, но ещё не ready
                     logger.debug(
                         "[Repair] URL %s: документ status=%s, is_indexed=False",
                         url_source.id,
@@ -824,7 +806,7 @@ async def repair_url_indexed_status(kb_id: str) -> dict:
 
         await session.commit()
 
-        # Also check URLs that are already correctly marked as indexed
+        # Уже корректно проиндексированные URL (для статистики)
         correct_stmt = select(URLSource).where(
             URLSource.kb_id == kb_id,
             URLSource.status == "success",

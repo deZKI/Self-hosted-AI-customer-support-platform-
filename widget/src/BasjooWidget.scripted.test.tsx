@@ -1,13 +1,9 @@
 /**
- * #60 — the widget says "answered from a saved FAQ" ONLY when a curated pair
- * actually answered.
+ * #60 — «ответ из сохранённого FAQ» показываем только при реальном попадании в пару.
  *
- * The `done` event carries `mode: 'scripted'` for two very different outcomes:
- *   - a keyword hit    → `matched_by: 'keyword'`, the pair's own answer;
- *   - a miss           → `matched_by: null`, the operator's `restricted_reply`.
- * Both are scripted (no model was called), but only the first is an answer from
- * the FAQ. Labelling the apology as "answered from a saved FAQ" would tell the
- * visitor something untrue, so `matched_by` is the discriminator.
+ * В `done` при `mode: 'scripted'` два исхода: keyword → ответ пары;
+ * промах → `restricted_reply`. Модель не вызывалась в обоих случаях, но FAQ —
+ * только при keyword. Различитель — `matched_by`.
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
@@ -168,7 +164,7 @@ describe('BasjooWidget scripted FAQ notice (#60)', () => {
     await sendOne(widget);
 
     expect(document.querySelector('.basjoo-scripted')).toBeNull();
-    // The apology itself still reached the visitor.
+    // Извинение посетителю всё равно доходит.
     expect(document.querySelector('.basjoo-messages')?.textContent).toContain(
       'Here is your answer.',
     );

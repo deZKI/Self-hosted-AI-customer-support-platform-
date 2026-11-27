@@ -1,11 +1,11 @@
-"""Curated Q&A index (#39): a separate collection, searched with the raw message.
+"""Кураторский индекс Q&A (#39): отдельная collection, поиск по сырому сообщению.
 
-A pair is not a `KbDocument`. It is embedded alone and searched on its own index,
-so a near-miss is never diluted by the rest of the site's chunks, and a hit can be
-injected above the ordinary `[来源N]` passages with "prefer this answer".
+Пара — не `KbDocument`. Эмбеддится отдельно и ищется в своём индексе, чтобы
+near-miss не размывался чанками сайта; hit можно вставить выше обычных
+пассажей `[source N]` с приоритетом «предпочесть этот ответ».
 
-Everything vector-shaped goes through `QdrantKbService` — there is no second
-Qdrant client in the codebase on purpose.
+Всё векторное идёт через `QdrantKbService` — второго Qdrant-клиента в коде нет
+намеренно.
 """
 
 import hashlib
@@ -25,22 +25,21 @@ from app.integrations.qdrant.service import QdrantKbService
 
 logger = logging.getLogger(__name__)
 
-# A curated pair only earns a prompt slot when it is a real match; 0.75 is the
-# product default (a near-miss would outrank every ordinary chunk otherwise).
+# Слот в промпте — только при реальном матче; 0.75 — дефолт (иначе near-miss бьёт все chunks).
 QA_SIMILARITY_THRESHOLD = 0.75
 QA_SEARCH_LIMIT = 3
 
 def qa_embedding_hash(text: str) -> str:
-    """sha256 of the text actually sent to the provider (used to skip re-embedding)."""
+    """sha256 текста, ушедшего провайдеру (пропуск повторного embed)."""
     return hashlib.sha256((text or "").encode("utf-8")).hexdigest()
 
 async def embed_qa_texts(
     kb: KnowledgeBase | None, texts: list[str]
 ) -> list[list[float]]:
-    """Embed *texts* with the KB's own model/base URL/key.
+    """Эмбеддинг *texts* моделью/base URL/ключом KB.
 
-    Thin wrapper over `DocumentParser.embed_texts` so the Q&A index can never
-    drift onto a different provider than the KB that owns it.
+    Обёртка над `DocumentParser.embed_texts`, чтобы Q&A-индекс не уехал
+    на другой провайдер, чем у владеющей KB.
     """
     if not kb or not texts:
         return []
@@ -65,11 +64,10 @@ class QaService:
         return await db.scalar(select(KnowledgeBase).where(KnowledgeBase.id == kb_id))
 
     async def sync_item(self, item: QaItem, db: AsyncSession) -> None:
-        """Embed the question and upsert ONE point in ``qa_<hex>``.
+        """Embed вопроса и upsert одной точки в ``qa_<hex>``.
 
-        `enabled=False` deletes the point instead. The embedding call is skipped
-        while `embedding_hash` still matches the question, so an answer-only edit
-        costs no provider round trip.
+        `enabled=False` — удаление точки. Пропуск embed при совпадении `embedding_hash` с вопросом:
+        правка только ответа без round-trip к провайдеру.
         """
         kb = await self._load_kb(db, item.kb_id)
         if not kb:
@@ -82,12 +80,12 @@ class QaService:
 
         new_hash = qa_embedding_hash(item.question)
         if item.embedding_hash == new_hash and item.embedding_hash is not None:
-            # The vector is already in Qdrant; only the payload can have changed.
+            # Вектор в Qdrant; мог измениться только payload.
             if await self.qdrant.set_qa_payload(
                 item.kb_id, item.id, _qa_payload(item)
             ):
                 return
-            # Point/collection missing (e.g. KB reset) — fall through and rebuild.
+            # Нет точки/collection (reset KB) — пересборка ниже.
 
         vectors = await embed_qa_texts(kb, [item.question])
         if not vectors:
@@ -106,7 +104,7 @@ class QaService:
         item.embedding_hash = new_hash
 
     async def delete_item(self, item: QaItem, db: AsyncSession) -> None:
-        """Remove one pair's point. Never raises into the caller's transaction."""
+        """Удалить точку пары; исключения не пробрасываются в транзакцию вызывающего."""
         await self.qdrant.delete_qa_point(item.kb_id, item.id)
 
     async def search(
@@ -116,11 +114,10 @@ class QaService:
         threshold: float = QA_SIMILARITY_THRESHOLD,
         limit: int = QA_SEARCH_LIMIT,
     ) -> list[dict[str, Any]]:
-        """Search one KB's curated index with the visitor's raw phrasing.
+        """Поиск в кураторском индексе KB по сырой фразе посетителя.
 
-        Returns ``[{"qa_id", "question", "answer", "score"}]`` above *threshold*.
-        An embedding/search failure is logged and reported as "no hits" — the chat
-        path must never fail because the Q&A index is unreachable.
+        Returns: ``[{"qa_id", "question", "answer", "score"}]`` выше *threshold*.
+        Ошибка embed/поиска — лог и «нет хитов»; chat не падает из-за Q&A.
         """
         if not kb_id or not (query or "").strip():
             return []
@@ -155,7 +152,7 @@ class QaService:
         return results[:limit]
 
     async def record_hit(self, qa_id: str, db: AsyncSession) -> None:
-        """Count one served pair: ``hits += 1`` and stamp ``last_hit_at``."""
+        """Учёт выдачи пары: ``hits += 1`` и ``last_hit_at``."""
         item = await db.get(QaItem, qa_id)
         if not item:
             return
@@ -164,11 +161,9 @@ class QaService:
         await db.commit()
 
     async def max_items_reached(self, workspace_id: int, db: AsyncSession) -> bool:
-        """True when the workspace's real `qa_items` count reached its quota.
+        """True, если фактическое число `qa_items` в workspace достигло квоты.
 
-        `WorkspaceQuota.max_qa_items` used to be read as a *file* cap; it now
-        counts curated pairs, computed from the rows rather than a counter column
-        that a background job would have to keep in sync.
+        `max_qa_items` — лимит пар, считается по строкам, не по колонке-счётчику.
         """
         quota = await db.scalar(
             select(WorkspaceQuota).where(

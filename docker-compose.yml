@@ -1,22 +1,21 @@
 # ============================================
-# Basjoo Docker Compose 配置
-# 使用 Profile 区分环境：
-#   - 生产: docker compose --profile prod up -d
-#   - 开发: docker compose --profile dev up -d
+# Docker Compose для Basjoo / AI Assistant
+# Профили окружений:
+#   - production: docker compose --profile prod up -d
+#   - разработка: docker compose --profile dev up -d
 # ============================================
 
-# Pinned on purpose. Without it the project name comes from the checkout
-# directory, so the same compose file started from a worktree (`basjoo-ui`) or
-# any other copy creates a second, empty set of volumes — `backend-data` becomes
-# `basjoo-ui_backend-data` and the instance looks like it lost every admin
-# account. Keep this in sync with the deployed directory name; override with
-# `-p` only when you really want a separate stack.
+# Имя проекта зафиксировано специально. Без него Compose берёт имя из каталога
+# checkout: тот же файл, запущенный из worktree (`basjoo-ui`) или другой копии,
+# создаёт второй пустой набор томов — `backend-data` становится
+# `basjoo-ui_backend-data`, и кажется, что пропали все админ-аккаунты.
+# Держите имя в синхроне с каталогом деплоя; `-p` — только для отдельного стека.
 
 name: basjoo
 
 services:
   # ============================================
-  # 基础设施服务 (所有环境共用)
+  # Инфраструктура (общая для всех профилей)
   # ============================================
   postgres:
     image: postgres:16.6
@@ -91,7 +90,7 @@ services:
     networks:
       - basjoo-network
     healthcheck:
-      # Qdrant image has bash but no curl; probe /readyz via bash TCP.
+      # В образе Qdrant есть bash, но нет curl; /readyz через bash TCP.
       test:
         - CMD
         - bash
@@ -106,11 +105,11 @@ services:
     profiles: ["prod", "dev"]
 
   # ============================================
-  # Self-hosted embedding provider (the `local` KB embedding provider)
-  # OpenAI-compatible /v1/embeddings on port 80, no API key. Only reachable from
-  # basjoo-network. There is deliberately NO `depends_on: local-embed` on the
-  # backend: a failed model download must not block the app from starting — the
-  # example seed probes it lazily and self-heals on the next login.
+  # Self-hosted провайдер эмбеддингов (`local` в KB)
+  # OpenAI-совместимый /v1/embeddings на порту 80, без API-ключа.
+  # Доступен только из basjoo-network. Намеренно нет `depends_on: local-embed`
+  # у backend: сбой загрузки модели не должен блокировать старт приложения —
+  # seed-пример опрашивает сервис лениво и самовосстанавливается при следующем входе.
   # ============================================
   local-embed:
     image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.8
@@ -131,8 +130,8 @@ services:
     restart: unless-stopped
     profiles: ["prod", "dev"]
     healthcheck:
-      # TEI cpu-1.8 ships bash but no wget (curl does exist); probe /health via bash TCP,
-      # same style as the qdrant healthcheck above. Verified against a live TEI: exit 0.
+      # TEI cpu-1.8: bash есть, wget нет (curl есть); /health через bash TCP,
+      # как у qdrant выше. Проверено на живом TEI: exit 0.
       test:
         - CMD
         - bash
@@ -146,25 +145,25 @@ services:
       retries: 20
       start_period: 120s
 
-  # Fetcher microservice — runs crawl4ai (AsyncWebCrawler, headless Chromium).
-  # Directory/env names still say `scrapling` (deployment-coupled); the container is `basjoo-crawler`.
+  # Микросервис загрузки страниц — crawl4ai (AsyncWebCrawler, headless Chromium).
+  # Имена каталога/env по-прежнему `scrapling` (связано с деплоем); контейнер — `basjoo-crawler`.
   scrapling-service:
     build:
       context: ./scrapling-service
       dockerfile: Dockerfile
       args:
-        # Override when a proxy mangles deb.debian.org (see .env.example).
+        # Переопределите, если proxy ломает deb.debian.org (см. .env.example).
         DEBIAN_MIRROR: ${DEBIAN_MIRROR:-http://deb.debian.org}
     container_name: basjoo-crawler
     restart: unless-stopped
-    # Chromium needs far more than the default 64 MB /dev/shm.
+    # Chromium нужно заметно больше 64 MB /dev/shm по умолчанию.
     shm_size: 512mb
     environment:
-      # Same switch as the backend (see services/url_safety.py). Off by default.
+      # Тот же переключатель, что у backend (см. services/url_safety.py). По умолчанию выкл.
       - SSRF_PROTECTION_ENABLED=${SSRF_PROTECTION_ENABLED:-false}
-      # Comma-separated proxy IPs/CIDRs whose forwarded headers may be believed.
-      # Defaults to the docker bridge range: the backend is only reachable through
-      # nginx in this stack, and that keeps per-visitor buckets working out of the box.
+      # IP/CIDR прокси через запятую, чьим forwarded-заголовкам можно доверять.
+      # По умолчанию — диапазон docker bridge: backend доступен только через
+      # nginx в этом стеке, и per-visitor бакеты лимитера работают «из коробки».
       - TRUSTED_PROXY_IPS=${TRUSTED_PROXY_IPS:-172.16.0.0/12}
       - CRAWL4AI_NO_CLOUD_NOTICE=1
     networks:
@@ -174,13 +173,13 @@ services:
       interval: 15s
       timeout: 5s
       retries: 3
-      # The first browser launch is slow; no mem_limit on purpose (a 1.5 GB cap
-      # made crawls fail silently).
+      # Первый запуск браузера медленный; mem_limit намеренно нет (лимит 1.5 GB
+      # приводил к тихим сбоям crawl).
       start_period: 60s
     profiles: ["prod", "dev"]
 
   # ============================================
-  # 生产环境服务
+  # Production-сервисы
   # ============================================
   backend-prod:
     build:
@@ -204,7 +203,7 @@ services:
       - SECRET_KEY_FILE=${SECRET_KEY_FILE:-/app/data/.secret_key}
       - DEFAULT_AGENT_ID=${DEFAULT_AGENT_ID:-}
       - REQUIRE_SECRET_KEY=${REQUIRE_SECRET_KEY:-true}
-      # #40: the address visitors reach. Empty = trust nginx's forwarded headers.
+      # #40: адрес, по которому заходят посетители. Пусто = доверять forwarded-заголовкам nginx.
       - PUBLIC_BASE_URL=${PUBLIC_BASE_URL:-}
       - "ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-}"
       - "ALLOWED_METHODS=${ALLOWED_METHODS:-GET,POST,PUT,DELETE,OPTIONS}"
@@ -220,9 +219,9 @@ services:
       - LOG_LEVEL=INFO
       - SCRAPLING_SERVICE_URL=http://scrapling-service:8001
       - SSRF_PROTECTION_ENABLED=${SSRF_PROTECTION_ENABLED:-false}
-      # Comma-separated proxy IPs/CIDRs whose forwarded headers may be believed.
-      # Defaults to the docker bridge range: the backend is only reachable through
-      # nginx in this stack, and that keeps per-visitor buckets working out of the box.
+      # IP/CIDR прокси через запятую, чьим forwarded-заголовкам можно доверять.
+      # По умолчанию — диапазон docker bridge: backend доступен только через
+      # nginx в этом стеке, и per-visitor бакеты лимитера работают «из коробки».
       - TRUSTED_PROXY_IPS=${TRUSTED_PROXY_IPS:-172.16.0.0/12}
     volumes:
       - backend-data:/app/data
@@ -308,7 +307,7 @@ services:
     profiles: ["prod"]
 
   # ============================================
-  # 开发环境服务
+  # Dev-сервисы
   # ============================================
   backend-dev:
     build:
@@ -331,7 +330,7 @@ services:
       - SECRET_KEY=${SECRET_KEY:-dev-secret-key}
       - SECRET_KEY_FILE=${SECRET_KEY_FILE:-/app/data/.secret_key}
       - DEFAULT_AGENT_ID=${DEFAULT_AGENT_ID:-}
-      # #40: same knob as prod; empty here because the dev backend is reached directly.
+      # #40: тот же параметр, что в prod; пусто, т.к. в dev backend доступен напрямую.
       - PUBLIC_BASE_URL=${PUBLIC_BASE_URL:-}
       - ALLOWED_ORIGINS=*
       - ALLOWED_METHODS=GET,POST,PUT,DELETE,OPTIONS
@@ -347,9 +346,9 @@ services:
       - LOG_LEVEL=DEBUG
       - SCRAPLING_SERVICE_URL=http://scrapling-service:8001
       - SSRF_PROTECTION_ENABLED=${SSRF_PROTECTION_ENABLED:-false}
-      # Comma-separated proxy IPs/CIDRs whose forwarded headers may be believed.
-      # Defaults to the docker bridge range: the backend is only reachable through
-      # nginx in this stack, and that keeps per-visitor buckets working out of the box.
+      # IP/CIDR прокси через запятую, чьим forwarded-заголовкам можно доверять.
+      # По умолчанию — диапазон docker bridge: backend доступен только через
+      # nginx в этом стеке, и per-visitor бакеты лимитера работают «из коробки».
       - TRUSTED_PROXY_IPS=${TRUSTED_PROXY_IPS:-172.16.0.0/12}
     volumes:
       - backend-data:/app/data
@@ -443,7 +442,7 @@ services:
           action: rebuild
 
   # ============================================
-  # Widget cross-origin test host services
+  # Хосты для cross-origin тестов виджета
   # ============================================
   allowed-host:
     image: nginx:alpine
@@ -471,7 +470,7 @@ services:
     networks:
       - basjoo-network
 
-  # Widget test hosts (prod profile)
+  # Хосты виджета (профиль prod)
   allowed-host-prod:
     image: nginx:alpine
     container_name: basjoo-allowed-host-prod

@@ -1,13 +1,12 @@
-"""Tests for KB indexing diagnostics gap.
+"""Диагностика индексации БЗ (пробел в API).
 
-Exposes the gap where URL/file list responses do not expose enough 
-processor/indexing diagnostics for frontend to understand:
-1. When fetch succeeds but KB processing fails
-2. When a URL/file is still being processed vs fetch complete
-3. What the actual processor error message is
+Ответы списков URL/файлов не отдают достаточно диагностики процессора,
+чтобы фронт понимал:
+1. fetch успешен, но обработка KB упала
+2. URL/файл ещё обрабатывается vs fetch завершён
+3. текст ошибки процессора
 
-These tests are intentionally RED - they document the expected behavior
-that the current API does not provide.
+Тесты намеренно RED — фиксируют ожидаемое поведение, которого в API пока нет.
 """
 
 from unittest.mock import patch, AsyncMock
@@ -36,7 +35,7 @@ async def test_url_list_exposes_indexing_error_when_fetch_succeeds_but_processin
     import uuid
 
     async with database.AsyncSessionLocal() as session:
-        # Ensure agent has KB
+        # У агента должна быть БЗ
         result = await session.execute(
             select(Agent).where(Agent.id == default_agent_id)
         )
@@ -55,16 +54,16 @@ async def test_url_list_exposes_indexing_error_when_fetch_succeeds_but_processin
             agent.kb_id = kb.id
         kb_id = agent.kb_id
 
-        # Create URL source: fetch succeeded but not indexed
+        # Создать URL source: fetch succeeded but not indexed
         url_source = URLSource(
             kb_id=kb_id,
             url="https://example.com/fetch-ok-process-fail",
             normalized_url="https://example.com/fetch-ok-process-fail",
             status="success",  # Fetch succeeded
-            is_indexed=False,  # But indexing failed
+            is_indexed=False,  # Но индексация упала
             title="Fetch OK Process Fail",
             content="Content was fetched successfully",
-            last_error=None,  # No fetch error
+            last_error=None,  # Нет ошибки fetch
         )
         session.add(url_source)
         await session.flush()
@@ -136,7 +135,7 @@ async def test_url_list_shows_indexing_status_distinct_from_fetch_status(
         agent = result.scalar_one()
         assert agent.kb_id, "the default test agent is bound to a knowledge base"
 
-        # Create URL: fetch success, is_indexed=False (processing in progress)
+        # Создать URL: fetch success, is_indexed=False (processing in progress)
         url_source = URLSource(
             kb_id=agent.kb_id,
             url="https://example.com/processing-test",
@@ -165,7 +164,7 @@ async def test_url_list_shows_indexing_status_distinct_from_fetch_status(
         "'pending'|'processing'|'ready'|'error' to show actual KB processing state"
     )
     
-    # The current boolean is_indexed doesn't distinguish between:
+    # Текущий boolean is_indexed не различает:
     # - "still being processed" (is_indexed=False, eventually will be True)
     # - "processing failed" (is_indexed=False, will stay False until fixed)
     assert url_item["indexing_status"] in ["pending", "processing", "ready", "error"], (
@@ -177,10 +176,12 @@ async def test_url_list_shows_indexing_status_distinct_from_fetch_status(
 async def test_file_list_exposes_localized_safe_processing_error_message(
     client, default_agent_id
 , bound_kb_id):
-    """File list should expose a localized safe error for failed processing."""
+    """
+Список файлов показывает локализованную безопасную ошибку при сбое обработки.
+    """
     from io import BytesIO
 
-    # Upload a file
+    # Загрузить файл
     test_content = b"Test content for file processing error test"
     files = {"files": ("error_test.txt", BytesIO(test_content), "text/plain")}
 
@@ -208,7 +209,7 @@ async def test_file_list_exposes_localized_safe_processing_error_message(
             )
             await session.commit()
 
-    # Get file list
+    # Получить список файлов
     response = await client.get(
         f"/api/v1/knowledge-bases/{bound_kb_id}/files:list?locale=en-US"
     )
@@ -242,7 +243,7 @@ async def test_file_list_shows_processing_status(client, default_agent_id, bound
     import uuid
     from io import BytesIO
 
-    # Upload a file
+    # Загрузить файл
     test_content = b"Test content for processing status test"
     files = {"files": ("processing_test.txt", BytesIO(test_content), "text/plain")}
 
@@ -264,7 +265,7 @@ async def test_file_list_shows_processing_status(client, default_agent_id, bound
             object.__setattr__(doc, "status", "processing")
             await session.commit()
 
-    # Get file list
+    # Получить список файлов
     response = await client.get(f"/api/v1/knowledge-bases/{bound_kb_id}/files:list")
     assert response.status_code == 200
     data = response.json()
@@ -296,7 +297,7 @@ async def test_url_response_includes_last_error_for_fetch_failures(client, defau
             await session.execute(select(Agent).where(Agent.id == default_agent_id))
         ).scalar_one()
         assert agent.kb_id, "Fixture must bind a KB to the test agent"
-        # Create URL with fetch failure
+        # Создать URL with fetch failure
         url_source = URLSource(
             kb_id=agent.kb_id,
             url="https://example.com/fetch-fail",

@@ -18,11 +18,11 @@ import app.models_registry  # noqa: E402,F401
 
 config = context.config
 if config.config_file_name is not None:
-    # The default fileConfig disables every logger that already exists. Tests
-    # and the app import those loggers before the first migration, so an
-    # in-process `alembic upgrade` would swallow later INFO lines.
+    # Стандартный fileConfig отключает уже существующие логгеры. Тесты и
+    # приложение импортируют их до первой миграции, поэтому in-process
+    # `alembic upgrade` иначе гасит последующие строки INFO.
     fileConfig(config.config_file_name, disable_existing_loggers=False)
-    # Restore the application logging format/handlers after Alembic's fileConfig.
+    # Восстанавливаем формат/обработчики логирования приложения после fileConfig Alembic.
     try:
         from app.core.logging import ensure_logging_after_alembic
 
@@ -34,8 +34,8 @@ target_metadata = Base.metadata
 
 
 def get_url() -> str:
-    # Read the environment at call time so tests can point Alembic at a
-    # throwaway database without reconstructing Settings.
+    # Читаем окружение при вызове: тесты могут направить Alembic на одноразовую
+    # БД без пересборки Settings.
     url = os.environ.get("DATABASE_URL", "").strip()
     if not url:
         from app.core.config import settings

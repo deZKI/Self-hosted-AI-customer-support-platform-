@@ -1,17 +1,14 @@
-"""
-Integration Testing Suite
-This suite tests complete end-to-end workflows and multi-step operations
-"""
+"""Интеграционный набор: сквозные сценарии и многошаговые операции."""
 
 import pytest
 
 
 class TestIntegrationWorkflows:
-    """Test suite for integration testing of complete workflows"""
+    """Интеграционные сквозные workflow."""
 
     @pytest.mark.asyncio
     async def test_multi_turn_conversation(self, client):
-        """Test multi-turn conversation with context persistence"""
+        """Многоходовый диалог с сохранением контекста"""
         response = await client.get("/api/v1/agent:default")
         agent_id = response.json()["id"]
 
@@ -60,7 +57,7 @@ class TestIntegrationWorkflows:
 
     @pytest.mark.asyncio
     async def test_agent_configuration_workflow(self, client):
-        """Test agent configuration update workflow"""
+        """Workflow обновления конфигурации агента"""
         response = await client.get("/api/v1/agent:default")
         agent_id = response.json()["id"]
 
@@ -105,7 +102,7 @@ class TestIntegrationWorkflows:
 
     @pytest.mark.asyncio
     async def test_error_recovery_workflow(self, client):
-        """Test system recovery after various errors"""
+        """Восстановление системы после разных ошибок"""
         response = await client.get("/api/v1/agent:default")
         agent_id = response.json()["id"]
 

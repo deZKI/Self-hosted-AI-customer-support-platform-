@@ -1,8 +1,7 @@
-"""KB retrieval service: resolve agent → KB, embed the query with the KB's own
-embedding config, search the KB's collection, threshold-filter.
+"""RAG-retrieval KB: агент → KB, эмбеддинг запроса конфигом KB, поиск в collection, фильтр по порогу.
 
-No tenant parameter: a KB is scoped to a workspace and lives in its own Qdrant
-collection, so physical isolation replaces the old payload-level tenant filter.
+Параметра tenant нет: KB привязана к workspace и живёт в отдельной Qdrant-collection —
+физическая изоляция вместо старого payload-фильтра по tenant.
 """
 
 import logging
@@ -27,7 +26,7 @@ class KbRetrievalService:
         self.parser = DocumentParser()
         self.qdrant = QdrantKbService()
         self.kb_svc = KbService()
-        self.default_threshold = 0.6  # Fallback default, but agent threshold is preferred
+        self.default_threshold = 0.6  # запасной дефолт; предпочтителен порог агента
 
     async def retrieve(
         self,
@@ -36,16 +35,17 @@ class KbRetrievalService:
         top_k: int = 5,
         threshold: float | None = None,
     ) -> list[dict[str, Any]]:
-        """Retrieve top-K chunks from the KB bound to *agent_id*.
+        """Топ-K чанков из KB, привязанной к *agent_id*.
 
-        Returns: [{"text":, "doc_id":, "chunk_index":, "score":, "filename":?}, ...]
-        Returns [] if the agent has no kb_id bound or validation fails.
+        Returns:
+            ``[{"text", "doc_id", "chunk_index", "score", "filename"?}, ...]``;
+            ``[]``, если у агента нет ``kb_id`` или проверка не прошла.
         """
         if not agent_id:
             return []
 
         async with database.AsyncSessionLocal() as session:
-            # 1. Resolve the agent and its bound KB (outer join: unbound agents still load)
+            # 1. Агент и KB (outer join: без kb_id агент всё равно грузится)
             stmt = (
                 select(Agent, KnowledgeBase)
                 .join(KnowledgeBase, Agent.kb_id == KnowledgeBase.id, isouter=True)
@@ -65,7 +65,7 @@ class KbRetrievalService:
                 )
                 return []
 
-            # 2. Embed the query with the KB's own provider config and key
+            # 2. Эмбеддинг запроса конфигом и ключом KB
             api_key = get_embedding_api_key(kb)
 
             try:
@@ -79,15 +79,15 @@ class KbRetrievalService:
                 logger.warning("Ошибка эмбеддинга запроса: %s", safe_error_message(e))
                 return []
 
-            # 3. Search this KB's collection (physical isolation, kb_id payload filter)
+            # 3. Поиск в collection KB (физическая изоляция, фильтр kb_id в payload)
             raw_hits = await self.qdrant.search_kb(
                 kb_id=kb.id,
                 query_vector=query_vec,
-                top_k=top_k * 2,  # fetch extra for threshold filtering
+                top_k=top_k * 2,  # запас под фильтр по порогу
             )
 
-            # 4. Post-filter by threshold and cap at top_k
-            # Use explicit threshold > agent config > service default
+            # 4. Порог и обрезка до top_k
+            # Явный threshold > конфиг агента > дефолт сервиса
             agent_threshold = getattr(agent, "similarity_threshold", None)
             if threshold is not None:
                 eff_threshold = threshold
@@ -109,7 +109,7 @@ class KbRetrievalService:
                         "chunk_index": p.get("chunk_index", 0),
                         "score": round(score, 4),
                         "filename": p.get("filename"),
-                        # Include source info for proper display
+                        # metadata источника для UI
                         "source_type": p.get("source_type", "file"),
                         "source_url": p.get("source_url", ""),
                         "source_title": p.get("source_title", ""),

@@ -145,7 +145,7 @@ beforeEach(() => {
 			const method = init?.method ?? "GET";
 			if (method === "DELETE") {
 				deletions.push({ url, method });
-				// The server erased this visitor, so the list no longer has it.
+				// The server erased this visitor, so the list больше не has it.
 				sessions = [];
 				return jsonResponse({ success: true });
 			}

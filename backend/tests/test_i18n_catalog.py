@@ -1,12 +1,8 @@
-"""i18n catalog integrity + localized account-password errors.
+"""Целостность i18n + локализованные ошибки смены пароля.
 
-* every msgid in a tracked `.po` must be in the corresponding tracked `.mo`
-  (catches a stale/binary-out-of-date catalog, which is easy to produce because
-  there is no `msgfmt` on the build hosts — `scripts/compile_mo.py` is the
-  replacement and is exercised here for the round trip);
-* `POST /api/admin/me/password` must localize its two validation errors, and
-  still answer the historical English text when the client declares no locale.
+.msgid в .po → .mo; compile через `scripts/compile_mo.py`; пароль с locale.
 """
+
 
 import gettext
 import importlib.util
@@ -18,7 +14,7 @@ BACKEND_DIR = Path(__file__).resolve().parents[1]
 LOCALES_DIR = BACKEND_DIR / "app" / "i18n" / "locales"
 LOCALES = ("en_US", "ru_RU")
 
-EXISTING_PASSWORD = "testpassword123"  # conftest's test admin
+EXISTING_PASSWORD = "testpassword123"  # тестовый админ из conftest
 NEW_PASSWORD = "brandnew-password-456"
 
 

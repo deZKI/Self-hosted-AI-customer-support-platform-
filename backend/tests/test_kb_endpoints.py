@@ -1,14 +1,6 @@
-"""Contract tests for the workspace-scoped `/api/v1/knowledge-bases` surface.
-
-Covered here:
-- create → list → detail, and that a failed provider probe leaves NO KB row behind
-- PATCH name/chunk sizing works, PATCH embedding config is refused once locked
-- reset probes the provider and recreates the Qdrant collection at the MEASURED width
-- `/knowledge-bases/test-embedding` returns the probed dimension / 400s on failure
-- DELETE is blocked (409) while bound, allowed after unbind, and removes contents
-- every mutation is `super_admin` only (403 for admin/support)
-- a KB from another workspace is indistinguishable from a missing one (404)
+"""Контракт `/api/v1/knowledge-bases`: CRUD, probe, reset, DELETE, роли.
 """
+
 
 import pytest
 from sqlalchemy import func, select
@@ -68,7 +60,7 @@ async def test_create_list_and_detail(client, monkeypatch):
     assert created["name"] == "Primary KB"
     assert created["embedding_provider"] == "jina"
     assert created["embedding_model"] == "jina-embeddings-v3"
-    # The dimension must come from the probed vectors, not from the model name.
+    # Размерность — из замеренных векторов, не из имени модели.
     assert created["embedding_dimension"] == 1024
     assert created["status"] == "active"
     assert created["bound_agent"] is None
@@ -195,7 +187,7 @@ async def test_reset_probes_provider_and_recreates_collection(
     assert data["kb_id"] == bound_kb_id
     assert data["requeued_documents"] == len(data["doc_ids"])
 
-    # The collection must be dropped before it is recreated at the new width.
+    # Коллекцию нужно удалить перед пересозданием с новой шириной.
     assert calls[0][0] == "delete", calls
     ensure_calls = [c for c in calls if c[0] == "ensure"]
     assert ensure_calls, "reset must recreate the Qdrant collection"
@@ -400,7 +392,7 @@ async def test_cross_workspace_kb_is_404(client, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_reads_require_admin_role(support_client, bound_kb_id):
-    """Reads are `admin`-level; `support` is still refused (role gate intact)."""
+    """Чтение — admin-level; support по-прежнему отказ."""
     listing = await support_client.get("/api/v1/knowledge-bases")
     assert listing.status_code == 403
 

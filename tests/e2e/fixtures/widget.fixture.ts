@@ -12,7 +12,7 @@ export async function openWidgetHost(
 	hostUrl: string,
 ): Promise<void> {
 	await page.goto(hostUrl);
-	// Wait for widget button to appear
+	// Дождаться появления кнопки виджета
 	await expect(page.locator("#basjoo-widget-container")).toBeVisible({
 		timeout: 10_000,
 	});
@@ -42,7 +42,7 @@ export async function sendMessageAndWaitForResponse(
 	await page.fill("#basjoo-message-input", message);
 	await page.click("#basjoo-send-button");
 
-	// Wait for assistant response to appear
+	// Дождаться ответа ассистента to appear
 	await page.waitForSelector("#basjoo-messages-container .message.assistant", {
 		timeout,
 	});

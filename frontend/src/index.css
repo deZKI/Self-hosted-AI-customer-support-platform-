@@ -1140,11 +1140,8 @@ a.btn-danger:hover {
   font-variant-numeric: tabular-nums;
 }
 
-/* #45: the delta is coloured by meaning, not by arithmetic sign. A rise in
- * unanswered questions is bad news, so `.is-better` / `.is-worse` are assigned
- * from the metric's own direction (see `deltaTone` in Dashboard.tsx). `is-flat`
- * is the zero case — including "0 -> 0" and "no baseline" — and stays in the
- * muted role so a metric that did not move does not shout. */
+/* #45: цвет дельты по смыслу метрики, не по знаку (см. `deltaTone` в Dashboard.tsx).
+ * `is-flat` — нулевой случай, приглушённый тон. */
 .stat-delta.is-better {
   color: var(--color-success);
 }
@@ -3600,12 +3597,10 @@ tbody tr:hover td {
 }
 
 /* =============================================================================
- * 19. Identity list — label/value pairs on a hairline
+ * 19. Identity list — пары метка/значение на hairline
  *
- * The agent dashboard reports facts, so it renders them as a definition list
- * instead of one card per fact: a fixed label column keeps every value on a
- * shared left edge, and the hairline (not a container border) separates rows.
- * Collapses to label-above-value at 375px.
+ * Дашборд агента — факты через dl, не карточка на факт: колонка меток
+ * выравнивает значения; строки разделяет hairline. На 375px — метка над значением.
  * ============================================================================= */
 .identity-list {
   margin: 0;

@@ -7,17 +7,17 @@ import AdminLayout from "../components/AdminLayout";
 import { api } from "../services/api";
 
 /**
- * Resolves an agent's knowledge base for the agent-scoped knowledge routes
- * (spec §13). One component serves three routes:
+ * Резолвит базу знаний агента для agent-scoped knowledge-маршрутов (spec §13).
+ * Один компонент обслуживает три маршрута:
  *
- *  - `/agents/:agentId/knowledge` — the sidebar 知识库 entry. Bound: forwards to
- *    `/knowledge-bases/:kbId` (source management). Unbound: renders an inline
- *    bind prompt whose primary action navigates to
- *    `/knowledge-bases?bindAgent=<id>`, which opens the bind sheet for that
- *    agent (see `KnowledgeBases.tsx`). It must NOT silently bounce the operator
- *    to the KB list.
- *  - `/agents/:agentId/urls` and `/agents/:agentId/files` — legacy bookmarks,
- *    not navigation. Both keep the plain redirect, bound or unbound.
+ *  - `/agents/:agentId/knowledge` — пункт «База знаний» в сайдбаре. Привязана:
+ *    форвард на `/knowledge-bases/:kbId` (источники). Не привязана: inline
+ *    bind-промпт, primary action ведёт на
+ *    `/knowledge-bases?bindAgent=<id>` и открывает bind sheet для этого
+ *    агента (см. `KnowledgeBases.tsx`). Нельзя молча кидать оператора
+ *    на список KB.
+ *  - `/agents/:agentId/urls` и `/agents/:agentId/files` — legacy-закладки,
+ *    не навигация. Оба оставляют простой редирект, с привязкой или без.
  */
 export default function KnowledgeBaseSetup() {
 	const { t } = useTranslation("common");
@@ -27,8 +27,8 @@ export default function KnowledgeBaseSetup() {
 	const [error, setError] = useState<string | null>(null);
 	const [needsBinding, setNeedsBinding] = useState(false);
 
-	// Only the `.../knowledge` route renders the prompt; the legacy source
-	// routes stay redirect-only so old bookmarks keep their old behaviour.
+	// Промпт только на `.../knowledge`; legacy-маршруты источников —
+	// только редирект, чтобы старые закладки вели себя по-старому.
 	const isPromptRoute = /\/knowledge\/?$/.test(location.pathname);
 
 	useEffect(() => {

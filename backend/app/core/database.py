@@ -30,8 +30,8 @@ def _require_async_postgres_url(database_url: str) -> str:
 
 def _create_engine(database_url: str):
     url = _require_async_postgres_url(database_url)
-    # Tests open many short sessions, including a 100-way concurrent chat.
-    # A small queue would reject the overflow. The application keeps a real pool.
+    # В тестах много коротких сессий (в т.ч. 100-way concurrent chat).
+    # Маленькая очередь отбросила бы overflow; в приложении — обычный pool.
     if os.getenv("BASJOO_TEST_MODE") == "1":
         return create_async_engine(
             url,
@@ -111,10 +111,10 @@ async def get_db():
 
 
 async def init_db():
-    """Insert the default workspace when it is missing.
+    """Создать workspace по умолчанию, если его ещё нет.
 
-    Schema changes belong to Alembic and run before the process starts.
-    This function does not create or alter tables.
+    Схему меняет Alembic до старта процесса.
+    Эта функция таблицы не создаёт и не изменяет.
     """
     async with AsyncSessionLocal() as session:
         from sqlalchemy import select
@@ -200,6 +200,5 @@ async def init_db():
                         "workspace_id": existing_workspace.id,
                     },
                 )
-                # Startup does not create a demo agent or knowledge base. An operator
-                # creates both from the console. CREATE_DEFAULT_AGENT_ON_BOOTSTRAP
-                # remains the only opt-in that inserts an agent during init.
+                # Старт не создаёт demo-agent и KB — их заводит оператор в консоли.
+                # CREATE_DEFAULT_AGENT_ON_BOOTSTRAP — единственный opt-in вставки agent при init.

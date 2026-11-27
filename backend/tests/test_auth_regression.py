@@ -1,4 +1,4 @@
-"""Regression tests for admin auth protection on management endpoints."""
+"""Регрессионные тесты защиты admin-auth на управляющих эндпоинтах."""
 
 import pytest
 

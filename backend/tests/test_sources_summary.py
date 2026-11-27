@@ -1,10 +1,6 @@
-"""Tests for sources:summary endpoint - KbDocument-based file counts.
-
-RED: Tests expect KbDocument counts but current implementation uses deprecated KnowledgeFile.
-
-Since the KB-decoupling change a KB is scoped by `workspace_id`; `tenant_id` is
-legacy and unused, so nothing here creates a Tenant row.
+"""sources:summary — счётчики KbDocument; workspace scope.
 """
+
 
 import pytest
 import pytest_asyncio
@@ -235,7 +231,7 @@ async def test_sources_summary_counts_every_document_of_the_kb(
         f"Expected 3 ready documents (kb_id-scoped), got {files['ready']}"
     )
 
-    # The document is visible through the KB, with no tenant column involved.
+    # Документ виден через KB, без колонки tenant.
     async with database.AsyncSessionLocal() as session:
         result = await session.execute(
             select(KbDocument).where(KbDocument.filename == "attached_file.pdf")
@@ -247,7 +243,7 @@ async def test_sources_summary_counts_every_document_of_the_kb(
 
 @pytest.mark.asyncio
 async def test_sources_summary_requires_auth(public_client, agent_with_kb_docs):
-    """Test that sources:summary requires authentication."""
+    """sources:summary требует аутентификации."""
     kb_id = agent_with_kb_docs["kb_id"]
 
     response = await public_client.get(f"/api/v1/knowledge-bases/{kb_id}/sources:summary")

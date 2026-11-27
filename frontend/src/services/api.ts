@@ -1,5 +1,5 @@
 /**
- * API Service for v1 Endpoints
+ * Клиент API для эндпоинтов v1.
  */
 import { API_BASE_URL } from "../lib/env";
 
@@ -13,10 +13,10 @@ export interface ChatRequest {
 		max_tokens?: number;
 	};
 	/**
-	 * #66: "an authenticated admin is testing on the Playground". The backend
-	 * honours it only for an admin bearer token, so this is a hint, not a
-	 * grant — it is safe for the Playground to always send it. A keyless agent
-	 * serves the keyword path on a preview turn regardless of `fallback_mode`.
+	 * #66: признак «админ тестирует в Playground». Бэкенд учитывает его только
+	 * при bearer-токене админа — это подсказка, не право; Playground может
+	 * всегда слать. Агент без API-ключа на preview-ходе идёт по keyword,
+	 * независимо от `fallback_mode`.
 	 */
 	preview?: boolean;
 }
@@ -35,14 +35,14 @@ export interface ChatResponse {
 	message_id?: number;
 	taken_over?: boolean;
 	/**
-	 * #43: who answers next. `taken_over` implies `human`.
-	 * #60: `scripted` means a keyword-matched FAQ pair answered, with no model.
-	 * 3a: `rate_limited` means the turn was refused by the per-minute limit and
-	 * `reply` is the rate-limit copy, not an answer.
+	 * #43: кто отвечает дальше. `taken_over` ⇒ `human`.
+	 * #60: `scripted` — ответ из FAQ по ключевым словам, без модели.
+	 * 3a: `rate_limited` — ход отклонён лимитом в минуту;
+	 * `reply` — текст лимита, не ответ.
 	 */
 	mode?: "ai" | "human" | "scripted" | "rate_limited";
 	no_answer_reason?: string | null;
-	/** #60: what matched a `scripted` reply — today always `keyword`. */
+	/** #60: что сработало для `scripted` — пока всегда `keyword`. */
 	matched_by?: string | null;
 }
 
@@ -52,19 +52,19 @@ export interface StreamDoneMeta {
 	usage?: UsageInfo | null;
 	taken_over?: boolean;
 	/**
-	 * #43: who answers next. `taken_over` implies `human`.
-	 * #60: `scripted` means a keyword-matched FAQ pair answered, with no model.
-	 * 3a: `rate_limited` means the turn was refused by the per-minute limit.
+	 * #43: кто отвечает дальше. `taken_over` ⇒ `human`.
+	 * #60: `scripted` — ответ из FAQ по ключевым словам, без модели.
+	 * 3a: `rate_limited` — ход отклонён лимитом в минуту.
 	 */
 	mode?: "ai" | "human" | "scripted" | "rate_limited";
-	/** #43: machine token explaining why the bot stayed silent. */
+	/** #43: машинный код, почему бот молчал. */
 	no_answer_reason?: string | null;
-	/** #60: what matched a `scripted` answer — today always `keyword`. */
+	/** #60: что сработало для `scripted` — пока всегда `keyword`. */
 	matched_by?: string | null;
 }
 
 export interface Source {
-	/** `qa` marks a curated pair; it carries no url and no filename. */
+	/** `qa` — кураторская пара; без url и filename. */
 	type: "url" | "file" | "qa";
 	title?: string;
 	url?: string;
@@ -97,18 +97,17 @@ export type EmbeddingProvider =
 	| "local";
 
 /**
- * #62/#60 — the operator's choice of answer source once the model cannot
- * answer. Two values only: the #44 fallback model is gone, so `llm` and
- * `llm_then_keyword` are retired and read as `off`. Mirrors
- * `Literal["off", "keyword"]` in `backend/api/v1/schemas.py`
- * (`AgentConfig` / `AgentUpdateRequest`).
+ * #62/#60 — источник ответа, если модель не справилась. Два значения:
+ * fallback-модель (#44) снята, `llm` и `llm_then_keyword` читаются как `off`.
+ * Совпадает с `Literal["off", "keyword"]` в `backend/api/v1/schemas.py`
+ * (типы `AgentConfig` / `AgentUpdateRequest`).
  */
 export type FallbackMode = "off" | "keyword";
 
 /**
- * #73 — the prechat form policy the operator picks in the agent settings.
- * `off` renders no form, `optional` offers a skippable one, `required` hides
- * the composer until the visitor submits it. Mirrors the backend literal.
+ * #73 — политика prechat-формы в настройках агента.
+ * `off` — без формы, `optional` — можно пропустить, `required` — композер
+ * скрыт до отправки. Совпадает с литералом бэкенда.
  */
 export type PrechatMode = "off" | "optional" | "required";
 
@@ -119,47 +118,46 @@ export interface Agent {
 	description?: string;
 	avatar?: string | null;
 	system_prompt: string;
-	/** Operator-written facts that outrank retrieved chunks (#39). */
+	/** Факты оператора важнее извлечённых чанков (#39). */
 	fixed_facts?: string | null;
-	/** `{"timezone": IANA, "schedule": [{"day": 0-6, "start": min, "end": min}]}` (#43). */
+	/** Расписание (#43): `{"timezone": IANA, "schedule": [{"day": 0-6, "start": min, "end": min}]}`. */
 	business_hours?: BusinessHoursPayload | null;
-	/** Widget copy shown outside business hours (#43). */
+	/** Текст виджета вне рабочих часов (#43). */
 	away_message?: string | null;
 	/**
-	 * #60 — what actually answers once the model cannot: `off` (straight to
-	 * the restricted reply) or `keyword` (the saved Q&A keyword pairs first).
-	 * Mirrors `AgentConfig.fallback_mode` / `AgentUpdateRequest.fallback_mode`.
+	 * #60 — что отвечает, если модель не может: `off` (сразу restricted_reply)
+	 * или `keyword` (сначала пары Q&A по ключам).
+	 * Поле `AgentConfig.fallback_mode` / `AgentUpdateRequest.fallback_mode`.
 	 */
 	fallback_mode?: FallbackMode;
 	/**
-	 * #41/#73 — the widget's prechat form policy. Mirrors the
-	 * `Literal["off", "optional", "required"]` in
-	 * `AgentConfig.prechat_mode` / `AgentUpdateRequest.prechat_mode`.
+	 * #41/#73 — политика prechat виджета. Совпадает с
+	 * `Literal["off", "optional", "required"]` в
+	 * Поля `AgentConfig.prechat_mode` / `AgentUpdateRequest.prechat_mode`.
 	 */
 	prechat_mode?: PrechatMode;
 	/**
-	 * #41/#73 — the operator's own AI disclosure line, rendered verbatim by the
-	 * widget before the first send. `null`/empty clears it. Mirrors
-	 * `AgentConfig.ai_disclosure` / `AgentUpdateRequest.ai_disclosure`.
+	 * #41/#73 — строка раскрытия ИИ от оператора, виджет показывает дословно
+	 * до первой отправки. `null`/пусто — сброс. Поле `ai_disclosure` в схемах.
 	 */
 	ai_disclosure?: string | null;
-	/** #40: regexes matched against `location.pathname`; a match renders nothing. */
+	/** #40: regex по `location.pathname`; совпадение — виджет не рендерится. */
 	excluded_paths?: string[] | null;
-	/** #40: bubble | inline | iframe. */
+	/** #40: режим — bubble | inline | iframe. */
 	display_mode?: "bubble" | "inline" | "iframe" | null;
-	/** #40: CSS selector the inline/iframe modes mount into. */
+	/** #40: CSS-селектор монтирования для inline/iframe. */
 	inline_container?: string | null;
-	/** #40: `[{label, action, value, path}]` — `path` scopes a starter to a page. */
+	/** #40: `[{label, action, value, path}]` — `path` ограничивает стартер страницей. */
 	starters?: WidgetStarter[] | null;
-	/** #40: entry-screen cards — `[{logo, heading, text, chat|kb_search|form}]`. */
+	/** #40: карточки входа — `[{logo, heading, text, chat|kb_search|form}]`. */
 	widget_cards?: WidgetCard[] | null;
-	/** #40: share of visitors that get the widget (0-100). */
+	/** #40: доля посетителей с виджетом (0–100). */
 	traffic_percentage?: number | null;
-	/** #47: HTTPS endpoint that receives signed event deliveries. */
+	/** #47: HTTPS-эндпоинт для подписанных событий. */
 	webhook_url?: string | null;
-	/** #47: write-only — a typed value replaces the stored (encrypted) secret. */
+	/** #47: только запись — новое значение заменяет сохранённый секрет. */
 	webhook_secret?: string;
-	/** #47: whether a signing secret is stored (the secret itself is never returned). */
+	/** #47: есть ли сохранённый секрет подписи (сам секрет не отдаётся). */
 	webhook_secret_set?: boolean;
 	model: string;
 	temperature: number;
@@ -206,29 +204,29 @@ export interface Agent {
 	url_count?: number;
 	file_count?: number;
 	active_session_count?: number;
-	/** Distinct visitors with at least one session; absent on older payloads. */
+	/** Уникальные посетители с сессией; нет в старых ответах. */
 	visitor_count?: number;
 	created_at: string;
 	updated_at?: string;
 }
 
-/** Contract C6 business-hours JSON (#43). */
+/** JSON рабочих часов, контракт C6 (#43). */
 export interface BusinessHoursPayload {
 	timezone: string;
 	schedule: Array<{ day: number; start: number; end: number }>;
 }
 
-/** #40: one starter chip. `path` is an optional regex scoping it to a page. */
+/** #40: чип-стартер. `path` — опциональный regex страницы. */
 export interface WidgetStarter {
 	label: string;
 	action: "message" | "link";
-	/** Sent text for `message`, the URL for `link`. */
+	/** Текст для `message`, URL для `link`. */
 	value?: string;
 	url?: string;
 	path?: string;
 }
 
-/** #40: one entry-screen card. */
+/** #40: одна карточка входного экрана. */
 export interface WidgetCard {
 	logo?: string;
 	heading?: string;
@@ -238,16 +236,16 @@ export interface WidgetCard {
 	form?: string;
 }
 
-/** Lifecycle state of a knowledge base, mirrored from `KnowledgeBase.status`. */
+/** Жизненный цикл БЗ, как `KnowledgeBase.status`. */
 export type KbStatus = "active" | "resetting" | "processing" | "error";
 
-/** Compact agent reference embedded in a KB detail payload. */
+/** Краткая ссылка на агента в деталях БЗ. */
 export interface KbAgentRef {
 	id: string;
 	name: string;
 }
 
-/** Workspace-scoped knowledge base: config plus document/chunk counters. */
+/** БЗ воркспейса: конфиг и счётчики документов/чанков. */
 export interface KnowledgeBaseDetail {
 	id: string;
 	name: string;
@@ -269,7 +267,7 @@ export interface KnowledgeBaseDetail {
 	created_at?: string | null;
 }
 
-/** Payload for `POST /api/v1/knowledge-bases`. The key is probed before persisting. */
+/** Тело `POST /api/v1/knowledge-bases`. Ключ проверяется до сохранения. */
 export interface KnowledgeBaseCreateInput {
 	name: string;
 	embedding_provider: EmbeddingProvider;
@@ -281,14 +279,14 @@ export interface KnowledgeBaseCreateInput {
 	chunk_overlap?: number;
 }
 
-/** Payload for `PATCH /api/v1/knowledge-bases/{id}` (non-embedding fields only). */
+/** Тело `PATCH .../{id}` — только не-embedding поля. */
 export interface KnowledgeBaseUpdateInput {
 	name?: string;
 	chunk_size?: number;
 	chunk_overlap?: number;
 }
 
-/** Payload for `POST /api/v1/knowledge-bases/{id}/reset`. */
+/** Тело `POST .../{id}/reset`. */
 export interface KnowledgeBaseResetInput {
 	embedding_provider: EmbeddingProvider;
 	embedding_model: string;
@@ -297,7 +295,7 @@ export interface KnowledgeBaseResetInput {
 	embedding_batch_size?: number;
 }
 
-/** Payload for `POST /api/v1/knowledge-bases/test-embedding`. */
+/** Тело `POST .../test-embedding`. */
 export interface EmbeddingTestInput {
 	embedding_provider: EmbeddingProvider;
 	embedding_model: string;
@@ -305,14 +303,14 @@ export interface EmbeddingTestInput {
 	embedding_api_key: string;
 }
 
-/** Result of the embedding provider probe. */
+/** Результат проверки провайдера эмбеддингов. */
 export interface EmbeddingTestResult {
 	success: boolean;
 	dimension: number | null;
 	message: string;
 }
 
-/** Derived knowledge base status for one agent. */
+/** Производный статус БЗ для агента. */
 export interface KbStatusPayload {
 	agent_id: string;
 	kb_id: string | null;
@@ -352,7 +350,7 @@ export interface URLSource {
 	is_indexed: boolean;
 	created_at: string;
 	updated_at?: string;
-	// KB indexing diagnostics
+	// Диагностика индексации БЗ
 	indexing_status?: "pending" | "processing" | "ready" | "error";
 	indexing_error?: string;
 	last_error?: string;
@@ -370,28 +368,28 @@ export interface URLListResponse {
 	updated_at?: string;
 }
 
-/** Result of `POST /knowledge-bases/{kb_id}/urls:clear_all` and files:clear_all. */
+/** Ответ `POST .../urls:clear_all` и `files:clear_all`. */
 export interface KbClearResponse {
 	success?: boolean;
 	message?: string;
 	deleted_count?: number;
 }
 
-/** Result of `POST /knowledge-bases/{kb_id}/urls:refetch`. */
+/** Ответ `POST .../urls:refetch`. */
 export interface KbUrlRefetchResponse {
 	job_id: string;
 	status: string;
 	message: string;
 }
 
-/** Result of `POST /knowledge-bases/{kb_id}/urls:cancel`. */
+/** Ответ `POST .../urls:cancel`. */
 export interface KbUrlCancelResponse {
 	cancelled: number;
 	task_ids: string[];
 	message: string;
 }
 
-/** Result of `POST /knowledge-bases/{kb_id}/urls:crawl_site`. */
+/** Ответ `POST .../urls:crawl_site`. */
 export interface KbSiteCrawlResponse {
 	job_id: string;
 	status: string;
@@ -400,7 +398,7 @@ export interface KbSiteCrawlResponse {
 	message: string;
 }
 
-/** Result of `POST /knowledge-bases/{kb_id}/files:upload`. */
+/** Ответ `POST .../files:upload`. */
 export interface KbFileUploadResponse {
 	uploaded: number;
 	failed: number;
@@ -408,14 +406,14 @@ export interface KbFileUploadResponse {
 	errors: string[];
 }
 
-/** Result of `POST /knowledge-bases/{kb_id}/index:rebuild`. */
+/** Ответ `POST .../index:rebuild`. */
 export interface KbIndexRebuildResponse {
 	job_id: string;
 	status: string;
 	message: string;
 }
 
-/** Result of `GET /knowledge-bases/{kb_id}/index:status`. */
+/** Ответ `GET .../index:status`. */
 export interface KbIndexStatusResponse {
 	kb_id: string;
 	job_id?: string | null;
@@ -423,7 +421,7 @@ export interface KbIndexStatusResponse {
 	result?: Record<string, unknown> | null;
 }
 
-/** Result of `GET /knowledge-bases/{kb_id}/sources:summary`. */
+/** Ответ `GET .../sources:summary`. */
 export interface KbSourcesSummaryResponse {
 	urls: {
 		total: number;
@@ -448,21 +446,19 @@ export interface FileItem {
 	status: "ready" | "processing" | "uploading" | "pending" | "failed";
 	created_at: string;
 	updated_at?: string;
-	// Processing error details (localized, client-safe sentence)
+	// Ошибка обработки (локализовано, безопасно для клиента)
 	error_message?: string;
-	/** #47: the stored upstream cause, verbatim (`401 Unauthorized from ...`).
-	 *  Never translated; the row shows it as the primary line and keeps
-	 *  `error_message` beneath it as the friendly explanation. */
+	/** #47: исходная причина upstream дословно (`401 Unauthorized from ...`).
+	 *  Не переводится; в строке — основная линия, под ней `error_message`. */
 	error_detail?: string | null;
-	/** #47 two-phase upload: which ingest phase the row is in. */
+	/** #47 двухфазная загрузка: текущая фаза ingest. */
 	processing_stage?: string | null;
 }
 
 /**
- * Storage and abuse limits. #62 removed the daily message allowance end to end:
- * the backend `QuotaInfo` no longer returns `max_messages_per_day`,
- * `used_messages_today` or `remaining_messages_today`, so declaring them here
- * would be a required-field lie — the wire never sends them.
+ * Лимиты хранения и злоупотреблений. #62 убрал дневную квоту сообщений:
+ * `QuotaInfo` больше не отдаёт `max_messages_per_day`,
+ * `used_messages_today`, `remaining_messages_today` — в типах не объявляем.
  */
 export interface Quota {
 	max_agents: number;
@@ -487,8 +483,8 @@ export interface AgentCreateInput {
 }
 
 /**
- * Curated question/answer pair (#39). Stored on the KB and embedded into a
- * dedicated collection, so a hit outranks an ordinary chunk without a reindex.
+ * Кураторская пара вопрос/ответ (#39). В БЗ и отдельной коллекции;
+ * попадание важнее обычного чанка без переиндексации.
  */
 export interface QaItem {
 	id: string;
@@ -498,13 +494,12 @@ export interface QaItem {
 	enabled: boolean;
 	hits: number;
 	last_hit_at?: string | null;
-	/** manual | revise | unanswered — how the pair got here. */
+	/** manual | revise | unanswered — происхождение пары. */
 	source: string;
 	source_message_id?: number | null;
 	/**
-	 * #60 — trigger words for the LLM-free keyword fallback, already normalised
-	 * by the backend (`keyword_fallback.normalize`). Empty means the pair is only
-	 * reachable semantically.
+	 * #60 — триггеры keyword-fallback без LLM, нормализованы бэкендом.
+	 * Пусто — пара доступна только семантически.
 	 */
 	keywords?: string[];
 	created_at?: string | null;
@@ -526,11 +521,11 @@ export interface QaItemUpdateInput {
 	question?: string;
 	answer?: string;
 	enabled?: boolean;
-	/** Omit to leave the stored trigger words alone; `[]` clears them. */
+	/** Не передавать — не трогать триггеры; `[]` — очистить. */
 	keywords?: string[];
 }
 
-/** #60 — what the keyword path would serve for one message (the tester). */
+/** #60 — что отдаст keyword-путь для сообщения (тестер). */
 export interface QaMatchResponse {
 	matched: QaItem | null;
 	score: number | null;
@@ -549,7 +544,7 @@ export interface QaImportResponse {
 
 export interface ReviseAnswerResponse {
 	qa_item: QaItem;
-	/** True when an existing pair for the same question was corrected. */
+	/** true, если исправлена существующая пара с тем же вопросом. */
 	replaced: boolean;
 }
 
@@ -558,16 +553,15 @@ export interface QaFromMessageResponse {
 }
 
 /**
- * One row of the #42 unanswered queue. `question` is the visitor's own message
- * (not the answer), `occurrences` is how often the same normalised question was
- * flagged unanswered for that agent.
+ * Строка очереди без ответа (#42). `question` — реплика посетителя,
+ * `occurrences` — сколько раз тот же нормализованный вопрос помечен без ответа.
  */
 export interface UnansweredItem {
 	message_id: number;
 	session_id: string;
 	question: string;
 	answer: string;
-	/** null means "no retrieval signal" — render an em dash, never 0%. */
+	/** null — нет сигнала retrieval; показывать тире, не 0%. */
 	confidence: number | null;
 	created_at?: string | null;
 	occurrences: number;
@@ -579,12 +573,9 @@ export interface UnansweredList {
 }
 
 /**
- * #45: one tile of the dashboard. `delta_kind` says how to read the delta:
- * `none` means the previous window had nothing to compare against and the value
- * did not move, `new` means the metric did not exist before (never a percentage,
- * because a percentage of zero is not a number an operator should ever see).
- * `window_label` is the comparison window in words — it is not optional, so a
- * tile can never be rendered as a bare number.
+ * #45: плитка дашборда. `delta_kind` — как читать дельту:
+ * `none` — не с чем сравнивать, `new` — метрики раньше не было (не %).
+ * `window_label` — окно сравнения словами; плитка не бывает «голым числом».
  */
 export type DeltaKind = "none" | "new" | "pct";
 
@@ -592,10 +583,10 @@ export interface AnalyticsTile {
 	value: number;
 	previous: number;
 	delta: number;
-	/** null when the delta is not a percentage (`delta_kind` is not `pct`). */
+	/** null, если дельта не в процентах (`delta_kind` ≠ `pct`). */
 	delta_pct: number | null;
 	delta_kind: DeltaKind;
-	/** e.g. "vs previous 7 days" / "vs 前 7 天". */
+	/** Например: "vs previous 7 days" / "к предыдущим 7 дням". */
 	window_label: string;
 }
 
@@ -626,12 +617,12 @@ export interface OutcomeSplit {
 	unclassified: number;
 }
 
-/** A pointer to #42's triage queue, not a copy of it. */
+/** Ссылка на очередь триажа #42, не копия. */
 export interface TopUnansweredItem {
-	/** Grouped by the queue's own normaliser, so the two surfaces agree. */
+	/** Группировка нормализатором очереди — согласованность с UI. */
 	question: string;
 	occurrences: number;
-	/** The queue's coordinates: deep-link target and "add to Q&A" handle. */
+	/** Координаты очереди: deep-link и «добавить в Q&A». */
 	message_id: number | null;
 	last_seen?: string | null;
 }
@@ -664,7 +655,7 @@ export interface AnalyticsQuery {
 }
 
 export interface UnansweredQuery {
-	/** ISO-8601; the backend defaults to 30 days back. */
+	/** ISO-8601; по умолчанию бэкенд — 30 дней назад. */
 	since?: string;
 	agent_id?: string;
 	skip?: number;
@@ -672,9 +663,8 @@ export interface UnansweredQuery {
 }
 
 /**
- * One ordered step of a procedure. `requires_action` names a channel capability
- * (`link`, `form`, or anything else); a step whose action is unavailable skips
- * the whole procedure, so the value must round-trip freely.
+ * Шаг процедуры. `requires_action` — возможность канала (`link`, `form`…);
+ * если действие недоступно, процедура пропускается — значение должно round-trip.
  */
 export interface ProcedureStep {
 	text: string;
@@ -718,17 +708,16 @@ export interface DeleteResult {
 }
 
 /**
- * #46: what a one-click visitor deletion removed.
+ * #46: что удалила one-click очистка посетителя.
  *
- * The console prints these counts back to the operator ("已删除 2 个会话、6 条
- * 消息") rather than a bare "done", because "did it really erase everything?"
- * is the whole question a GDPR-shaped request is asking.
+ * Консоль показывает оператору счётчики («удалено 2 сессии, 6 сообщений»),
+ * а не голое «готово»: при GDPR-запросе главный вопрос — «точно ли стёрлось всё?».
  */
 export interface VisitorDeletionCounts {
 	sessions: number;
 	messages: number;
 	leads: number;
-	/** Messages that carried a thumbs up/down (#41 feedback). */
+	/** Сообщения с оценкой 👍/👎 (#41). */
 	feedback: number;
 }
 
@@ -740,22 +729,21 @@ export interface VisitorDeletionResult {
 }
 
 /**
- * #72 — one captured lead as `GET /api/v1/admin/leads` returns it.
+ * #72 — лид из `GET /api/v1/admin/leads`.
  *
- * Mirrors `LeadPayload` in `backend/api/v1/schemas.py`: every optional field
- * really is optional, because a prechat capture carries a name/e-mail and an
- * offline-form capture may carry a phone and a message instead.
+ * Как `LeadPayload` в schemas: опциональные поля действительно опциональны
+ * (prechat — имя/email, offline — телефон/сообщение).
  */
 export interface Lead {
 	id: string;
 	agent_id: string;
-	/** The PUBLIC session id (not the row id) when the lead came from a chat. */
+	/** Публичный session id (не id строки), если лид из чата. */
 	session_id?: string | null;
 	name?: string | null;
 	email?: string | null;
 	phone?: string | null;
 	message?: string | null;
-	/** `offline-form` | `prechat` | `trigger` | `manual`. */
+	/** Источник лида: `offline-form` | `prechat` | `trigger` | `manual`. */
 	source: string;
 	page_url?: string | null;
 	contacted: boolean;
@@ -764,17 +752,16 @@ export interface Lead {
 	updated_at?: string | null;
 }
 
-/** `GET /api/v1/admin/leads` — body, with the header's queue count. */
+/** `GET /api/v1/admin/leads` — тело и счётчик очереди в заголовке. */
 export interface LeadListResponse {
 	items: Lead[];
 	total: number;
-	/** Rows in the same scope that still need a human (`contacted === false`). */
+	/** Строки в том же scope без обработки (`contacted === false`). */
 	uncontacted: number;
 }
 
 /**
- * #74 — one saved reply macro as `/api/v1/admin/macros` returns it.
- * Mirrors `MacroPayload` in `backend/api/v1/schemas.py`.
+ * #74 — макрос из `/api/v1/admin/macros`. Как `MacroPayload` в schemas.
  */
 export interface Macro {
 	id: string;
@@ -786,36 +773,34 @@ export interface Macro {
 	updated_at?: string | null;
 }
 
-/** `GET /api/v1/admin/macros`. */
+/** Ответ `GET /api/v1/admin/macros`. */
 export interface MacroListResponse {
 	items: Macro[];
 	total: number;
 }
 
-/** `POST /api/v1/admin/macros` body (both fields are required there). */
+/** Тело `POST /api/v1/admin/macros` (оба поля обязательны). */
 export interface MacroCreateInput {
 	name: string;
 	body: string;
 }
 
-/** `PATCH /api/v1/admin/macros/{id}` body — only the supplied fields change. */
+/** Тело `PATCH .../{id}` — меняются только переданные поля. */
 export interface MacroUpdateInput {
 	name?: string;
 	body?: string;
 }
 
 /**
- * The macro caps, mirrored from `MACRO_NAME_MAX_LENGTH` / `MACRO_BODY_MAX_LENGTH`
- * in `backend/api/v1/schemas.py`. The API answers 422 beyond them, so the
- * console caps its inputs client-side and prints the same numbers.
+ * Лимиты макросов из `MACRO_*_MAX_LENGTH` в schemas. API — 422 при превышении;
+ * консоль обрезает ввод на клиенте теми же числами.
  */
 export const MACRO_NAME_MAX_LENGTH = 200;
 export const MACRO_BODY_MAX_LENGTH = 2500;
 
 /**
- * #74 — the values a reply macro may interpolate, as the console knows them at
- * insert time. Every field is optional: a macro inserted into a session with no
- * captured contact simply has nothing to fill `{{visitor.name}}` with.
+ * #74 — контекст подстановки макроса на момент вставки. Все поля опциональны:
+ * без контакта посетителя `{{visitor.name}}` не заполнится.
  */
 export interface MacroVariableContext {
 	visitorName?: string | null;
@@ -825,24 +810,22 @@ export interface MacroVariableContext {
 }
 
 /**
- * `{{name}}` or `{{name | fallback}}`. The fallback half is optional and keeps
- * everything after the first `|` verbatim (minus the surrounding blanks).
+ * `{{name}}` или `{{name | fallback}}`. Fallback после `|` — дословно (без крайних пробелов).
  */
 const MACRO_VARIABLE_PATTERN =
 	/\{\{\s*([a-zA-Z0-9_.]+)\s*(?:\|\s*([^}]*?)\s*)?\}\}/g;
 
 /**
- * #74 — fill a saved macro body with the session's values, **at insert time**.
+ * #74 — подстановка в тело макроса **при вставке**.
  *
- * Contract (see the spec's #74 UI section):
- *   - `{{visitor.name}}`, `{{visitor.email}}`, `{{operator.name}}` and
- *     `{{session.id}}` resolve against `context`;
- *   - `{{x | fallback}}` renders `fallback` when `x` is missing/empty;
- *   - a variable with no value **and no fallback** stays the literal `{{x}}`,
- *     so an operator can see that the console could not fill it in;
- *   - everything else is passed through untouched.
+ * Контракт (#74 UI), переменные:
+ *   - шаблоны `{{visitor.name}}`, `{{visitor.email}}`, `{{operator.name}}`,
+ *     `{{session.id}}` — из `context`;
+ *   - `{{x | fallback}}` — fallback, если `x` пуст;
+ *   - без значения и fallback остаётся `{{x}}` — оператор видит незаполненное;
+ *   - остальное без изменений.
  *
- * The output is plain text: it is typed into the composer, never a chip.
+ * Результат — plain text в композер, не chip.
  */
 export function substituteMacroVariables(
 	body: string,
@@ -862,8 +845,7 @@ export function substituteMacroVariables(
 			const value = values[name];
 			if (value) return value;
 			if (fallback !== undefined) return fallback;
-			// Nothing to interpolate and nothing to fall back on: keep the
-			// literal so the operator can see what did not resolve.
+			// Нечего подставить — оставляем литерал для оператора.
 			return match;
 		},
 	);
@@ -957,7 +939,7 @@ class APIService {
 		endpoint: string,
 		options: RequestInit = {},
 	): Promise<T> {
-		// Add locale parameter to URL
+		// Параметр locale в URL
 		const url = new URL(`${this.baseUrl}${endpoint}`, window.location.origin);
 		url.searchParams.set("locale", this.getLocale());
 
@@ -982,7 +964,7 @@ class APIService {
 			throw new Error(errorMessage);
 		}
 
-		// Handle 204 No Content
+		// Ответ 204 без тела
 		if (response.status === 204) {
 			return undefined as T;
 		}
@@ -1011,9 +993,9 @@ class APIService {
 		}
 	}
 
-	// Chat APIs
+	// Чат
 	async chat(request: ChatRequest): Promise<ChatResponse> {
-		// Include locale in request body, but don't override if already provided
+		// locale в теле, не перезаписываем, если уже задан
 		const chatRequest = {
 			...request,
 			locale: request.locale || this.getLocale(),
@@ -1198,7 +1180,7 @@ class APIService {
 		}
 	}
 
-	// Agent APIs
+	// Агенты
 	async listAgents(): Promise<{ agents: Agent[]; total: number }> {
 		return this.request<{ agents: Agent[]; total: number }>("/api/v1/agents");
 	}
@@ -1320,11 +1302,10 @@ class APIService {
 	}
 
 	/**
-	 * #40: the server's own idea of its public address.
+	 * #40: публичный адрес сервера.
 	 *
-	 * The embed snippet must never be composed from `window.location.origin`: a
-	 * dashboard opened on `localhost` would hand out a `localhost` snippet. The
-	 * API answers with the forwarded host, so the copied tag is right everywhere.
+	 * Snippet нельзя собирать из `window.location.origin` — с localhost
+	 * уйдёт localhost. API отдаёт forwarded host, тег корректен везде.
 	 */
 	async getPublicOrigin(agentId: string): Promise<string | null> {
 		try {
@@ -1338,7 +1319,7 @@ class APIService {
 		}
 	}
 
-	// Knowledge base APIs (workspace-scoped, independent of any agent)
+	// Базы знаний (воркспейс, без привязки к агенту в пути)
 	async kbStatus(agentId: string): Promise<KbStatusPayload> {
 		return this.request<KbStatusPayload>(
 			`/api/v1/agent:kb-status?agent_id=${agentId}`,
@@ -1437,8 +1418,8 @@ class APIService {
 		);
 	}
 
-	// KB-scoped source APIs (canonical routes; no agent in the request path).
-	// The KB page composes URL + file management, so these helpers take `kbId`.
+	// Источники БЗ (канонические маршруты без agent в пути).
+	// Страница БЗ объединяет URL и файлы — хелперы принимают `kbId`.
 
 	private kbBase(kbId: string): string {
 		return `/api/v1/knowledge-bases/${encodeURIComponent(kbId)}`;
@@ -1605,7 +1586,7 @@ class APIService {
 		);
 	}
 
-	// Models API
+	// Модели
 	async listModels(params: {
 		provider_type: "openai_native" | "google";
 		api_key?: string;
@@ -1621,7 +1602,7 @@ class APIService {
 		return result.models;
 	}
 
-	// API Test Methods
+	// Проверка API
 	async testAIApi(
 		agentId: string,
 		overrides?: Partial<Agent>,
@@ -1632,7 +1613,7 @@ class APIService {
 		});
 	}
 
-	// Admin API methods
+	// Админ API
 	async getAdminSessions(params?: {
 		agent_id?: string;
 		visitor_id?: string;
@@ -1702,9 +1683,8 @@ class APIService {
 	}
 
 	/**
-	 * #60 — ask the LLM-free keyword path what it would serve for one message.
-	 * Read-only: one SELECT over the KB's enabled pairs, no embedding, so the
-	 * tester answers exactly what an outage would answer.
+	 * #60 — что отдаст keyword-путь без LLM для одного сообщения.
+	 * Только чтение, без embedding — как при падении LLM.
 	 */
 	async testQaMatch(kbId: string, message: string): Promise<QaMatchResponse> {
 		return this.request<QaMatchResponse>(
@@ -1714,8 +1694,8 @@ class APIService {
 	}
 
 	/**
-	 * Correct the last assistant answer in a session; the correction becomes a
-	 * curated pair on the agent's KB and is effective on the next message.
+	 * Исправить последний ответ ассистента; пара попадает в БЗ агента
+	 * и действует со следующего сообщения.
 	 */
 	async reviseAnswer(
 		sessionId: string,
@@ -1727,7 +1707,7 @@ class APIService {
 		);
 	}
 
-	/** Add an assistant message's turn to the agent's KB as a curated pair. */
+	/** Добавить реплику ассистента в БЗ агента как кураторскую пару. */
 	async addQaFromMessage(
 		messageId: number,
 	): Promise<QaFromMessageResponse> {
@@ -1737,9 +1717,9 @@ class APIService {
 		);
 	}
 
-	// --------------------------------------------------- unanswered (#42)
+	// --- без ответа (#42) ---
 
-	/** The triage queue of answers that did not really answer. */
+	/** Очередь триажа: ответы, которые не ответили. */
 	async getUnanswered(
 		query: UnansweredQuery = {},
 	): Promise<UnansweredList> {
@@ -1755,14 +1735,13 @@ class APIService {
 		);
 	}
 
-	// ------------------------------------------------------- analytics (#45)
+	// --- аналитика (#45) ---
 
 	/**
-	 * The dashboard's whole payload: tiles with deltas *and* the comparison
-	 * window in words, the outcome split and the top unanswered questions.
+	 * Полный payload дашборда: плитки с дельтами и окном словами,
+	 * split исходов и топ без ответа.
 	 *
-	 * One request rather than five so the tiles, the funnel and the export link
-	 * can never disagree about which window they describe.
+	 * Один запрос вместо пяти — единое окно для плиток, воронки и экспорта.
 	 */
 	async getAnalyticsOverview(
 		query: AnalyticsQuery = {},
@@ -1777,11 +1756,10 @@ class APIService {
 	}
 
 	/**
-	 * The CSV for the *same* filters the dashboard is showing.
+	 * CSV с теми же фильтрами, что на дашборде.
 	 *
-	 * Returns the bytes rather than triggering the download here, so the caller
-	 * owns the object URL and can revoke it — a leaked blob URL per click is a
-	 * slow memory leak in a long-lived admin session.
+	 * Возвращаем байты, не скачивание здесь — caller владеет object URL
+	 * и может revoke (утечка blob URL в долгой сессии).
 	 */
 	async exportStatsCsv(
 		query: AnalyticsQuery = {},
@@ -1789,8 +1767,7 @@ class APIService {
 		const params = new URLSearchParams();
 		if (query.range) params.set("range", query.range);
 		if (query.agent_id) params.set("agent_id", query.agent_id);
-		// The locale decides the window label the server stamps on the file, so
-		// the exported header matches the console's language.
+		// locale задаёт подпись окна в файле — заголовок CSV на языке консоли.
 		params.set("locale", this.getLocale());
 		const url = new URL(
 			`${this.baseUrl}/api/v1/admin/stats/export.csv?${params.toString()}`,
@@ -1812,8 +1789,8 @@ class APIService {
 	}
 
 	/**
-	 * Take a triaged row out of the queue. The message stays in the transcript;
-	 * only `is_unanswered` is cleared.
+	 * Убрать строку из очереди. Сообщение в транскрипте;
+	 * сбрасывается только `is_unanswered`.
 	 */
 	async dismissUnanswered(messageId: number): Promise<{ dismissed: boolean }> {
 		return this.request<{ dismissed: boolean }>(
@@ -1823,11 +1800,10 @@ class APIService {
 	}
 
 	/**
-	 * #46: erase one visitor's data in a single transaction.
+	 * #46: удалить данные посетителя одной транзакцией.
 	 *
-	 * Admin-authenticated and workspace-scoped server-side: a visitor that only
-	 * exists in another workspace answers 404, exactly like the handoff routes.
-	 * `visitor_id` is URL-encoded because a signed identity is `email:hash`.
+	 * Admin + scope воркспейса: чужой воркспейс — 404, как у handoff.
+	 * `visitor_id` в URL encode (`email:hash`).
 	 */
 	async deleteVisitor(visitorId: string): Promise<VisitorDeletionResult> {
 		return this.request<VisitorDeletionResult>(
@@ -1836,9 +1812,9 @@ class APIService {
 		);
 	}
 
-	// ------------------------------------------------------------- leads (#72)
+	// --- лиды (#72) ---
 
-	/** The workspace's lead inbox, newest first. `agentId` narrows to one agent. */
+	/** Входящие лидов воркспейса, новые сверху. `agentId` — фильтр по агенту. */
 	async listLeads(
 		options: { agentId?: string; contacted?: boolean } = {},
 	): Promise<LeadListResponse> {
@@ -1854,8 +1830,7 @@ class APIService {
 	}
 
 	/**
-	 * #72 — flip the operator's "contacted" mark. Idempotent in both directions;
-	 * the response is the updated row, so the list re-renders from it.
+	 * #72 — переключить «contacted». Идемпотентно; ответ — обновлённая строка для списка.
 	 */
 	async setLeadContacted(leadId: string, contacted: boolean): Promise<Lead> {
 		return this.request<Lead>(
@@ -1864,7 +1839,7 @@ class APIService {
 		);
 	}
 
-	// ------------------------------------------------------------- macros (#74)
+	// --- макросы (#74) ---
 
 	async listMacros(): Promise<MacroListResponse> {
 		return this.request<MacroListResponse>("/api/v1/admin/macros");
@@ -1891,7 +1866,7 @@ class APIService {
 		);
 	}
 
-	// ---------------------------------------------------------- procedures (#39)
+	// --- процедуры (#39) ---
 
 	async listProcedures(agentId: string): Promise<ProcedureListResponse> {
 		return this.request<ProcedureListResponse>(

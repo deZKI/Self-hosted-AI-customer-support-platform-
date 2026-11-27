@@ -1,6 +1,6 @@
 """
-Stress and Load Testing Suite
-This suite tests the system under high load and stress conditions
+Нагрузочные и стресс-тесты.
+Проверка системы под высокой нагрузкой и в стрессовых условиях.
 """
 
 import pytest
@@ -10,11 +10,11 @@ from datetime import datetime
 
 
 class TestStressLoad:
-    """Test suite for stress and load testing"""
+    """Набор стресс- и нагрузочных тестов."""
 
     @pytest.mark.asyncio
     async def test_rapid_sequential_requests(self, client):
-        """Test system handling rapid sequential requests from same user"""
+        """Быстрая последовательность запросов от одного пользователя."""
         response = await client.get("/api/v1/agent:default")
         agent_id = response.json()["id"]
 
@@ -57,7 +57,7 @@ class TestStressLoad:
         assert response.status_code == 200, response.text
         quota = response.json()
 
-        # The daily-message fields are gone, so no amount of chat traffic can
+        # Поля daily-message убраны — никакой чат-трафик не
         # push the workspace over a message quota.
         for retired in (
             "max_messages_per_day",
@@ -65,14 +65,14 @@ class TestStressLoad:
             "remaining_messages_today",
         ):
             assert retired not in quota, f"{retired} must be gone"
-        # The four storage/abuse guards are still reported.
+        # Четыре storage/abuse-лимита по-прежнему в отчёте.
         for kept in ("max_urls", "max_files", "remaining_urls", "remaining_files"):
             assert kept in quota, f"{kept} must stay"
 
         print("\n✓ Quota Status: no daily message cap")
     @pytest.mark.asyncio
     async def test_error_recovery(self, client):
-        """Test system recovery from errors"""
+        """Восстановление системы после ошибок."""
         response = await client.get("/api/v1/agent:default")
         agent_id = response.json()["id"]
 
@@ -87,7 +87,7 @@ class TestStressLoad:
         # 2. Missing fields
         response = await client.post(
             "/api/v1/chat",
-            json={"agent_id": agent_id}  # Missing message
+            json={"agent_id": agent_id}  # Нет сообщения
         )
         if response.status_code == 422:
             errors_tested += 1
@@ -108,7 +108,7 @@ class TestStressLoad:
 
     @pytest.mark.asyncio
     async def test_timeout_handling(self, client):
-        """Test system timeout handling"""
+        """Обработка таймаутов системой."""
         response = await client.get("/api/v1/agent:default")
         agent_id = response.json()["id"]
 

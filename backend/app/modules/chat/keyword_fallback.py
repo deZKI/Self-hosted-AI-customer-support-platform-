@@ -1,27 +1,23 @@
-"""Scripted keyword fallback (#60): answer a visitor from a curated pair, no LLM.
+"""Scripted keyword fallback (#60): ответ посетителю из курируемой пары без LLM.
 
-The third answer source. `restricted_reply` is a dead end; this one runs on the
-rows an operator already curated in `qa_items` and touches nothing but the
-database.
+Третий источник ответа. `restricted_reply` — тупик; здесь только строки из
+`qa_items`, трогается лишь БД.
 
-Deliberately excluded from the semantic path (`QaService.search`): that path
-*embeds the query*, which is exactly what is unavailable in the outage this
-feature exists for. `match()` is pure stdlib — no network, no embeddings, no
-randomness — so the same message against the same rows always picks the same
-pair.
+Намеренно вне семантического пути (`QaService.search`): тот *эмбеддит запрос*,
+чего нет при аварии, ради которой сделана эта фича. `match()` — чистый stdlib:
+без сети, эмбеддингов и случайности; один и тот же текст по одним строкам →
+одна и та же пара.
 
-Matching, exactly as specified:
+Сопоставление по спецификации:
 
-* normalise both sides once — NFKC, lowercase, non ``[\\w]`` → space, collapse,
+* нормализация с обеих сторон — NFKC, lowercase, не ``[\\w]`` → пробел, схлопывание,
   strip;
-* a keyword matches when it occurs as a whole token (``" kw "`` in ``" msg "``)
-  **or** as a contiguous substring of at least two characters;
-* keywords shorter than 2 characters after normalisation never reach here (the
-  write endpoint rejects them), but `match()` still ignores them as a belt-and-
-  braces guard, so a row written before validation existed cannot match on a
-  single letter;
-* score is one point per matched keyword; ties break by ``hits`` desc then
-  ``id`` asc, which is what makes the ordering deterministic.
+* keyword матчится как целый токен (``" kw "`` в ``" msg "``)
+  **или** как непрерывная подстрока длиной ≥2;
+* keyword короче 2 после нормализации сюда не доходит (endpoint при записи
+  отклоняет), но `match()` всё равно игнорирует — страховка от строк до валидации;
+* score — по одному баллу на keyword; ничьи: ``hits`` desc, затем ``id`` asc
+  (детерминированный порядок).
 """
 
 import re
@@ -34,21 +30,21 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.knowledge.models import QaItem
 
-# Anything that is not a letter, digit or underscore becomes a separator.
+# Всё, что не буква, цифра или underscore — разделитель.
 _NON_WORD = re.compile(r"[^\w]+", re.UNICODE)
 _WHITESPACE = re.compile(r"\s+")
 
-# A one-character keyword ("款", "a") would match almost every message, so the
-# contract is: reject it at write time, and never match on it here either.
+# Односимвольный keyword (иероглиф или «a») матчит почти всё — на запись
+# отклоняем, здесь тоже не матчим.
 MIN_KEYWORD_LENGTH = 2
 
-# The one mode that makes the keyword path reachable at all. The retired #44
-# values read as `off` through the endpoint reader.
+# Единственный mode, при котором keyword-путь доступен. Устаревшие значения #44
+# через reader endpoint читаются как `off`.
 KEYWORD_MODES = frozenset({"keyword"})
 
 @dataclass(frozen=True)
 class KeywordHit:
-    """One served pair. Frozen so a caller cannot mutate what it was given."""
+    """Одна отданная пара. Frozen — вызывающий не может подменить результат."""
 
     qa_id: str
     question: str
@@ -57,11 +53,10 @@ class KeywordHit:
     matched: list[str]
 
 def normalize(text: str) -> str:
-    """NFKC → lowercase → punctuation to space → collapse → strip.
+    """NFKC → lowercase → пунктуация в пробелы → схлопывание → strip.
 
-    NFKC first so the full-width forms a Chinese IME produces (`，？！`, `Ａ`)
-    fold to their ASCII counterparts before the separator pass, and so
-    `Ｒｅｔｕｒｎ` becomes the `return` an operator typed.
+    NFKC первым, чтобы полноширинные формы китайской IME (`，？！`, `Ａ`)
+    свелись к ASCII до прохода разделителей, и `Ｒｅｔｕｒｎ` стал `return`.
     """
     if not text:
         return ""
@@ -70,17 +65,16 @@ def normalize(text: str) -> str:
     return _WHITESPACE.sub(" ", spaced).strip()
 
 def _field(item: Any, name: str, default: Any = None) -> Any:
-    """Read *name* off an ORM row, a dataclass or a plain dict (the bench)."""
+    """Поле *name* из ORM, dataclass или dict (бенчмарк)."""
     if isinstance(item, dict):
         return item.get(name, default)
     return getattr(item, name, default)
 
 def _keywords(item: Any) -> list[str]:
-    """The pair's normalised keywords, blanks and one-char entries dropped."""
+    """Нормализованные keywords пары, без пустых и односимвольных."""
     raw = _field(item, "keywords") or []
     if isinstance(raw, str):
-        # Defensive: a row written before the JSON column existed, or a
-        # hand-edited database, may carry a plain string.
+        # Защита: строка до JSON-колонки или ручная правка БД.
         raw = raw.split(",")
     if not isinstance(raw, (list, tuple, set)):
         return []
@@ -95,24 +89,20 @@ def _keywords(item: Any) -> list[str]:
     return keywords
 
 def match(items: Iterable[Any], message: str) -> KeywordHit | None:
-    """Best match for *message*, or ``None`` when nothing matches.
+    """Лучшее совпадение для *message* или ``None``.
 
-    *items* is anything with ``id``, ``question``, ``answer``, ``keywords``,
-    ``hits`` and ``enabled`` — ORM rows or plain dicts, so the benchmark can
-    build 1000 fakes without a database.
+    *items* — всё с ``id``, ``question``, ``answer``, ``keywords``,
+    ``hits``, ``enabled`` (ORM или dict для бенчмарка без БД).
 
-    Ordering is total and deterministic: ``score`` desc, ``hits`` desc,
-    ``id`` asc.
+    Порядок полный и детерминированный: ``score`` desc, ``hits`` desc, ``id`` asc.
     """
     normalised_message = normalize(message)
     if not normalised_message:
         return None
-    # Token matching needs the padded form; substring matching uses the plain
-    # one. Both derive from the same normalised message.
+    # Токенный матч — с паддингом; подстрока — по обычной строке; обе из одной нормализации.
     padded_message = f" {normalised_message} "
 
-    # Sort key is (-score, -hits, id): lower wins. Building it as a tuple means
-    # one comparison, so "best" and the two tie-breaks can never drift apart.
+    # Ключ сортировки (-score, -hits, id): меньше — лучше. Кортеж — одно сравнение.
     best_key: tuple[float, int, str] | None = None
     best_item: Any = None
     best_matched: list[str] = []
@@ -127,8 +117,8 @@ def match(items: Iterable[Any], message: str) -> KeywordHit | None:
 
         matched: list[str] = []
         for keyword in keywords:
-            # Whole token first, then the documented ≥2-character substring.
-            # One-character keywords never get here: `_keywords()` drops them.
+            # Сначала целый токен, затем подстрока ≥2 символов.
+            # Односимвольные сюда не доходят: отсечены в `_keywords()`.
             if f" {keyword} " in padded_message:
                 matched.append(keyword)
             elif keyword in normalised_message:
@@ -136,8 +126,8 @@ def match(items: Iterable[Any], message: str) -> KeywordHit | None:
         if not matched:
             continue
 
-        # Issue text: "matched keyword length ÷ keyword length, summed" — i.e.
-        # 1.0 per matched keyword. Kept a float because the UI renders it.
+        # По тексту issue: «длина совпавшего / длина keyword, сумма» = 1.0 на keyword.
+        # Float оставлен для отображения в UI.
         score = float(sum(len(kw) / max(len(kw), 1) for kw in matched))
         key = (-score, -int(_field(item, "hits", 0) or 0), str(_field(item, "id", "")))
 
@@ -161,10 +151,10 @@ def match(items: Iterable[Any], message: str) -> KeywordHit | None:
 async def match_for_kb(
     db: AsyncSession, kb_id: str, message: str
 ) -> KeywordHit | None:
-    """One SELECT over one KB's enabled pairs, then `match()`.
+    """Один SELECT по enabled-парам KB, затем `match()`.
 
-    No embedding call, no Qdrant, no provider — this is the whole point.
-    An unknown ``kb_id`` is simply "no rows" → ``None``.
+    Без эмбеддинга, Qdrant и провайдера — смысл фичи.
+    Неизвестный ``kb_id`` → нет строк → ``None``.
     """
     if not kb_id:
         return None
@@ -181,10 +171,10 @@ async def match_for_kb(
     return match(rows, message)
 
 async def keyword_mode_enabled(agent: Any) -> bool:
-    """True when the agent's ``fallback_mode`` opts into the keyword path.
+    """True, если ``fallback_mode`` агента включает keyword-путь.
 
-    An unknown or absent value reads as ``off``: an upgrade that does not set
-    the column must change nothing.
+    Неизвестное/отсутствующее значение → ``off``: апгрейд без колонки ничего
+    не меняет.
     """
     if agent is None:
         return False

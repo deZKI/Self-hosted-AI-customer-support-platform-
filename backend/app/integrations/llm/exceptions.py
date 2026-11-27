@@ -1,10 +1,10 @@
-"""Classified LLM failures shared by every provider adapter."""
+"""Классифицированные сбои LLM для всех адаптеров."""
 
 from __future__ import annotations
 
 
 class LLMError(Exception):
-    """Base exception for classified LLM failures."""
+    """Базовое исключение классифицированных сбоев LLM."""
 
     code = "PROVIDER_ERROR"
 
@@ -46,7 +46,7 @@ class UnknownProviderError(InvalidLLMConfigError):
 
 
 def classify_llm_error(error: Exception) -> LLMError:
-    """Normalize provider-specific exceptions into stable error codes."""
+    """Нормализовать исключения провайдера в стабильные error codes."""
 
     if isinstance(error, LLMError):
         return error

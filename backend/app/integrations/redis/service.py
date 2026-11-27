@@ -1,6 +1,6 @@
-"""Redis 服务
+"""Сервис Redis.
 
-提供缓存、限流和任务队列功能
+Кэш, rate limit и очередь задач.
 """
 
 import json
@@ -15,17 +15,17 @@ logger = logging.getLogger(__name__)
 
 
 class RedisService:
-    """Redis 服务封装"""
+    """Обёртка над Redis"""
 
     def __init__(self):
-        """初始化 Redis 连接"""
+        """Инициализация соединения Redis"""
         import redis.asyncio as redis
 
         self.redis_url = settings.redis_url
         self.cache_ttl = settings.redis_cache_ttl
         self.rate_limit_ttl = settings.redis_rate_limit_ttl
 
-        # 创建 Redis 连接池
+        # Создание пула соединений Redis
         self.pool = redis.ConnectionPool.from_url(
             self.redis_url,
             max_connections=20,
@@ -39,21 +39,20 @@ class RedisService:
         )
 
     async def close(self):
-        """关闭 Redis 连接"""
+        """Закрыть соединение Redis"""
         await self.client.close()
         await self.pool.disconnect()
 
-    # ========== 缓存功能 ==========
+    # ========== Кэш ==========
 
     async def get_cache(self, key: str) -> Optional[Any]:
-        """
-        获取缓存
+        """Прочитать из кэша.
 
         Args:
-            key: 缓存键
+            key: ключ кэша
 
         Returns:
-            缓存值，不存在返回 None
+            значение или None, если нет
         """
         try:
             value = await self.client.get(key)
@@ -70,16 +69,15 @@ class RedisService:
         value: Any,
         ttl: Optional[int] = None,
     ) -> bool:
-        """
-        设置缓存
+        """Записать в кэш.
 
         Args:
-            key: 缓存键
-            value: 缓存值（会被 JSON 序列化）
-            ttl: 过期时间（秒），默认使用配置的 cache_ttl
+            key: ключ кэша
+            value: значение (сериализуется в JSON)
+            ttl: TTL в секундах; по умолчанию cache_ttl из конфига
 
         Returns:
-            是否设置成功
+            удалось ли записать
         """
         try:
             ttl = ttl or self.cache_ttl
@@ -90,14 +88,13 @@ class RedisService:
             return False
 
     async def delete_cache(self, key: str) -> bool:
-        """
-        删除缓存
+        """Удалить из кэша.
 
         Args:
-            key: 缓存键
+            key: ключ кэша
 
         Returns:
-            是否删除成功
+            удалось ли удалить
         """
         try:
             await self.client.delete(key)
@@ -107,14 +104,13 @@ class RedisService:
             return False
 
     async def delete_pattern(self, pattern: str) -> int:
-        """
-        删除匹配模式的所有缓存
+        """Удалить все ключи по шаблону.
 
         Args:
-            pattern: 匹配模式（如 "agent:*"）
+            pattern: шаблон (напр. "agent:*")
 
         Returns:
-            删除的键数量
+            число удалённых ключей
         """
         try:
             keys = []
@@ -127,7 +123,7 @@ class RedisService:
             logger.error("Ошибка Redis delete pattern: %s", safe_error_message(e))
             return 0
 
-    # ========== 限流功能 ==========
+    # ========== Rate limit ==========
 
     async def check_rate_limit(
         self,
@@ -135,16 +131,15 @@ class RedisService:
         max_requests: int,
         window_seconds: int = 60,
     ) -> tuple[bool, int]:
-        """
-        检查速率限制（滑动窗口算法）
+        """Проверить rate limit (скользящее окно).
 
         Args:
-            key: 限流键（如 "rate:ip:192.168.1.1"）
-            max_requests: 窗口内最大请求数
-            window_seconds: 窗口大小（秒）
+            key: ключ лимита (напр. "rate:ip:192.168.1.1")
+            max_requests: макс. запросов в окне
+            window_seconds: размер окна в секундах
 
         Returns:
-            (是否允许, 剩余请求数)
+            (разрешено ли, остаток запросов)
         """
         try:
             import time
@@ -152,19 +147,19 @@ class RedisService:
             now = time.time()
             window_start = now - window_seconds
 
-            # 使用 Redis 有序集合实现滑动窗口
+            # Скользящее окно через Redis sorted set
             pipe = self.client.pipeline()
 
-            # 移除窗口外的旧记录
+            # Удаляем записи вне окна
             pipe.zremrangebyscore(key, 0, window_start)
 
-            # 获取当前窗口内的请求数
+            # Число запросов в текущем окне
             pipe.zcard(key)
 
-            # 添加当前请求
+            # Добавляем текущий запрос
             pipe.zadd(key, {str(now): now})
 
-            # 设置过期时间
+            # TTL ключа
             pipe.expire(key, window_seconds)
 
             results = await pipe.execute()
@@ -177,7 +172,7 @@ class RedisService:
 
         except Exception as e:
             logger.error("Ошибка Redis rate limit: %s", safe_error_message(e))
-            # 出错时默认允许请求
+            # При ошибке Redis — пропускаем запрос (fail-open)
             return True, max_requests
 
     async def get_rate_limit_info(
@@ -185,15 +180,14 @@ class RedisService:
         key: str,
         window_seconds: int = 60,
     ) -> Dict[str, int]:
-        """
-        获取限流信息
+        """Информация о rate limit.
 
         Args:
-            key: 限流键
-            window_seconds: 窗口大小（秒）
+            key: ключ лимита
+            window_seconds: размер окна в секундах
 
         Returns:
-            限流信息字典
+            словарь с данными лимита
         """
         try:
             import time
@@ -201,7 +195,7 @@ class RedisService:
             now = time.time()
             window_start = now - window_seconds
 
-            # 清理并计数
+            # Очистка устаревших и подсчёт
             await self.client.zremrangebyscore(key, 0, window_start)
             count = await self.client.zcard(key)
 
@@ -213,20 +207,20 @@ class RedisService:
             logger.error("Ошибка Redis get rate limit info: %s", safe_error_message(e))
             return {"current_count": 0, "window_seconds": window_seconds}
 
-    # ========== 会话缓存 ==========
+    # ========== Кэш сессий ==========
 
     async def cache_agent(self, agent_id: str, agent_data: Dict) -> bool:
-        """缓存 Agent 配置"""
+        """Закэшировать конфигурацию Agent"""
         key = f"agent:{agent_id}"
-        return await self.set_cache(key, agent_data, ttl=300)  # 5分钟
+        return await self.set_cache(key, agent_data, ttl=300)  # 5 минут
 
     async def get_cached_agent(self, agent_id: str) -> Optional[Dict]:
-        """获取缓存的 Agent 配置"""
+        """Получить закэшированную конфигурацию Agent"""
         key = f"agent:{agent_id}"
         return await self.get_cache(key)
 
     async def invalidate_agent(self, agent_id: str) -> bool:
-        """使 Agent 缓存失效"""
+        """Инвалидировать кэш Agent"""
         key = f"agent:{agent_id}"
         return await self.delete_cache(key)
 
@@ -236,31 +230,30 @@ class RedisService:
         session_data: Dict,
         ttl: int = 3600,
     ) -> bool:
-        """缓存会话数据"""
+        """Закэшировать данные сессии"""
         key = f"session:{session_id}"
         return await self.set_cache(key, session_data, ttl=ttl)
 
     async def get_cached_session(self, session_id: str) -> Optional[Dict]:
-        """获取缓存的会话数据"""
+        """Получить закэшированные данные сессии"""
         key = f"session:{session_id}"
         return await self.get_cache(key)
 
-    # ========== 任务队列 ==========
+    # ========== Очередь задач ==========
 
     async def enqueue_task(
         self,
         queue_name: str,
         task_data: Dict,
     ) -> bool:
-        """
-        将任务加入队列
+        """Поставить задачу в очередь.
 
         Args:
-            queue_name: 队列名称
-            task_data: 任务数据
+            queue_name: имя очереди
+            task_data: данные задачи
 
         Returns:
-            是否成功
+            успех
         """
         try:
             await self.client.lpush(
@@ -277,15 +270,14 @@ class RedisService:
         queue_name: str,
         timeout: int = 0,
     ) -> Optional[Dict]:
-        """
-        从队列获取任务
+        """Взять задачу из очереди.
 
         Args:
-            queue_name: 队列名称
-            timeout: 阻塞超时（秒），0 表示非阻塞
+            queue_name: имя очереди
+            timeout: таймаут блокировки (сек); 0 — non-blocking
 
         Returns:
-            任务数据
+            данные задачи
         """
         try:
             if timeout > 0:
@@ -305,17 +297,17 @@ class RedisService:
             return None
 
     async def get_queue_length(self, queue_name: str) -> int:
-        """获取队列长度"""
+        """Длина очереди"""
         try:
             return await self.client.llen(f"queue:{queue_name}")
         except Exception as e:
             logger.error("Ошибка Redis queue length: %s", safe_error_message(e))
             return 0
 
-    # ========== Pub/Sub 功能 ==========
+    # ========== Pub/Sub ==========
 
     async def publish(self, channel: str, message: dict) -> int:
-        """发布消息到指定频道"""
+        """Публикация в канал"""
         try:
             return await self.client.publish(
                 channel,
@@ -326,17 +318,16 @@ class RedisService:
             return 0
 
     def get_pubsub(self):
-        """获取 Pub/Sub 对象（用于订阅）"""
+        """Объект Pub/Sub (для подписки)"""
         return self.client.pubsub()
 
-    # ========== 健康检查 ==========
+    # ========== Health check ==========
 
     async def health_check(self) -> bool:
-        """
-        健康检查
+        """Health check.
 
         Returns:
-            Redis 是否可用
+            доступен ли Redis
         """
         try:
             await self.client.ping()
@@ -346,12 +337,12 @@ class RedisService:
             return False
 
 
-# 全局 Redis 服务实例（按事件循环隔离）
+# Глобальный Redis-сервис (изоляция по event loop)
 _redis_services: Dict[int, RedisService] = {}
 
 
 async def get_redis() -> RedisService:
-    """获取 Redis 服务实例"""
+    """Экземпляр Redis-сервиса"""
     import asyncio
 
     loop_id = id(asyncio.get_running_loop())
@@ -363,7 +354,7 @@ async def get_redis() -> RedisService:
 
 
 async def close_redis():
-    """关闭 Redis 连接"""
+    """Закрыть соединение Redis"""
     services = list(_redis_services.values())
     _redis_services.clear()
     for service in services:

@@ -19,7 +19,7 @@ import AccountSettings from './views/AccountSettings';
 import Chat from './views/Chat';
 import NotFound from './views/NotFound';
 
-/** Mirrors the former `app/(auth)/layout.tsx`. */
+/** Аналог бывшего `app/(auth)/layout.tsx`. */
 function AuthLayout() {
   return (
     <div style={{ position: 'relative', minHeight: '100vh' }}>
@@ -29,7 +29,7 @@ function AuthLayout() {
   );
 }
 
-/** Mirrors the former `app/(dashboard)/layout.tsx`. */
+/** Аналог бывшего `app/(dashboard)/layout.tsx`. */
 function DashboardLayout() {
   return (
     <RequireAuth>
@@ -50,14 +50,13 @@ export function App() {
         <Route path="/agent-selector" element={<AgentSelector />} />
         <Route path="/" element={<Home />} />
         <Route path="/agents" element={<Agents />} />
-        {/* #72: the workspace lead inbox (spans every agent's captured visitors). */}
+        {/* #72: inbox лидов воркспейса (все агенты). */}
         <Route path="/leads" element={<Leads />} />
         <Route path="/agents/:agentId/dashboard" element={<Dashboard />} />
         {/*
-         * `KnowledgeBaseSetup` resolves `agent.kb_id` from
-         * `/api/v1/agent:kb-status`. `/knowledge` renders the bind prompt when
-         * the agent has no KB; `/urls` and `/files` are legacy bookmarks and
-         * keep the plain redirect to the bound KB / bind sheet.
+         * `KnowledgeBaseSetup` берёт `agent.kb_id` из `/api/v1/agent:kb-status`.
+         * `/knowledge` — приглашение привязать БЗ, если её нет; `/urls` и `/files` —
+         * устаревшие закладки с редиректом на БЗ / лист привязки.
          */}
         <Route path="/agents/:agentId/files" element={<KnowledgeBaseSetup />} />
         <Route path="/agents/:agentId/urls" element={<KnowledgeBaseSetup />} />
@@ -65,9 +64,8 @@ export function App() {
         <Route path="/agents/:agentId/playground" element={<Playground />} />
         <Route path="/agents/:agentId/sessions" element={<Sessions />} />
         {/*
-         * The agent-scoped lead inbox (follow-up to #72): the same view as the
-         * root roll-up, narrowed by `?agent_id=` so a member only sees the
-         * leads of the agent they work.
+         * Входящие лидов агента (#72): тот же экран, что и `/leads`,
+         * с `?agent_id=` — участник видит только своего агента.
          */}
         <Route path="/agents/:agentId/leads" element={<Leads />} />
         <Route path="/agents/:agentId/settings/agent" element={<AgentSettings />} />
@@ -83,19 +81,17 @@ export function App() {
         <Route path="/playground" element={<Redirect to="/" />} />
         <Route path="/urls" element={<Redirect to="/knowledge-bases" />} />
         {/*
-         * Catch-all inside the authed shell. Without it an unknown path (a typo,
-         * a stale bookmark, `/agents/<id>/nope`) matched no route at all and the
-         * SPA rendered an empty page. It is the last entry of this group so every
-         * real route above still wins.
+         * Catch-all внутри авторизованной оболочки. Иначе неизвестный путь
+         * (опечатка, старая закладка) не матчится — пустая страница.
+         * Последний маршрут группы, реальные пути выше имеют приоритет.
          */}
         <Route path="*" element={<NotFound />} />
       </Route>
 
       {/*
-       * Second catch-all for the signed-out surface: mounted *after* the
-       * dashboard group so the authed one is the first splat the router sees,
-       * and a logged-out unknown path still lands on a message rather than an
-       * empty page (RequireAuth sends it to /login first).
+       * Второй catch-all для гостевой зоны: после dashboard-группы, чтобы
+       * авторизованный splat шёл первым; без логина — NotFound, не пустота
+       * (RequireAuth иначе отправит на /login).
        */}
       <Route element={<AuthLayout />}>
         <Route path="*" element={<NotFound />} />

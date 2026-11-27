@@ -19,22 +19,20 @@ const PERSONA_TYPES: PersonaType[] = [
 const SILICONFLOW_OFFICIAL_URL = "https://siliconflow.cn/";
 const DEFAULT_DEEPSEEK_MODEL = "deepseek-v4-flash";
 
-/** #62 — the two answer sources left after the fallback model was removed. */
+/** #62 — два источника ответа после снятия fallback-модели. */
 const FALLBACK_MODES: FallbackMode[] = ["off", "keyword"];
 
-/** One label per mode; each label carries its own one-line effect. */
+/** Подпись на режим с кратким эффектом. */
 const FALLBACK_MODE_LABEL_KEYS: Record<FallbackMode, string> = {
 	off: "labels.fallbackModeOff",
 	keyword: "labels.fallbackModeKeyword",
 };
 
 /**
- * Coerce whatever the backend reports into the two live modes (#62 / D4).
+ * Приводит ответ бэкенда к двум живым режимам (#62 / D4).
  *
- * `llm` and `llm_then_keyword` are retired with the #44 fallback model and read
- * as `off`; so does anything unknown, NULL or empty. The backend already
- * normalises, so this is defence in depth against a stale row answering `GET`
- * before the migration has run.
+ * `llm` и `llm_then_keyword` сняты с #44 и читаются как `off`; так же unknown/NULL/пусто.
+ * Бэкенд уже нормализует — запасная защита от старой строки до миграции.
  */
 export function readFallbackMode(value: unknown): FallbackMode {
 	return value === "keyword" ? "keyword" : "off";
@@ -89,8 +87,7 @@ export default function AISettingsForm({
 		enable_context: false,
 		rate_limit_per_minute: 20,
 		restricted_reply: "",
-		// #60: which answer source is actually consulted once the model cannot
-		// answer. `off` is the upgrade-safe default, matching the backend.
+		// #60: источник ответа, если модель не справилась. `off` — безопасный default.
 		fallback_mode: "off" as FallbackMode,
 	});
 	const [personaError, setPersonaError] = useState(false);
@@ -154,9 +151,7 @@ export default function AISettingsForm({
 					20,
 				restricted_reply:
 					agentData.restricted_reply ?? t("labels.restrictedReplyPlaceholder"),
-				// #62: the #44 fallback model and its key are gone; the retired
-				// `llm` / `llm_then_keyword` values read as `off` rather than
-				// being echoed into a select that no longer has those options.
+				// #62: fallback-модель #44 снята; устаревшие `llm`/`llm_then_keyword` → `off`, не в select.
 				fallback_mode: readFallbackMode(agentData.fallback_mode),
 			});
 		} catch (err) {
@@ -180,7 +175,6 @@ export default function AISettingsForm({
 		setFormData({ ...formData, system_prompt: value });
 	};
 
-	// 清除 AI API Key
 	const handleClearAIKey = async () => {
 		if (!agent) return;
 		if (!confirm(t("labels.confirmClearAIKey"))) return;
@@ -242,7 +236,7 @@ export default function AISettingsForm({
 				updateData.api_key = formData.api_key;
 			}
 
-			// #60: which answer source is consulted once the model cannot answer.
+			// #60: источник ответа после отказа модели.
 			updateData.fallback_mode = formData.fallback_mode;
 
 			if (formData.api_key.trim()) {
@@ -337,7 +331,6 @@ export default function AISettingsForm({
 		handleSave,
 	]);
 
-	// 默认 API Base URL
 	const getDefaultApiBase = (provider: ProviderType): string => {
 		switch (provider) {
 			case "openai_native":
@@ -372,7 +365,6 @@ export default function AISettingsForm({
 		}
 	};
 
-	// 默认模型名称
 	const getDefaultModel = (provider: ProviderType): string => {
 		switch (provider) {
 			case "openai_native":
@@ -407,7 +399,7 @@ export default function AISettingsForm({
 		}
 	};
 
-	// 切换provider时设置默认值
+	// При смене провайдера подставляем его дефолтные api_base и model.
 	const handleProviderChange = (provider: ProviderType) => {
 		setFormData((prev) => ({
 			...prev,
@@ -417,9 +409,7 @@ export default function AISettingsForm({
 		}));
 	};
 
-	// #62 — the keyword matcher is armed in exactly one mode; only then is a
-	// miss served from the "auto reply" copy below, which is why the extra hint
-	// only appears for it.
+	// #62 — keyword только в одном режиме; иначе «auto reply» ниже — подсказка только там.
 	const keywordFallbackArmed = formData.fallback_mode === "keyword";
 
 	if (loading) {
@@ -439,12 +429,8 @@ export default function AISettingsForm({
 	}
 
 	/*
-	 * Restyle (spec §20): the settings column is a stack of `.field` groups on
-	 * the shared `.input` / `.select` / `.btn` primitives. Every colour below is
-	 * a design token — the four legacy literal colours and the alpha tints they
-	 * came with are gone. Field order, values and every
-	 * onChange handler are untouched: the payload, the 800ms auto-save debounce
-	 * and the default provider/model fallbacks all behave exactly as before.
+	 * Рестайл (§20): колонка из `.field` на `.input`/`.select`/`.btn`.
+	 * Только design tokens — без legacy hex. Порядок полей, payload, debounce 800ms и fallback провайдера без изменений.
 	 */
 	return (
 		<div
@@ -551,7 +537,6 @@ export default function AISettingsForm({
 								value={formData.system_prompt}
 								onChange={(e) => {
 									handlePromptChange(e.target.value);
-									// 清除错误状态当用户开始输入
 									if (e.target.value.trim()) {
 										setPersonaError(false);
 									}
@@ -622,7 +607,7 @@ export default function AISettingsForm({
 					)}
 				</div>
 
-				{/* API格式选择 - 仅在自定义模式下显示 */}
+				{/* Формат API — только для openai-compatible (кастомный провайдер). */}
 				{formData.provider_type === "openai" && (
 					<div className="field">
 						<span className="field-label">{t("labels.apiFormat")}</span>
@@ -881,7 +866,6 @@ export default function AISettingsForm({
 						)}
 					</div>
 
-					{/* API Base: 所有服务商都显示 */}
 					<div className="field">
 						<span className="field-label">{t("labels.apiBase")}</span>
 						<input
@@ -897,7 +881,6 @@ export default function AISettingsForm({
 					</div>
 				</div>
 
-				{/* 模型名称单独一行 */}
 				<div className="field">
 					<span className="field-label">
 						{t("labels.modelName")}

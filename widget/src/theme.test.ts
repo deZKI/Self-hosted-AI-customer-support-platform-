@@ -1,22 +1,10 @@
 /**
- * Widget token parity gate (issue #48, spec contract C7).
+ * Паритет токенов виджета с консолью (#48, C7).
  *
- * `widget/src/theme.ts` is a *mirror* of `frontend/src/index.css`. A
- * mirror drifts, so this file parses the console stylesheet as text and fails
- * the moment a mirrored value stops matching it. The console already has the
- * same harness (`frontend/tests/unit/designTokens.test.ts`); the parsing
- * helpers below are copied from it on purpose — the widget is a separate npm
- * package and must not import across the package boundary.
+ * `theme.ts` — зеркало `frontend/src/index.css`; парсим CSS как текст и падаем при расхождении.
+ * Хелперы скопированы из designTokens.test.ts (виджет — отдельный пакет).
  *
- * Assertion groups
- *   1. every mirrored colour / radius / shadow / elevation / type / leading
- *      value equals the console token, in BOTH themes, and the failure message
- *      names the role, the token and both values
- *   2. `ACCENT` is the console accent, and its hsl numbers really are the
- *      logo yellow (#F9CA02)
- *   3. the WCAG 2.1 contrast floors the console asserts, computed from the
- *      widget's own values (so the widget cannot ship a legible console and an
- *      illegible panel)
+ * Группы: токены в light/dark; ACCENT = #F9CA02; WCAG 2.1 из палитры виджета.
  */
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -25,12 +13,12 @@ import { describe, expect, it } from 'vitest';
 import { ACCENT, DEFAULT_ACCENT, THEMES, resolveTheme } from './theme';
 import type { WidgetTheme } from './theme';
 
-/* ------------------------------------------------------------------ parsing */
+/* ------------------------------------------------------------------ парсинг */
 
 interface CssRule {
   selectors: string[];
   declarations: string;
-  /** Enclosing at-statements, outermost first (`@media (max-width: 768px)`). */
+  /** Внешние at-правила, снаружи внутрь (`@media …`). */
   atMedia: string[];
 }
 
@@ -39,10 +27,7 @@ function stripComments(src: string): string {
 }
 
 /**
- * Hand-written CSS walker: returns every rule together with the at-statements
- * wrapping it. `@keyframes` bodies are skipped (their "selectors" are
- * percentages) and top-level statements (`@import`) never leak into the next
- * selector because `;` resets the buffer.
+ * Обход CSS: правило + обёртки @media. `@keyframes` пропускаем; `;` сбрасывает буфер.
  */
 function parseRules(src: string, atMedia: string[] = []): CssRule[] {
   const rules: CssRule[] = [];
@@ -97,7 +82,7 @@ function parseRules(src: string, atMedia: string[] = []): CssRule[] {
   return rules;
 }
 
-/** `property -> value` for one declaration block (later declarations win). */
+/** property → value в блоке (позже объявленное побеждает). */
 function declarationMap(declarations: string): Map<string, string> {
   const out = new Map<string, string>();
   const re = /(--[\w-]+|[a-z][a-z-]*)\s*:\s*([^;]+)/gi;
@@ -109,7 +94,7 @@ function declarationMap(declarations: string): Map<string, string> {
   return out;
 }
 
-/** The console stylesheet, one directory up from `widget/`. */
+/** Стили консоли: `../../frontend/src/index.css`. */
 const CSS_PATH = resolve(__dirname, '../../frontend/src/index.css');
 const CSS = stripComments(readFileSync(CSS_PATH, 'utf8'));
 const RULES = parseRules(CSS).filter((rule) => rule.atMedia.length === 0);
@@ -159,12 +144,12 @@ function cssToken(theme: ThemeName, token: string): string {
   return raw.trim();
 }
 
-/** Collapses a (possibly multi-line) declaration value to one spaced line. */
+/** Сжать значение декларации в одну строку. */
 function normalize(value: string): string {
   return value.replace(/\s+/g, ' ').trim();
 }
 
-/** Resolves a `var(--x)` indirection chain to its raw value. */
+/** Развернуть цепочку `var(--x)` до сырого значения. */
 function resolveToken(theme: ThemeName, token: string, depth = 0): string {
   const value = cssToken(theme, token);
   const ref = /^var\(\s*(--[\w-]+)\s*(?:,[^)]*)?\)$/.exec(value);
@@ -173,7 +158,7 @@ function resolveToken(theme: ThemeName, token: string, depth = 0): string {
   return resolveToken(theme, ref[1], depth + 1);
 }
 
-/** Expands every `var()` in a declaration value against the theme tokens. */
+/** Подставить все `var()` в значении по токенам темы. */
 function expandVars(theme: ThemeName, value: string): string {
   let out = value;
   for (let step = 0; step < 8; step += 1) {
@@ -191,7 +176,7 @@ function expandVars(theme: ThemeName, value: string): string {
   return normalize(out);
 }
 
-/** `rem`/`px` declaration -> pixels (the console root is 16px). */
+/** rem/px → пиксели (root консоли 16px). */
 function px(value: string): number {
   const raw = normalize(value);
   if (/rem$/.test(raw)) return Number.parseFloat(raw) * 16;
@@ -199,7 +184,7 @@ function px(value: string): number {
   return Number.parseFloat(raw);
 }
 
-/* -------------------------------------------------------------- colour math */
+/* -------------------------------------------------------------- цвет */
 
 interface Rgb {
   r: number;
@@ -225,7 +210,7 @@ function hslToRgb(h: number, s: number, l: number): Rgb {
   return { r: rgb[0] + m, g: rgb[1] + m, b: rgb[2] + m, a: 1 };
 }
 
-/** Supports #rgb, #rrggbb and hsl()/hsla() — the shapes the widget accepts. */
+/** #rgb, #rrggbb, hsl()/hsla() — форматы палитры виджета. */
 function parseColor(raw: string): Rgb | null {
   const value = raw.trim();
 
@@ -251,7 +236,7 @@ function parseColor(raw: string): Rgb | null {
     Number.parseFloat(args[1]),
     Number.parseFloat(args[2]),
   );
-  // Both branches return 0-255 channels so the two forms compare directly.
+  // Каналы 0–255 — hex и hsl сравниваем напрямую.
   return { r: rgb.r * 255, g: rgb.g * 255, b: rgb.b * 255, a: alpha };
 }
 
@@ -274,16 +259,16 @@ function luminance(color: Rgb): number {
   );
 }
 
-/** WCAG 2.1 contrast ratio for two opaque colours. */
+/** Контраст WCAG 2.1 для двух непрозрачных цветов. */
 function contrastRatio(front: Rgb, back: Rgb): number {
   const l1 = luminance(front);
   const l2 = luminance(back);
   return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
 }
 
-/* ------------------------------------------------------------ expectations */
+/* ------------------------------------------------------------ ожидания */
 
-/** role on `WidgetTheme` -> the console custom property it mirrors. */
+/** Роль `WidgetTheme` → custom-property консоли. */
 const COLOUR_TOKENS: Array<[keyof WidgetTheme, string]> = [
   ['surface', '--color-bg-secondary'],
   ['surfaceRaised', '--color-bg-elevated'],
@@ -301,7 +286,7 @@ const COLOUR_TOKENS: Array<[keyof WidgetTheme, string]> = [
   ['successBg', '--color-success-bg'],
 ];
 
-/** Verbatim-copy tokens: the widget ships the same string the console does. */
+/** Дословное копирование строк из консоли. */
 const VERBATIM_TOKENS: Array<[keyof WidgetTheme, string]> = [
   ['radiusSm', '--radius-sm'],
   ['radiusMd', '--radius-md'],
@@ -312,7 +297,7 @@ const VERBATIM_TOKENS: Array<[keyof WidgetTheme, string]> = [
   ['leadingNormal', '--leading-normal'],
 ];
 
-/** Spacing: the console declares `rem`, the mirror ships the px equivalent. */
+/** Отступы: в CSS rem, в зеркале — эквивалент в px. */
 const SPACE_TOKENS: Array<[keyof WidgetTheme, string]> = [
   ['space1', '--space-1'],
   ['space2', '--space-2'],
@@ -322,7 +307,7 @@ const SPACE_TOKENS: Array<[keyof WidgetTheme, string]> = [
   ['space6', '--space-6'],
 ];
 
-/** Shadows / elevation are compared with their `var()` chains expanded. */
+/** Тени/elevation — сравнение после разворота `var()`. */
 const SHADOW_TOKENS: Array<[keyof WidgetTheme, string]> = [
   ['shadow1', '--shadow-sm'],
   ['shadow2', '--shadow-md'],
@@ -332,7 +317,7 @@ const SHADOW_TOKENS: Array<[keyof WidgetTheme, string]> = [
   ['elevation3', '--elevation-3'],
 ];
 
-/** The type stack is theme independent, declared once in `:root`. */
+/** Шрифты в `:root`, не зависят от темы. */
 const FONT_TOKENS: Array<[keyof WidgetTheme, string]> = [
   ['fontDisplay', '--font-display'],
   ['fontText', '--font-text'],
@@ -341,8 +326,7 @@ const FONT_TOKENS: Array<[keyof WidgetTheme, string]> = [
 describe('widget theme: the mirror matches the console stylesheet', () => {
   it('parses both theme blocks out of index.css', () => {
     for (const theme of THEME_NAMES) {
-      // A parse that silently produced an empty map would make every parity
-      // assertion below vacuous.
+      // Пустая карта токенов сделала бы все проверки ниже бессмысленными.
       expect(CSS_TOKENS[theme].size, `${theme} tokens`).toBeGreaterThan(40);
       expect(cssToken(theme, '--color-accent-primary')).toMatch(/^hsl\(/);
     }
@@ -416,15 +400,13 @@ describe('widget theme: the mirror matches the console stylesheet', () => {
         ).toBe(expected);
       }
     }
-    // The display face is what makes the widget read as the console, not a
-    // generic system stack.
+    // Display-шрифт — визуальная связь с консолью (Outfit).
     expect(THEMES.light.fontDisplay).toContain('Outfit');
     expect(THEMES.dark.fontDisplay).toContain('Outfit');
   });
 
   it('paints accent fills with the ink the console pairs with them', () => {
-    // `.btn-primary` is the reference: `color: var(--color-text-inverse)` on
-    // `background: var(--color-accent-primary)`.
+    // Эталон — `.btn-primary`: inverse-текст на accent-фоне.
     const buttonPrimary = RULES.find((rule) =>
       rule.selectors.includes('.btn-primary'),
     );
@@ -453,16 +435,12 @@ describe('widget theme: one accent, and it is the logo yellow', () => {
     expect(ACCENT).toBe('#F9CA02');
     expect(DEFAULT_ACCENT).toBe(ACCENT);
 
-    // Colour equality, not string equality: the console writes the accent as
-    // an hsl() triple and the shipped constant as the logo's hex.
+    // Сравниваем цвет, не строку: в CSS hsl, в ACCENT — hex логотипа.
     const accent = parseColor(ACCENT);
     const consoleAccent = colourOf('dark', '--color-accent-primary');
     expect(accent, 'ACCENT must parse as a colour').not.toBe(null);
 
-    // The stylesheet's own comment pairs #F9CA02 with hsl(48 96% 49%), i.e.
-    // an integer-rounded hsl that lands within ~5/255 per channel of the hex.
-    // 1/255 would reject the console's own documented value, so the tolerance
-    // is the rounding error of that pair, not a loosened check.
+    // Допуск ~6/255 — округление hsl из комментария в index.css, не «размытая» проверка.
     const TOLERANCE = 6 / 255;
     for (const channel of ['r', 'g', 'b'] as const) {
       expect(
@@ -496,12 +474,12 @@ describe('widget theme: one accent, and it is the logo yellow', () => {
     };
 
     const parsed = hslToHsl(fromHex!);
-    // #F9CA02 is hsl(48.6, 98.4%, 49.2%) — the console's rounded 48/96/49.
+    // #F9CA02 ≈ hsl(48, 96%, 49%) после округления консоли.
     expect(Math.abs(parsed.h - 48), 'hue').toBeLessThanOrEqual(1);
     expect(Math.abs(parsed.s - 96), 'saturation').toBeLessThanOrEqual(3);
     expect(Math.abs(parsed.l - 49), 'lightness').toBeLessThanOrEqual(1);
 
-    // ...and the same numbers come back out of the hsl() string.
+    // Те же HSL из строки hsl(48, 96%, 49%).
     const recomputed = hslToHsl(fromHsl!);
     expect(Math.abs(recomputed.h - 48)).toBeLessThanOrEqual(0.5);
     expect(Math.abs(recomputed.s - 96)).toBeLessThanOrEqual(0.5);
@@ -510,7 +488,7 @@ describe('widget theme: one accent, and it is the logo yellow', () => {
 });
 
 describe('widget theme: contrast floors in both themes', () => {
-  /** Contrast of two roles of the widget's own palette. */
+  /** Контраст двух ролей палитры виджета. */
   function ratio(theme: ThemeName, front: keyof WidgetTheme, back: keyof WidgetTheme): number {
     const frontColor = parseColor(THEMES[theme][front]);
     const backColor = parseColor(THEMES[theme][back]);

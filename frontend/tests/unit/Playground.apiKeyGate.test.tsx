@@ -1,18 +1,18 @@
 // @vitest-environment jsdom
 /**
- * #66 — the Playground no longer walls a keyless agent.
+ * #66 — the Playground больше не walls a keyless agent.
  *
  * Before this wave a `!apiKeySet` check sat in `handleSendMessage` and
  * `sendDisabled={apiKeySet !== true}` sat on the composer, so an operator could
  * not exercise a keyword-only agent at all. The backend now serves the keyword
- * path for `preview: true`, so the gate is *inverted* into a banner:
+ * path for `preview: true`, so the gate is *инвертировано* into a banner:
  *
  * 1. the banner is persistent above the transcript and says what is answering;
  * 2. the stream opens anyway (`preview: true` still travels);
  * 3. the banner disappears as soon as `api_key_set` flips to true.
  *
- * The old assertions ("never opens the SSE stream", "send is disabled") are the
- * behaviours this issue deletes, so they are inverted here rather than dropped.
+ * Старые assert'ы ("never opens the SSE stream", "send is disabled") are the
+ * behaviours this issue deletes, so they are инвертировано here rather than dropped.
  */
 import React from "react";
 import { render, screen, waitFor, fireEvent } from "@testing-library/react";
@@ -83,7 +83,7 @@ function renderPlayground() {
 beforeEach(() => {
 	vi.clearAllMocks();
 	mockedApi.streamChat.mockResolvedValue(undefined);
-	// jsdom has no layout: ChatPanel scrolls the message list on every update.
+	// У jsdom нет вёрстки: ChatPanel scrolls the message list on every update.
 	Element.prototype.scrollIntoView = vi.fn();
 });
 
@@ -106,7 +106,7 @@ describe("Playground keyless agent (#66)", () => {
 		fireEvent.change(input, { target: { value: "hello there" } });
 		fireEvent.click(screen.getByRole("button", { name: "buttons.send" }));
 
-		// Inverted: the stream is allowed now, and it is still a preview turn.
+		// Инвертировано: the stream is allowed now, and it is still a preview turn.
 		await waitFor(() => expect(mockedApi.streamChat).toHaveBeenCalled());
 		const request = mockedApi.streamChat.mock.calls[0][0];
 		expect(request.preview).toBe(true);

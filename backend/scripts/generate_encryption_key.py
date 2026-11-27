@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
-"""
-生成加密密钥的辅助脚本
+"""Вспомогательный скрипт генерации ключа шифрования.
 
-使用方法:
+Использование:
     python generate_encryption_key.py
 
-此脚本会生成一个适合用于 ENCRYPTION_KEY 环境变量的密钥。
+Генерирует ключ, подходящий для переменной окружения ENCRYPTION_KEY.
 """
 
 import secrets
@@ -13,10 +12,10 @@ import base64
 
 
 def generate_encryption_key() -> str:
-    """生成一个安全的加密密钥"""
-    # 生成 32 字节的随机密钥
+    """Сгенерировать безопасный ключ шифрования"""
+    # 32 случайных байта
     key_bytes = secrets.token_bytes(32)
-    # 转换为 base64 便于存储
+    # В base64 для хранения
     key_b64 = base64.urlsafe_b64encode(key_bytes).decode('utf-8')
     return key_b64
 

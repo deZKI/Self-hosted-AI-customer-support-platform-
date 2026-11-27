@@ -1,7 +1,6 @@
-"""Shared security helpers.
+"""Общие security-хелперы.
 
-Encryption of secrets lives here for now. JWT helpers stay in the auth module
-because they depend on AdminUser loading.
+Шифрование секретов пока здесь. JWT-хелперы в модуле auth — там нужна загрузка AdminUser.
 """
 
 from app.core.encryption import decrypt_api_key, encrypt_api_key, mask_api_key

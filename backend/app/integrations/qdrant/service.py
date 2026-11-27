@@ -1,4 +1,4 @@
-"""Qdrant collection management for per-KB isolation. 幂等 + Cosine + 维度守卫。"""
+"""Управление Qdrant collection с изоляцией per-KB. Идемпотентность + Cosine + guard размерности."""
 
 import logging
 
@@ -20,10 +20,10 @@ from qdrant_client.models import (
 logger = logging.getLogger(__name__)
 
 def get_embedding_dimension(model: str) -> int:
-    """模型到向量维度映射。仅用于历史数据的迁移回填。
+    """Маппинг модель → размерность вектора. Только для миграции/бэкфилла старых данных.
 
-    Live code paths pass the MEASURED width to :meth:`QdrantKbService.ensure_collection`
-    instead of deriving it from the model name.
+    Живые пути передают ИЗМЕРЕННУЮ ширину в :meth:`QdrantKbService.ensure_collection`,
+    а не выводят её из имени модели.
     """
     m = (model or "").lower()
     if "jina-embeddings-v2-base-en" in m:
@@ -43,19 +43,18 @@ def get_embedding_dimension(model: str) -> int:
     return 1024  # safe default
 
 def _short_collection_suffix(kb_id: str) -> str:
-    """Shared suffix rule: first 12 hyphen-free characters of the KB id."""
+    """Суффикс: первые 12 символов id KB без дефисов."""
     return kb_id.replace("-", "")[:12] if "-" in kb_id else kb_id[:12]
 
 def get_kb_collection_name(kb_id: str) -> str:
-    """生成知识库对应的 Qdrant collection 名称（kb_ + 前12位无连字符ID）。"""
+    """Имя Qdrant collection для KB (kb_ + первые 12 символов ID без дефисов)."""
     return f"kb_{_short_collection_suffix(kb_id)}"
 
 def get_qa_collection_name(kb_id: str) -> str:
-    """The curated Q&A index lives in its own collection (``qa_<12 hex>``).
+    """Кураторский Q&A — отдельная collection (``qa_<12 hex>``).
 
-    Same naming rule as the KB collection so a KB id maps to exactly one pair of
-    collections; the visitor phrasing is searched here on its own, never mixed
-    with the site's chunks (#39).
+    Те же правила имени, что у KB: один kb_id → пара collection; формулировки
+    посетителя ищутся отдельно от chunks сайта (#39).
     """
     return f"qa_{_short_collection_suffix(kb_id)}"
 
@@ -68,11 +67,11 @@ class QdrantKbService:
         )
 
     async def ensure_collection(self, kb_id: str, dimension: int) -> str:
-        """幂等创建 collection，dimension 是实测向量宽度。
+        """Идемпотентное создание collection; dimension — измеренная ширина вектора.
 
-        - 不存在 → 按 ``dimension`` 创建。
-        - 已存在且维度一致 → 幂等返回。
-        - 已存在但维度不同 → 抛 ``RuntimeError``（调用方必须先 reset）。
+        - нет → создать с ``dimension``;
+        - есть и размерность совпадает → идемпотентный return;
+        - есть, но размерность другая → ``RuntimeError`` (сначала reset).
         """
         return await self._ensure_named_collection(
             get_kb_collection_name(kb_id), dimension
@@ -81,7 +80,7 @@ class QdrantKbService:
     async def _ensure_named_collection(
         self, collection_name: str, dimension: int
     ) -> str:
-        """Idempotent create for one named collection, guarding the width."""
+        """Идемпотентное создание именованной collection с проверкой размерности."""
         dimension = int(dimension)
 
         existing_size = await self._existing_vector_size(collection_name)
@@ -111,13 +110,13 @@ class QdrantKbService:
         return collection_name
 
     async def _existing_vector_size(self, collection_name: str) -> int | None:
-        """Return the collection's vector width, or None when it does not exist."""
+        """Ширина вектора collection или None, если её нет."""
         try:
             info: CollectionInfo | None = await self.client.get_collection(
                 collection_name
             )
         except Exception:
-            return None  # not found → caller creates it
+            return None  # нет collection — создаст caller
 
         if not info:
             return None
@@ -132,7 +131,7 @@ class QdrantKbService:
     async def batch_upsert_points(
         self, kb_id: str, points: list[dict], batch_size: int = 100
     ) -> int:
-        """Batch upsert points (max 100 per call). Returns count upserted."""
+        """Пакетный upsert (до 100 за вызов). Returns: число записанных точек."""
         collection_name = get_kb_collection_name(kb_id)
         total = 0
         for i in range(0, len(points), batch_size):
@@ -152,7 +151,7 @@ class QdrantKbService:
         return total
 
     async def delete_points_by_doc_id(self, kb_id: str, doc_id: str) -> int:
-        """Delete all points for a doc_id using filter. Returns deleted count (best-effort)."""
+        """Удалить точки по doc_id (filter). Returns: индикатор успеха (best-effort)."""
         collection_name = get_kb_collection_name(kb_id)
         flt = Filter(
             must=[FieldCondition(key="doc_id", match=MatchValue(value=doc_id))]
@@ -162,7 +161,7 @@ class QdrantKbService:
                 collection_name=collection_name,
                 points_selector=flt,
             )
-            return 1  # success indicator
+            return 1  # признак успеха
         except Exception as e:
             logger.warning("Удаление Qdrant не удалось для doc %s: %s", doc_id, safe_error_message(e))
             return 0
@@ -170,7 +169,7 @@ class QdrantKbService:
     # ---- curated Q&A index (#39) ------------------------------------------
 
     async def ensure_qa_collection(self, kb_id: str, dimension: int) -> str:
-        """Idempotently create the KB's Q&A collection at the measured width."""
+        """Идемпотентно создать Q&A-collection KB с измеренной размерностью."""
         return await self._ensure_named_collection(
             get_qa_collection_name(kb_id), dimension
         )
@@ -178,19 +177,18 @@ class QdrantKbService:
     async def upsert_qa_point(
         self, kb_id: str, qa_id: str, vector: list[float], payload: dict
     ) -> None:
-        """Upsert the single point that represents one curated pair."""
+        """Upsert одной точки для кураторской пары."""
         await self.client.upsert(
             collection_name=get_qa_collection_name(kb_id),
             points=[PointStruct(id=qa_id, vector=vector, payload=payload)],
         )
 
     async def set_qa_payload(self, kb_id: str, qa_id: str, payload: dict) -> bool:
-        """Refresh a point's payload without re-embedding it.
+        """Обновить payload точки без re-embed.
 
-        The embedding only covers the question, so an edited answer must not pay
-        for another provider round trip; this writes the new payload in place.
-        Returns False when the point/collection is missing (the caller can then
-        fall back to a full sync).
+        Вектор только по вопросу — правка ответа не тянет повторный вызов провайдера.
+        Returns:
+            False, если точки/collection нет (caller — полный sync).
         """
         try:
             await self.client.set_payload(
@@ -204,7 +202,7 @@ class QdrantKbService:
             return False
 
     async def delete_qa_point(self, kb_id: str, qa_id: str) -> bool:
-        """Delete one curated pair's point (best-effort, idempotent)."""
+        """Удалить точку пары Q&A (best-effort, идемпотентно)."""
         try:
             await self.client.delete(
                 collection_name=get_qa_collection_name(kb_id),
@@ -218,7 +216,7 @@ class QdrantKbService:
     async def search_qa(
         self, kb_id: str, query_vector: list[float], top_k: int = 3
     ) -> list[dict]:
-        """Search a KB's Q&A collection. Returns [{id, score, payload}] (may be [])."""
+        """Поиск по Q&A-collection KB. Returns: [{id, score, payload}] (может быть [])."""
         collection_name = get_qa_collection_name(kb_id)
         qfilter = Filter(
             must=[FieldCondition(key="kb_id", match=MatchValue(value=kb_id))]
@@ -237,13 +235,12 @@ class QdrantKbService:
                 for h in response.points
             ]
         except Exception as e:
-            # A KB with no curated pairs has no collection yet: that is not an
-            # error, just an empty index.
+            # Нет коллекции — пустой Q&A-индекс, не ошибка.
             logger.info("Поиск QA Qdrant пропущен для kb=%s: %s", kb_id, safe_error_message(e))
             return []
 
     async def delete_qa_collection(self, kb_id: str) -> bool:
-        """Idempotent delete of the Q&A collection (KB cascade delete)."""
+        """Идемпотентное удаление Q&A-collection (cascade при удалении KB)."""
         try:
             await self.client.delete_collection(get_qa_collection_name(kb_id))
             return True
@@ -252,7 +249,7 @@ class QdrantKbService:
             return False
 
     async def delete_collection(self, kb_id: str) -> bool:
-        """幂等 delete collection (for KB cascade delete)."""
+        """Идемпотентное удаление collection (cascade delete KB)."""
         collection_name = get_kb_collection_name(kb_id)
         try:
             await self.client.delete_collection(collection_name)
@@ -266,9 +263,10 @@ class QdrantKbService:
         query_vector: list[float],
         top_k: int = 5,
     ) -> list[dict]:
-        """Search one KB's collection. Isolation is physical (one collection per KB).
+        """Поиск по collection KB (изоляция — отдельная collection на KB).
 
-        Returns list of {id, score, payload}. Vector data is not returned.
+        Returns:
+            Список {id, score, payload}; векторы не возвращаются.
         """
         collection_name = get_kb_collection_name(kb_id)
         qfilter = Filter(

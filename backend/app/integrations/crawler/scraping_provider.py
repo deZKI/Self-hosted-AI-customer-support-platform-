@@ -1,4 +1,4 @@
-"""Configurable URL scraping providers and concurrency guards."""
+"""Настраиваемые scraping-провайдеры URL и ограничители concurrency."""
 
 import asyncio
 import logging
@@ -68,7 +68,7 @@ async def fetch_with_provider(
     agent_id: str,
     workspace_id: int,
 ) -> Dict[str, Any]:
-    """Fetch one URL with workspace/agent concurrency limits."""
+    """Fetch одного URL с лимитами concurrency workspace/agent."""
 
     agent_sem = await _get_agent_semaphore(agent_id)
     workspace_sem = await _get_workspace_semaphore(workspace_id)
@@ -106,7 +106,7 @@ async def discover_with_provider(
     max_depth: int,
     max_pages: int,
 ) -> List[Tuple[str, int]]:
-    """Discover subpages with the local Scrapling service for V1."""
+    """Обнаружить подстраницы через локальный Scrapling (V1)."""
 
     agent_sem = await _get_agent_semaphore(agent_id)
     workspace_sem = await _get_workspace_semaphore(workspace_id)

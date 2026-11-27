@@ -1,18 +1,16 @@
-"""Login brute-force protection and account-enumeration guards.
+"""Защита логина от brute-force и enumeration аккаунтов.
 
-Measured before the fix, against the live dev stack (`POST /api/admin/login`):
+До фикса на live dev (`POST /api/admin/login`):
 
-* rotating `X-Forwarded-For` per request never produced a 429 — the limiter keyed
-  on a header the attacker writes;
-* seven *correct* logins from one IP returned `[200,200,200,200,200,429,429]` —
-  a successful login was charged to the brute-force budget;
-* `nobody@example.com` answered `401 {"detail":"该邮箱未注册"}` while
-  `qa1@example.com` answered `401 {"detail":"密码错误"}`, i.e. an
-  account-existence oracle.
+* смена `X-Forwarded-For` на каждый запрос никогда не давала 429 — лимитер
+  ключевал по заголовку, который пишет атакующий;
+* семь *успешных* логинов с одного IP → `[200,200,200,200,200,429,429]` —
+  успешный логин тратил brute-force бюджет;
+* неизвестный email → `401` с «email не зарегистрирован», а
+  известный с неверным паролем → `401` с «неверный пароль» — oracle существования аккаунта.
 
-The tests below are the ones that fail on that code. They run entirely in memory
-(`_login_attempt_history`, with Redis stubbed out or replaced by a local double),
-so no shared Redis key is read or written by them.
+Ниже — тесты, которые падают на том коде. Полностью in-memory
+(`_login_attempt_history`, Redis заглушен/заменён), без общих Redis-ключей.
 """
 
 import hashlib
@@ -21,7 +19,7 @@ import pytest
 
 from app.modules.auth import router as auth_module
 
-EXISTING_PASSWORD = "testpassword123"  # conftest's test admin
+EXISTING_PASSWORD = "testpassword123"  # тестовый админ из conftest
 WRONG_PASSWORD = "definitely-not-the-password"
 
 class _FakeRedis:
@@ -131,13 +129,12 @@ def _request_with(headers, peer="172.17.0.1"):
     )
 
 def test_forwarded_header_is_ignored_when_peer_is_not_a_trusted_proxy(monkeypatch):
-    """The bug: the first X-Forwarded-For hop was believed unconditionally."""
+    """Баг: the first X-Forwarded-For hop was believed unconditionally."""
     from app.middleware import rate_limit as rl
     from app.middleware.rate_limit import get_request_client_ip
 
-    # Patch the module's own settings object: `test_deployment_fallbacks` pops
-    # and re-imports `config`, so `config.settings` and `rate_limit.settings` can
-    # be different objects by the time this runs.
+    # Патчим settings модуля: `test_deployment_fallbacks` переимпортирует config,
+    # `config.settings` и `rate_limit.settings` могут разойтись.
     monkeypatch.setattr(rl.settings, "trusted_proxy_ips", "")
     request = _request_with(
         {"X-Forwarded-For": "203.0.113.10, 10.0.0.2", "X-Real-IP": "198.51.100.7"}
@@ -146,12 +143,12 @@ def test_forwarded_header_is_ignored_when_peer_is_not_a_trusted_proxy(monkeypatc
     assert get_request_client_ip(request) == "172.17.0.1"
 
 def test_forwarded_header_is_used_when_peer_is_a_trusted_proxy(monkeypatch):
-    """The deployed nginx path must keep working once it is declared trusted."""
+    """Путь nginx в деплое должен работать после объявления доверенного прокси."""
     from app.middleware import rate_limit as rl
     from app.middleware.rate_limit import get_request_client_ip
 
     monkeypatch.setattr(rl.settings, "trusted_proxy_ips", "172.17.0.1, 10.0.0.2")
-    # Right-most non-proxy hop wins: the client can prepend arbitrary values.
+    # Побеждает правый не-прокси hop: клиент может подставить произвольные значения.
     request = _request_with(
         {"X-Forwarded-For": "1.2.3.4, 203.0.113.10, 10.0.0.2"},
         peer="172.17.0.1",
@@ -160,7 +157,7 @@ def test_forwarded_header_is_used_when_peer_is_a_trusted_proxy(monkeypatch):
     assert get_request_client_ip(request) == "203.0.113.10"
 
 def test_rotating_forwarded_header_cannot_reset_the_ip_budget(monkeypatch):
-    """Measured bug: a fresh X-Forwarded-For per request never hit the 429."""
+    """Замерянный баг: a fresh X-Forwarded-For per request never hit the 429."""
     from app.middleware import rate_limit as rl
     from app.middleware.rate_limit import get_request_client_ip
 
@@ -176,7 +173,7 @@ def test_rotating_forwarded_header_cannot_reset_the_ip_budget(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_successful_logins_do_not_consume_the_brute_force_budget(client, public_client):
-    """Measured bug: 7 correct logins returned [200 x5, 429, 429]."""
+    """Замерянный баг: 7 correct logins returned [200 x5, 429, 429]."""
     email = await _admin_email()
 
     statuses = [
@@ -200,7 +197,7 @@ async def test_failed_logins_still_rate_limit(client, public_client):
 
 @pytest.mark.asyncio
 async def test_rotating_ip_cannot_grind_one_account(client, public_client):
-    """The account key is what makes a rotating IP useless."""
+    """Ключ аккаунта делает ротацию IP бесполезной."""
     email = await _admin_email()
 
     statuses = [
@@ -220,7 +217,7 @@ async def test_rotating_ip_cannot_grind_one_account(client, public_client):
 
 @pytest.mark.asyncio
 async def test_redis_records_are_read_without_being_written_by_the_check(monkeypatch):
-    """A pre-check must not spend the budget it is checking."""
+    """Предпроверка не должна тратить проверяемый бюджет."""
     fake = _FakeRedis()
 
     async def fake_redis():
@@ -235,7 +232,7 @@ async def test_redis_records_are_read_without_being_written_by_the_check(monkeyp
         assert await fake.zcard(key) == 0
 
     await auth_module._record_login_failure_everywhere([key], 300)
-    # The record must have landed in Redis, not silently in the memory fallback.
+    # Запись должна попасть в Redis, а не тихо в memory fallback.
     assert await fake.zcard(key) == 1
 
     allowed, retry_after = await auth_module._login_keys_over_limit([key], 1, 300)
@@ -247,7 +244,7 @@ async def test_redis_records_are_read_without_being_written_by_the_check(monkeyp
 
 @pytest.mark.asyncio
 async def test_unknown_email_and_wrong_password_are_indistinguishable(client, public_client):
-    """Measured bug: 该邮箱未注册 vs 密码错误 — an account-existence oracle."""
+    """Измеренный баг: «email не зарегистрирован» vs «неверный пароль» — oracle существования аккаунта."""
     email = await _admin_email()
 
     unknown = await _login(public_client, "nobody@example.com", WRONG_PASSWORD)

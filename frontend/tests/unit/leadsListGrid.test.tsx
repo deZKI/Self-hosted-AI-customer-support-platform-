@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * Admin UI lane — the lead inbox's responsive + keyboard contract.
+ * Лейн админского UI — the lead inbox's responsive + keyboard contract.
  *
  * Two defects lived here:
  *

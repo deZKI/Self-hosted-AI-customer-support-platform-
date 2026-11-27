@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * #62 — the #44 degraded marker is gone from the operator's transcript.
+ * #62 — the #44 degraded marker убран from the operator's transcript.
  *
  * The old test pinned the opposite: a `degraded: true` assistant row rendered
  * `message-degraded-<id>` with the fallback model's name. #62 deleted the

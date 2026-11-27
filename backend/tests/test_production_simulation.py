@@ -1,6 +1,6 @@
 """
-Comprehensive Production Environment Simulation Tests
-This suite tests the entire system under realistic production conditions
+Симуляция production-окружения.
+Проверка всей системы в условиях, близких к бою.
 """
 
 import asyncio
@@ -11,11 +11,11 @@ import pytest
 
 
 class TestProductionSimulation:
-    """Test suite simulating production environment scenarios"""
+    """Набор сценариев, имитирующих production."""
 
     @pytest.mark.asyncio
     async def test_concurrent_chat_requests(self, client):
-        """Test handling concurrent chat requests (simulating multiple users)"""
+        """Параллельные chat-запросы (несколько пользователей)."""
         # Get default agent
         response = await client.get("/api/v1/agent:default")
         assert response.status_code == 200
@@ -81,7 +81,7 @@ class TestProductionSimulation:
 
     @pytest.mark.asyncio
     async def test_error_handling_invalid_agent(self, client):
-        """Test error handling for invalid agent ID"""
+        """Обработка ошибок при неверном agent_id."""
         invalid_agent_id = "agt_invalid123"
 
         # Try to chat with invalid agent
@@ -101,20 +101,20 @@ class TestProductionSimulation:
 
     @pytest.mark.asyncio
     async def test_malformed_request_handling(self, client):
-        """Test handling of malformed requests"""
+        """Обработка некорректных запросов."""
         response = await client.get("/api/v1/agent:default")
         agent_id = response.json()["id"]
 
         # Missing required fields
         response = await client.post(
             "/api/v1/chat",
-            json={"agent_id": agent_id},  # Missing message
+            json={"agent_id": agent_id},  # Нет сообщения
         )
-        assert response.status_code == 422  # Validation error
+        assert response.status_code == 422  # Ошибка валидации
 
     @pytest.mark.asyncio
     async def test_session_persistence(self, client):
-        """Test chat session persistence across multiple messages"""
+        """Сохранение chat-сессии между сообщениями."""
         response = await client.get("/api/v1/agent:default")
         agent_id = response.json()["id"]
 
@@ -160,7 +160,7 @@ class TestProductionSimulation:
 
     @pytest.mark.asyncio
     async def test_long_message_handling(self, client):
-        """Test handling of very long messages"""
+        """Обработка очень длинных сообщений."""
         response = await client.get("/api/v1/agent:default")
         agent_id = response.json()["id"]
 
@@ -176,12 +176,12 @@ class TestProductionSimulation:
             },
         )
 
-        # Should handle gracefully (may succeed or fail with appropriate error)
+        # Должно обрабатываться без сбоя (may succeed or fail with appropriate error)
         assert response.status_code in [200, 413, 422]
 
     @pytest.mark.asyncio
     async def test_agent_config_update(self, client):
-        """Test agent configuration update"""
+        """Обновление конфигурации агента."""
         response = await client.get("/api/v1/agent:default")
         agent_id = response.json()["id"]
 

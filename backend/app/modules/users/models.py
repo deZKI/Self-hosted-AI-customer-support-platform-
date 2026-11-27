@@ -6,7 +6,7 @@ from app.core.database import Base
 
 
 class AdminUser(Base):
-    """管理员用户模型（用于管理后台登录）"""
+    """Модель админа (логин в консоль)"""
 
     __tablename__ = "admin_users"
 

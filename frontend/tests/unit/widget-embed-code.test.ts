@@ -33,7 +33,7 @@ describe('buildWidgetEmbedCode', () => {
     expect(snippet).toBe(
       '<script src="https://api.example.com/api/v1/agents/agt_1/embed.js" async></script>',
     );
-    // One tag, and nothing inline beside it.
+    // One tag, and ничего inline beside it.
     expect(snippet.match(/<script/g)).toHaveLength(1);
     expect(snippet).not.toContain('<script>');
   });

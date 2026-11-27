@@ -40,7 +40,7 @@ test.describe("Widget Cross-Origin", () => {
 	 * and verifies the widget button appears when loaded on a page.
 	 */
 	test("admin-generated embed code renders widget popup", async ({ page, request }) => {
-		// Step 1: Get admin token and default agent
+		// Шаг 1: Токен админа и дефолтный агент
 		const token = await getAdminToken(request);
 		const agentRes = await request.get(`${API_BASE}/api/v1/agent:default`, {
 			headers: { Authorization: `Bearer ${token}` },
@@ -48,14 +48,14 @@ test.describe("Widget Cross-Origin", () => {
 		const agent = await agentRes.json();
 		expect(agent.id).toBeTruthy();
 
-		// Step 2: Construct the embed code using same logic as admin UI
-		// buildWidgetEmbedCode(agent.id, scriptBaseUrl) generates:
+		// Шаг 2: Собрать embed-код как в админском UI
+		// buildWidgetEmbedCode(agent.id, scriptBaseUrl) генерирует:
 		// <script src="{scriptBaseUrl}/sdk.js?agent_id={agentId}" async></script>
 		const scriptBaseUrl = API_BASE; // Same as backend URL
 		const embedScriptUrl = new URL("/sdk.js", `${scriptBaseUrl}/`);
 		embedScriptUrl.searchParams.set("agent_id", agent.id);
 
-		// Capture console messages for diagnostics
+		// Перехватываем console для диагностики
 		const consoleMessages: string[] = [];
 		page.on("console", (msg) => {
 			const msgText = msg.text();
@@ -66,14 +66,14 @@ test.describe("Widget Cross-Origin", () => {
 			}
 		});
 
-		// Capture page errors
+		// Перехватываем ошибки страницы
 		const pageErrors: string[] = [];
 		page.on("pageerror", (error) => {
 			pageErrors.push(error.message);
 			console.log("[Widget Page Error]", error.message);
 		});
 
-		// Step 4: Inject the actual admin-generated script tag into a plain host page.
+		// Шаг 4: Инжектить реальный script tag из админки into a plain host page.
 		// This keeps the diagnostic focused on the copied embed code path rather than
 		// the built-in /widget-demo page.
 		await page.setContent(`
@@ -87,7 +87,7 @@ test.describe("Widget Cross-Origin", () => {
 			</html>
 		`, { waitUntil: "domcontentloaded" });
 
-		// Check if SDK script loaded successfully
+		// Проверить успешную загрузку SDK
 		const scriptLoaded = await page.evaluate((sdkUrl) => {
 			const scripts = Array.from(document.querySelectorAll('script'));
 			return scripts.some(s => s.src.includes('sdk.js'));
@@ -95,7 +95,7 @@ test.describe("Widget Cross-Origin", () => {
 
 		console.log("SDK script found in document:", scriptLoaded);
 
-		// Try waiting for widget button with extended timeout for debugging
+		// Ждать кнопку виджета with extended timeout for debugging
 		let buttonVisible = false;
 		try {
 			await expect(page.locator("#basjoo-widget-button")).toBeVisible({
@@ -106,7 +106,7 @@ test.describe("Widget Cross-Origin", () => {
 			buttonVisible = false;
 		}
 
-		// Capture final state for diagnostics
+		// Зафиксировать финальное состояние для диагностики
 		const widgetContainer = await page.locator("#basjoo-widget-container").count();
 		const widgetButton = await page.locator("#basjoo-widget-button").count();
 
@@ -119,7 +119,7 @@ test.describe("Widget Cross-Origin", () => {
 			pageErrors,
 		});
 
-		// Assert widget button is visible - this is the key assertion for the reported issue
+		// Assert: кнопка виджета видна - this is the key assertion for the reported issue
 		expect(buttonVisible, `Widget popup button should be visible. ` +
 			`Diagnostics: scriptLoaded=${scriptLoaded}, ` +
 			`widgetContainer=${widgetContainer}, widgetButton=${widgetButton}, ` +
@@ -130,7 +130,7 @@ test.describe("Widget Cross-Origin", () => {
 	test("widget loads and chats from allowed host", async ({ page, request }) => {
 		test.skip(!process.env.HOST_ALLOWED_URL, "HOST_ALLOWED_URL not set");
 
-		// Ensure allowed_widget_origins is set
+		// Убедиться, что задан allowed_widget_origins
 		const token = await getAdminToken(request);
 		const agentRes = await request.get(`${API_BASE}/api/v1/agent:default`, {
 			headers: { Authorization: `Bearer ${token}` },
@@ -147,21 +147,21 @@ test.describe("Widget Cross-Origin", () => {
 			data: { allowed_widget_origins: [allowedHost] },
 		});
 
-		// Navigate to allowed host page with agent ID
+		// Открыть страницу разрешённого хоста with agent ID
 		await page.goto(`${process.env.HOST_ALLOWED_URL!}?agentId=${agent.id}`);
 
-		// Wait for widget button to appear
+		// Дождаться появления кнопки виджета
 		await expect(page.locator("#basjoo-widget-button")).toBeVisible({
 			timeout: 10_000,
 		});
 
-		// Open chat
+		// Открыть чат
 		await page.click("#basjoo-widget-button");
 		await expect(page.locator("#basjoo-chat-window")).toBeVisible({
 			timeout: 5_000,
 		});
 
-		// Welcome message should be visible (check for messages container class)
+		// Приветствие должно быть видно (check for messages container class)
 		await expect(page.locator(".basjoo-messages")).toBeVisible({
 			timeout: 5_000,
 		});
@@ -170,7 +170,7 @@ test.describe("Widget Cross-Origin", () => {
 	test("widget is blocked on disallowed host", async ({ page, request }) => {
 		test.skip(!process.env.HOST_BLOCKED_URL, "HOST_BLOCKED_URL not set");
 
-		// Set allowed_widget_origins to NOT include the blocked host
+		// Исключить хост из allowed_widget_origins the blocked host
 		const token = await getAdminToken(request);
 		const agentRes = await request.get(`${API_BASE}/api/v1/agent:default`, {
 			headers: { Authorization: `Bearer ${token}` },
@@ -186,7 +186,7 @@ test.describe("Widget Cross-Origin", () => {
 			data: { allowed_widget_origins: ["https://only-allowed.example.com"] },
 		});
 
-		// Verify the update succeeded
+		// Проверить успешное обновление
 		const verifyRes = await request.get(
 			`${API_BASE}/api/v1/agent?agent_id=${agent.id}`,
 			{
@@ -202,7 +202,7 @@ test.describe("Widget Cross-Origin", () => {
 			"https://only-allowed.example.com",
 		);
 
-		// Attach console listener before navigation to catch all errors
+		// Повесить console listener до навигации to catch all errors
 		const consoleMessages: string[] = [];
 		page.on("console", (msg) => {
 			if (msg.type() === "error" || msg.type() === "warning") {
@@ -210,21 +210,21 @@ test.describe("Widget Cross-Origin", () => {
 			}
 		});
 
-		// Navigate to blocked host page with agent ID (widget needs agentId to initialize)
+		// Открыть страницу заблокированного хоста with agent ID (widget needs agentId to initialize)
 		await page.goto(`${process.env.HOST_BLOCKED_URL!}?agentId=${agent.id}`);
 
-		// Wait for widget button to be visible (more robust than arbitrary timeout)
+		// Дождаться видимости кнопки виджета (надёжнее таймаута)
 		const widgetButton = page.locator("#basjoo-widget-button");
 		await expect(widgetButton).toBeVisible({ timeout: 10_000 });
 
-		// Click to open chat window
+		// Открыть окно чата
 		await widgetButton.click();
 
-		// Wait for chat window to be visible
+		// Дождаться окна чата
 		const chatWindow = page.locator("#basjoo-chat-window");
 		await expect(chatWindow).toBeVisible({ timeout: 5_000 });
 
-		// Wait for input to be visible and ready
+		// Дождаться видимости и готовности поля ввода
 		const input = page.locator(".basjoo-input");
 		await expect(input).toBeVisible({ timeout: 5_000 });
 
@@ -234,13 +234,13 @@ test.describe("Widget Cross-Origin", () => {
 		await expect(sendButton).toBeVisible({ timeout: 5_000 });
 		await sendButton.click();
 
-		// Wait for the error to be processed (widget needs time to receive SSE error and log it)
+		// Дождаться обработки ошибки (виджету нужно время на SSE и лог)
 		await page.waitForTimeout(3_000);
 
-		// Log all captured console messages for debugging
+		// Лог всех console-сообщений для отладки
 		console.log("All console messages captured:", consoleMessages);
 
-		// Blocked origin should produce console error
+		// Заблокированный origin даёт console error
 		// Widget logs: '[Basjoo Widget] Widget request was blocked because the current page origin is not on the allowed domain list.'
 		const hasOriginError = consoleMessages.some(
 			(msg) =>

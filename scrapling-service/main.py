@@ -1,10 +1,10 @@
 """
-Web fetching service.
+Сервис загрузки веб-страниц.
 
-Pages are rendered by a shared in-process crawl4ai headless Chromium, so
-JavaScript-only sites produce real content instead of their meta description.
-The original curl_cffi / httpx + readability-lxml path is kept as a light
-fallback for hosts where the browser cannot start.
+Страницы рендерит общий in-process headless Chromium (crawl4ai), поэтому
+JS-only сайты отдают реальный контент, а не meta description.
+Лёгкий fallback curl_cffi / httpx + readability-lxml остаётся для хостов,
+где браузер не стартует.
 """
 
 import asyncio
@@ -28,7 +28,7 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 from readability import Document
 
-# Standalone service: keep a simple stdout text format (mirrors backend LOG_FORMAT=text).
+# Отдельный сервис: простой stdout-текст (как backend LOG_FORMAT=text).
 logging.basicConfig(
     level=os.getenv("LOG_LEVEL", "INFO").upper(),
     format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
@@ -37,11 +37,10 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-# crawl4ai renders a real page: a JS-less one still yields only its meta
-# description (113-196 chars in the measured cases), which the old 10-char
-# check called a success and stored as an empty document. Rendered markdown for
-# a real page is thousands of chars, so anything below this is a page we failed
-# to render, not a short page.
+# crawl4ai рендерит страницу: без JS остаётся только meta description
+# (113–196 символов в замерах), а старый порог 10 символов считал это успехом
+# и сохранял пустой документ. У нормальной страницы markdown — тысячи символов,
+# всё ниже порога = сбой рендера, а не «короткая страница».
 MIN_CRAWL_CONTENT_CHARS = 200
 
 
@@ -53,7 +52,7 @@ async def _lifespan(_app: FastAPI):
 
 app = FastAPI(title="Scrapling Service", version="2.0.0", lifespan=_lifespan)
 
-# TLS-impersonated browser-like headers
+# Заголовки под TLS-impersonation браузера
 DEFAULT_HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
     "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
@@ -77,11 +76,11 @@ def _is_unsafe_ip(host: str) -> bool:
     )
 
 
-# SSRF_PROTECTION_ENABLED mirrors the backend flag. Off by default: behind a
-# fake-ip / ULA proxy resolver every public site resolves into a private range,
-# so the resolved-IP check would reject every fetch. Scheme, credential,
-# localhost and IP-literal checks always run (no DNS, cannot misfire); only the
-# DNS-range check is gated — same split as backend/services/url_safety.py.
+# SSRF_PROTECTION_ENABLED зеркалит флаг бэкенда. По умолчанию выкл.: за
+# fake-ip / ULA proxy любой публичный сайт резолвится в private range,
+# и проверка resolved-IP резала бы все fetch. Scheme, credentials, localhost
+# и IP-literal всегда проверяем (без DNS, ложных срабатываний нет); DNS-range
+# — только под флагом. Та же схема, что backend/services/url_safety.py.
 _SSRF_ENABLED = os.getenv("SSRF_PROTECTION_ENABLED", "").strip().lower() in {
     "1",
     "true",
@@ -154,11 +153,11 @@ def _fetch_following_safe_redirects(url: str, timeout: int, getter):
 
 
 class FetchResult(tuple):
-    """`(html, status_code, final_url, content_type)` plus the crawl4ai extras.
+    """`(html, status_code, final_url, content_type)` плюс extras crawl4ai.
 
-    A plain tuple keeps the `/discover` BFS contract (and the tests that patch
-    `_fetch_with_fallback` with a 4-tuple), while `/fetch` can still prefer the
-    markdown crawl4ai already produced.
+    Обычный tuple сохраняет контракт BFS `/discover` (и тесты, что патчат
+    `_fetch_with_fallback` 4-tuple), а `/fetch` может предпочесть markdown,
+    который crawl4ai уже отдал.
     """
 
     def __new__(
@@ -179,8 +178,8 @@ class CrawlOutcome(NamedTuple):
     content_type: str
 
 
-# One browser for the whole process; `arun` is concurrent-safe and launching
-# Chromium per request would cost seconds and hundreds of MB each time.
+# Один браузер на процесс: `arun` concurrent-safe, а Chromium на каждый
+# запрос — секунды и сотни МБ.
 _crawler = None
 _crawler_lock = asyncio.Lock()
 
@@ -209,15 +208,15 @@ async def _close_crawler() -> None:
 
 
 async def _crawl(url: str, timeout: int) -> CrawlOutcome:
-    """Render `url` with crawl4ai. Raises on any failure so the caller can fall back."""
+    """Рендер `url` через crawl4ai. Любой сбой — исключение, caller уйдёт в fallback."""
     _validate_fetch_url_safe(url)
     crawler = await _get_crawler()
     run_config = CrawlerRunConfig(
         cache_mode=CacheMode.BYPASS,
         page_timeout=int(timeout * 1000),
     )
-    # page_timeout bounds one navigation; this outer guard also covers a browser
-    # that never answers at all (and Chromium's first launch).
+    # page_timeout ограничивает одну навигацию; внешний wait_for ещё ловит
+    # «браузер молчит» и первый запуск Chromium.
     result = await asyncio.wait_for(
         crawler.arun(url=url, config=run_config), timeout=timeout + 10
     )
@@ -262,7 +261,7 @@ async def _fetch_with_fallback(url: str, timeout: int = 30) -> FetchResult:
             fetcher="crawl4ai",
         )
     except Exception as e:
-        # Chromium missing, OOM, timeout: the light path must still work.
+        # Нет Chromium / OOM / timeout: лёгкий путь всё равно должен работать.
         logger.warning("crawl4ai не удался для %s: %s, переход на curl_cffi/httpx", url, e)
     try:
         html, status_code, final_url, content_type = _fetch_following_safe_redirects(
@@ -308,26 +307,23 @@ async def health():
 
 
 def _resolve_title(title: str, html: str, url: str) -> str:
-    """Resolve a fallback title when the primary extractor returns empty."""
+    """Fallback-заголовок, если основной экстрактор вернул пусто."""
     if title and title != "[no-title]":
         return title
     soup = BeautifulSoup(html, "lxml")
-    # Try <h1> tag
     if soup.h1:
         return soup.h1.get_text().strip()
-    # Try first markdown heading in plain-text content
     text = soup.get_text()
     m = re.search(r"^\s*#\s+(.+)", text, re.MULTILINE)
     if m:
         return m.group(1).strip()
-    # Last resort: filename from URL path
     path = urlparse(url).path.rstrip("/")
     if path:
         return path.split("/")[-1]
     return ""
 
 
-# Keywords that indicate non-content regions (navigation, footer, sidebar, ads)
+# Ключевые слова неконтентных зон (nav, footer, sidebar, ads)
 NEGATIVE_KEYWORDS = [
     'footer', 'sidebar', 'nav', 'navigation', 'menu', 'header',
     'advertisement', 'ad-', 'ads-', 'social', 'share', 'comment',
@@ -335,7 +331,7 @@ NEGATIVE_KEYWORDS = [
     'copyright', 'legal', 'disclaimer', 'cookie', 'gdpr',
 ]
 
-# Keywords that indicate main content regions
+# Ключевые слова зон основного контента
 POSITIVE_KEYWORDS = [
     'article', 'content', 'post', 'entry', 'text', 'body',
     'main', 'story', 'blog', 'product', 'description', 'detail',
@@ -343,17 +339,17 @@ POSITIVE_KEYWORDS = [
 
 
 def _clean_template_content(content: str, min_unique_ratio: float = 0.3) -> str:
-    """Remove repetitive template content that appears across multiple pages.
+    """Убрать повторяющийся шаблонный контент между страницами.
 
-    Some websites have footer/contact sections that repeat on every page.
-    This function detects and removes such template content.
+    На части сайтов футер/контакты дублируются на каждой странице.
+    Функция находит и удаляет такие шаблонные блоки.
 
     Args:
-        content: The extracted text content
-        min_unique_ratio: Minimum ratio of unique lines to total lines (default 0.3)
+        content: извлечённый текст
+        min_unique_ratio: минимальная доля уникальных строк (по умолчанию 0.3)
 
     Returns:
-        Cleaned content with template sections removed
+        очищенный текст без шаблонных секций
     """
     if not content or len(content) < 100:
         return content
@@ -362,27 +358,24 @@ def _clean_template_content(content: str, min_unique_ratio: float = 0.3) -> str:
     if len(lines) < 3:
         return content
 
-    # Detect repetitive lines (likely template content)
     line_counts = {}
     for line in lines:
         stripped = line.strip()
-        if len(stripped) < 10:  # Skip short lines
+        if len(stripped) < 10:  # короткие строки пропускаем
             continue
         line_counts[stripped] = line_counts.get(stripped, 0) + 1
 
-    # Find lines that appear multiple times (template content)
     template_lines = set()
     for line, count in line_counts.items():
-        if count >= 2 and len(line) > 20:  # Repetitive long lines
+        if count >= 2 and len(line) > 20:  # повторяющиеся длинные строки
             template_lines.add(line)
 
-    # If more than 50% of significant lines are templates, filter them
+    # Если >50% значимых строк — шаблон, фильтруем.
     if len(template_lines) > 0:
         total_significant = sum(1 for l in lines if len(l.strip()) > 20)
         template_ratio = len(template_lines) / max(total_significant, 1)
 
-        if template_ratio > 0.5:  # High template content ratio
-            # Keep only unique content
+        if template_ratio > 0.5:  # высокая доля шаблонного текста
             cleaned_lines = []
             for line in lines:
                 stripped = line.strip()
@@ -390,21 +383,20 @@ def _clean_template_content(content: str, min_unique_ratio: float = 0.3) -> str:
                     cleaned_lines.append(line)
 
             cleaned_content = '\n'.join(cleaned_lines)
-            if len(cleaned_content.strip()) >= 50:  # Ensure we still have content
+            if len(cleaned_content.strip()) >= 50:  # остаётся достаточно контента
                 return cleaned_content
 
     return content
 
 
 def _extract_content(html: str, url: str) -> tuple:
-    """Extract title and main content from HTML using readability-lxml."""
+    """Достать title и основной контент из HTML через readability-lxml."""
     try:
-        # Optimized readability configuration
         doc = Document(
             html,
-            url=url,  # Help resolve relative URLs
-            min_text_length=50,  # Filter short text blocks (default 25)
-            retry_length=300,    # More aggressive retry threshold (default 250)
+            url=url,  # для разрешения относительных URL
+            min_text_length=50,  # отсечь короткие блоки (дефолт 25)
+            retry_length=300,    # более агрессивный порог повтора (дефолт 250)
             positive_keywords=POSITIVE_KEYWORDS,
             negative_keywords=NEGATIVE_KEYWORDS,
         )
@@ -413,13 +405,11 @@ def _extract_content(html: str, url: str) -> tuple:
         soup = BeautifulSoup(content_html, "lxml")
         content = soup.get_text(separator="\n", strip=True)
 
-        # Clean template content
         content = _clean_template_content(content)
 
         title = _resolve_title(title, html, url)
         return title, content
     except Exception:
-        # Enhanced BeautifulSoup fallback
         soup = BeautifulSoup(html, "lxml")
         title = ""
         if soup.title and soup.title.string:
@@ -427,19 +417,16 @@ def _extract_content(html: str, url: str) -> tuple:
         elif soup.h1:
             title = soup.h1.get_text().strip()
 
-        # Remove non-content elements (expanded list)
         for tag in soup(
             ["script", "style", "nav", "header", "footer", "aside", "iframe",
              "noscript", "form", "button", "input", "select", "textarea"]
         ):
             tag.decompose()
 
-        # Also remove elements with common non-content class names
         for class_pattern in ['nav', 'menu', 'sidebar', 'footer', 'header', 'ad', 'social', 'share', 'comment', 'related']:
             for tag in soup.find_all(class_=lambda c: c and class_pattern in str(c).lower()):
                 tag.decompose()
 
-        # Try to find main content area with priority order
         main = (
             soup.find("main")
             or soup.find("article")
@@ -454,7 +441,6 @@ def _extract_content(html: str, url: str) -> tuple:
             else soup.get_text(separator="\n", strip=True)
         )
 
-        # Clean template content
         content = _clean_template_content(content)
 
         title = _resolve_title(title, html, url)
@@ -503,9 +489,9 @@ async def fetch_url(request: FetchRequest):
                 error=f"Unsupported content type: {content_type}",
             )
 
-        # crawl4ai's markdown is already de-chromed, so it skips readability and
-        # `_clean_template_content`; readability on the rendered HTML stays the
-        # fallback when markdown is missing or too short to trust.
+        # Markdown crawl4ai уже без chrome-обвязки — readability и
+        # `_clean_template_content` пропускаем; readability по HTML — fallback,
+        # если markdown нет или он слишком короткий, чтобы доверять.
         if markdown and len(markdown.strip()) >= min_chars:
             title = _resolve_title("", html, request.url)
             content_text = markdown
@@ -557,7 +543,7 @@ async def fetch_url(request: FetchRequest):
         logger.error("Ошибка загрузки %s: %s", request.url, e, extra={"event": "scrapling.fetch.failed"})
         error_str = str(e)
 
-        # Provide user-friendly error messages for common SSL/TLS issues
+        # Человекочитаемые сообщения для типичных SSL/TLS и сетевых сбоев.
         friendly_error = error_str
         if "SSL" in error_str or "TLS" in error_str or "UNEXPECTED_EOF" in error_str:
             friendly_error = "SSL/TLS connection error: The website has a security certificate problem or an unstable connection. Please try again later or use a different URL."
@@ -585,7 +571,7 @@ async def fetch_url(request: FetchRequest):
 def _extract_links_from_html(
     html: str, base_url: str, base_domain: str, base_path: str
 ) -> List[str]:
-    """Extract valid links from HTML that match the base domain and path."""
+    """Достать валидные ссылки из HTML в пределах base domain и path."""
     base_path_with_slash = "/" if base_path == "/" else f"{base_path}/"
     soup = BeautifulSoup(html, "lxml")
     links = []
@@ -634,14 +620,12 @@ async def discover_links(request: DiscoverRequest):
             extra={"event": "scrapling.discover.started"},
         )
 
-        # Parse the seed URL
         parsed_base = urlparse(request.url)
         base_domain = parsed_base.netloc
         base_path = parsed_base.path or "/"
         if base_path != "/" and base_path.endswith("/"):
             base_path = base_path[:-1]
 
-        # Normalize the seed URL
         seed_url = f"{parsed_base.scheme}://{parsed_base.netloc}{base_path}"
         if (
             seed_url.endswith("/")
@@ -649,7 +633,7 @@ async def discover_links(request: DiscoverRequest):
         ):
             seed_url = seed_url[:-1]
 
-        # BFS queue: list of (url, depth)
+        # BFS-очередь: (url, depth)
         from collections import deque
 
         queue = deque([(seed_url, 0)])
@@ -661,15 +645,14 @@ async def discover_links(request: DiscoverRequest):
         while queue and len(discovered) < request.max_pages:
             current_url, current_depth = queue.popleft()
 
-            # Stop if we've reached max_depth
             if current_depth >= request.max_depth:
                 continue
 
             logger.debug("Загрузка %s на глубине %s", current_url, current_depth)
 
             try:
-                # Kept synchronous-callable tolerant: the BFS tests replace
-                # `_fetch_with_fallback` with a plain 4-tuple function.
+                # Терпим sync-callable: BFS-тесты подменяют
+                # `_fetch_with_fallback` обычной 4-tuple функцией.
                 fetched = _fetch_with_fallback(current_url, 30)
                 if inspect.isawaitable(fetched):
                     fetched = await fetched
@@ -679,7 +662,6 @@ async def discover_links(request: DiscoverRequest):
                     logger.warning("HTTP %s для %s", status_code, current_url)
                     continue
 
-                # Extract links from the page
                 links = _extract_links_from_html(
                     html, current_url, base_domain, base_path
                 )
@@ -692,7 +674,6 @@ async def discover_links(request: DiscoverRequest):
                     next_depth = current_depth + 1
                     discovered.append({"url": link, "depth": next_depth})
 
-                    # Queue for next depth level if within bounds
                     if (
                         next_depth < request.max_depth
                         and len(discovered) < request.max_pages

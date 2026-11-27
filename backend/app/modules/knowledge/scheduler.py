@@ -1,4 +1,4 @@
-"""定时任务调度服务"""
+"""Сервис планировщика периодических задач"""
 
 import logging
 
@@ -45,23 +45,23 @@ def as_utc(dt: Optional[datetime]) -> Optional[datetime]:
 
 
 class URLFetchScheduler:
-    """URL自动抓取调度器"""
+    """Планировщик авто-fetch URL"""
 
     def __init__(self):
         self.scheduler = AsyncIOScheduler()
         self.running = False
 
     def start(self):
-        """启动调度器"""
+        """Запустить планировщик"""
         if not self.running:
             self.scheduler.start()
             self.running = True
             logger.info("Планировщик URL-fetch запущен", extra={"event": "scheduler.url_fetch.started"})
 
-            # 添加定期检查任务
+            # Периодическая проверка
             self.scheduler.add_job(
                 self.check_and_fetch_urls,
-                trigger=IntervalTrigger(hours=1),  # 每小时检查一次
+                trigger=IntervalTrigger(hours=1),  # Раз в час
                 id="check_url_fetches",
                 name="Check and fetch URLs periodically",
                 replace_existing=True,
@@ -70,21 +70,20 @@ class URLFetchScheduler:
             logger.warning("Планировщик URL-fetch уже запущен")
 
     def stop(self):
-        """停止调度器"""
+        """Остановить планировщик"""
         if self.running:
             self.scheduler.shutdown()
             self.running = False
             logger.info("Планировщик URL-fetch остановлен", extra={"event": "scheduler.url_fetch.stopped"})
 
     async def check_and_fetch_urls(self):
-        """
-        检查并抓取需要更新的URL
+        """Проверить и fetch URL, которым нужно обновление.
 
-        逻辑：
-        1. 回收所有「从未抓取过、仍是 pending」的URL（与 enable_auto_fetch 无关）
-        2. 获取所有启用了自动抓取的Agent（且已绑定KB）
-        3. 对于每个Agent，检查其KB的URL源
-        4. 如果URL的last_fetch_at超过设定的间隔天数，则重新抓取
+        Логика:
+        1. все «никогда не fetch'ились, всё ещё pending» URL (независимо от enable_auto_fetch);
+        2. все Agent с авто-fetch и привязанной KB;
+        3. для каждого Agent — URL-источники его KB;
+        4. если last_fetch_at старше интервала в днях — повторный fetch.
         """
         try:
             logger.info("Проверка URL, требующих повторной загрузки...")
@@ -92,7 +91,7 @@ class URLFetchScheduler:
             async with AsyncSessionLocal() as db:
                 await self.fetch_never_fetched_urls(db)
 
-                # 获取所有启用了自动抓取的Agent
+                # Агенты с включённым авто-fetch
                 result = await db.execute(
                     select(Agent).where(Agent.enable_auto_fetch == True)
                 )
@@ -105,16 +104,14 @@ class URLFetchScheduler:
             logger.exception("Ошибка в check_and_fetch_urls: %s", safe_error_message(e))
 
     async def fetch_never_fetched_urls(self, db: AsyncSession):
-        """Catch-all: fetch every URL row that was never fetched.
+        """Catch-all: fetch всех URL, которые ещё ни разу не fetch'ились.
 
-        A row is ``pending`` with ``last_fetch_at IS NULL`` when it was created but
-        no fetch ever ran — e.g. the example seed could not take the task lock, or
-        the process died between the commit and the background task. Independent of
-        ``enable_auto_fetch`` on purpose: leaving content unindexed forever is not a
-        preference.
+        Строка ``pending`` с ``last_fetch_at IS NULL`` — создана, но fetch не
+        стартовал (сид не взял lock, процесс умер между commit и background task).
+        Намеренно независимо от ``enable_auto_fetch``: вечно неиндексированный
+        контент — не «настройка».
 
-        ``failed`` rows are deliberately NOT retried here; the operator hits
-        "重建索引" for those.
+        ``failed`` здесь НЕ ретраим; оператор жмёт «пересобрать индекс».
         """
         try:
             result = await db.execute(
@@ -144,7 +141,7 @@ class URLFetchScheduler:
 
     @staticmethod
     def _group_ids_by_kb(url_sources) -> dict[str, list[int]]:
-        """Group URL row IDs by owning KB (one refetch job per KB, not per row)."""
+        """Сгруппировать id строк URL по KB (одна job refetch на KB, не на строку)."""
         groups: dict[str, list[int]] = {}
         for url_source in url_sources:
             groups.setdefault(str(url_source.kb_id), []).append(url_source.id)
@@ -153,11 +150,10 @@ class URLFetchScheduler:
     async def _refetch_grouped_by_kb(
         self, groups: dict[str, list[int]], context: str
     ) -> None:
-        """Run the real ingest path once per KB, under that KB's task lock.
+        """Реальный ingest один раз на KB под task lock этой KB.
 
-        ``process_url_refetch`` creates the KbDocument, chunks, embeds and upserts
-        the Qdrant points — writing the fetched text alone (what this scheduler
-        used to do) left the KB with zero retrievable content.
+        ``process_url_refetch`` создаёт KbDocument, chunks, embed и upsert в Qdrant —
+        одна только запись текста (как раньше) оставляла KB без retrieval.
         """
         for kb_id, ids in groups.items():
             job_id = f"sched_refetch_{kb_id}_{uuid.uuid4().hex[:8]}"
@@ -179,8 +175,7 @@ class URLFetchScheduler:
                 job_id=job_id,
                 source_agent_id=None,
             )
-            # #47: report what the diff skipped, so a quiet refetch is
-            # observable instead of looking like a no-op.
+            # #47: отчёт о пропущенных diff'ом URL — тихий refetch виден в логах.
             unchanged = await self.report_unchanged_urls(kb_id)
             if unchanged:
                 logger.info(
@@ -191,7 +186,7 @@ class URLFetchScheduler:
                 )
 
     async def fetch_agent_urls(self, db: AsyncSession, agent: Agent):
-        """抓取特定Agent绑定KB的URL，读取列表后不再持有会话执行 HTTP 请求"""
+        """Fetch URL KB агента: список читаем в сессии, HTTP — уже без неё"""
         try:
             if not agent.kb_id:
                 logger.debug("Агент %s без привязанной KB; пропуск", agent.id)
@@ -235,12 +230,11 @@ class URLFetchScheduler:
             logger.exception("Ошибка fetch_agent_urls для агента %s: %s", agent.id, safe_error_message(e))
 
     async def report_unchanged_urls(self, kb_id: str) -> list[int]:
-        """URL rows this KB's last refetch found text-identical (no re-embed).
+        """Строки URL, которые последний refetch сочёл текстово идентичными (без re-embed).
 
-        Reads only the persisted state the refetch left behind: a `success` row
-        whose document is `ready` and whose `item_hash` still matches the stored
-        text *after normalisation*. Nothing here re-fetches or re-embeds, so it
-        is safe to call from the same scheduler tick that just refetched.
+        Только уже сохранённое состояние: `success`, документ `ready`, `item_hash`
+        совпадает с текстом *после нормализации*. Без повторного fetch/embed —
+        безопасно в том же тике, что только что refetch'ил.
         """
         from app.modules.knowledge.models import compute_item_hash
         from app.modules.knowledge.url_service import url_document_filename
@@ -273,22 +267,22 @@ class URLFetchScheduler:
                     unchanged.append(row.id)
             return unchanged
 
-# 全局实例
+# Глобальный экземпляр
 url_fetch_scheduler = URLFetchScheduler()
 
 
 class HistoryCleanupScheduler:
-    """历史记录清理调度器"""
+    """Планировщик очистки истории"""
 
     def __init__(self):
         self.scheduler = AsyncIOScheduler()
         self.running = False
 
     def start(self):
-        """启动调度器"""
+        """Запустить планировщик"""
         if not self.running:
             self.scheduler.start()
-            # 添加每日清理任务（凌晨3点执行）
+            # Ежедневная очистка (в 03:00)
             self.scheduler.add_job(
                 self.cleanup_expired_sessions,
                 trigger="cron",
@@ -304,17 +298,16 @@ class HistoryCleanupScheduler:
             logger.warning("Планировщик очистки истории уже запущен")
 
     def stop(self):
-        """停止调度器"""
+        """Остановить планировщик"""
         if self.running:
             self.scheduler.shutdown()
             self.running = False
             logger.info("Планировщик очистки истории остановлен", extra={"event": "scheduler.history_cleanup.stopped"})
 
     async def cleanup_expired_sessions(self):
-        """
-        清理过期的聊天会话
+        """Очистить просроченные чат-сессии.
 
-        根据 Agent 的 history_days 设置删除过期会话
+        Удаление по history_days агента.
         """
         from app.modules.chat.models import ChatSession
 
@@ -322,7 +315,7 @@ class HistoryCleanupScheduler:
             logger.info("Начало очистки просроченных чат-сессий...")
 
             async with AsyncSessionLocal() as db:
-                # 获取所有 Agent 及其 history_days 设置
+                # Все Agent и их history_days
                 result = await db.execute(select(Agent))
                 agents = result.scalars().all()
 
@@ -330,13 +323,13 @@ class HistoryCleanupScheduler:
 
                 for agent in agents:
                     if agent.history_days <= 0:
-                        continue  # 跳过不清理的 Agent
+                        continue  # Пропуск Agent без очистки истории
 
                     cutoff_date = datetime.now(timezone.utc) - timedelta(
                         days=agent.history_days
                     )
 
-                    # 查找过期会话（使用 updated_at，更精确判断活跃会话）
+                    # Просроченные сессии (по updated_at — точнее активность)
                     expired_result = await db.execute(
                         select(ChatSession).where(
                             and_(
@@ -354,7 +347,7 @@ class HistoryCleanupScheduler:
                     expired_sessions = expired_result.scalars().all()
 
                     for session in expired_sessions:
-                        # 删除会话（关联消息会级联删除）
+                        # Удаление сессий (сообщения — cascade)
                         await db.delete(session)
                         total_deleted += 1
 
@@ -369,17 +362,17 @@ class HistoryCleanupScheduler:
             logger.exception("Ошибка в cleanup_expired_sessions: %s", safe_error_message(e))
 
 
-# 全局实例
+# Глобальный экземпляр
 history_cleanup_scheduler = HistoryCleanupScheduler()
 
 
 class SessionAutoCloseScheduler:
-    """会话自动关闭调度器"""
+    """Планировщик авто-закрытия сессий"""
 
     def __init__(self):
         self.scheduler = AsyncIOScheduler()
         self.running = False
-        self.inactivity_timeout_minutes = 30  # 30分钟无活动自动关闭
+        self.inactivity_timeout_minutes = 30  # Авто-закрытие после 30 мин бездействия
 
     def start(self):
         if not self.running:
@@ -402,7 +395,7 @@ class SessionAutoCloseScheduler:
             logger.info("Планировщик автозакрытия сессий остановлен", extra={"event": "scheduler.session_auto_close.stopped"})
 
     async def close_inactive_sessions(self):
-        """关闭长时间无活动的会话"""
+        """Закрыть сессии без активности"""
         from app.modules.chat.models import ChatSession, ChatMessage
 
         try:
@@ -444,8 +437,8 @@ class SessionAutoCloseScheduler:
                     if should_close:
                         session.status = "closed"
                         closed += 1
-                        # #47: contract C5 still names `session.closed`, so the
-                        # inactivity sweep queues it in the same transaction.
+                        # #47: контракт C5 — `session.closed`; автозакрытие
+                        # ставит webhook в той же транзакции.
                         await enqueue_webhook_for_agent_id(
                             db,
                             session.agent_id,
@@ -471,7 +464,7 @@ session_auto_close_scheduler = SessionAutoCloseScheduler()
 
 
 class AgentPurgeScheduler:
-    """Permanently deletes agents after their restore window expires."""
+    """Безвозвратно удаляет агентов после истечения окна восстановления."""
 
     def __init__(self):
         self.scheduler = AsyncIOScheduler()
@@ -518,7 +511,7 @@ class AgentPurgeScheduler:
         if ids:
             await db.execute(delete(ChatMessage).where(ChatMessage.session_id.in_(ids)))
         await db.execute(delete(ChatSession).where(ChatSession.agent_id == agent.id))
-        # URL sources and documents belong to the KB, which outlives the agent.
+        # URL и документы — у KB, она переживает агента.
         await db.execute(delete(AgentMember).where(AgentMember.agent_id == agent.id))
         workspace_id = agent.workspace_id
         await db.delete(agent)
@@ -531,11 +524,10 @@ class AgentPurgeScheduler:
 agent_purge_scheduler = AgentPurgeScheduler()
 
 class WebhookDeliveryScheduler:
-    """Drains `webhook_deliveries` (#47).
+    """Очередь `webhook_deliveries` (#47).
 
-    This is the other half of "a webhook failure must never delay or fail the
-    chat request": the request only INSERTs a `pending` row, and every actual
-    POST happens here, off the request path, in bounded batches.
+    Вторая половина правила «сбой webhook не должен тормозить chat»: запрос только
+    INSERT `pending`, реальный POST — здесь, вне request path, ограниченными пакетами.
     """
 
     def __init__(self):
@@ -563,7 +555,7 @@ class WebhookDeliveryScheduler:
             logger.info("Планировщик доставки webhook остановлен", extra={"event": "scheduler.webhook.stopped"})
 
     async def deliver_pending_webhooks(self) -> dict[str, int]:
-        """One bounded tick. Never raises: a dead subscriber is not an outage."""
+        """Один ограниченный тик; не бросает исключения: мёртвый подписчик ≠ outage."""
         try:
             async with AsyncSessionLocal() as db:
                 stats = await drain_pending_webhooks(db)
@@ -577,19 +569,17 @@ class WebhookDeliveryScheduler:
 webhook_delivery_scheduler = WebhookDeliveryScheduler()
 
 class DocumentProcessingScheduler:
-    """Drains uploaded `kb_documents` rows (#47, phase 2 of the two-phase upload).
+    """Очередь строк `kb_documents` (#47, фаза 2 two-phase upload).
 
-    `files:upload` only persists bytes and the row; parse → chunk → embed →
-    index runs here, so a 20 MB upload never occupies an API worker. Rows the
-    previous process left in `processing` are picked up too — that is the whole
-    point of persisting `processing_stage` instead of keeping the work in an
-    in-memory `BackgroundTasks` queue that dies with the request.
+    `files:upload` только байты и строка; parse → chunk → embed → index здесь —
+    upload 20 MB не занимает API worker. Подхватываем и зависшие в `processing`:
+    поэтому persist `processing_stage`, а не `BackgroundTasks`, умирающие с запросом.
     """
 
     def __init__(self):
         self.scheduler = AsyncIOScheduler()
         self.running = False
-        #: Bounded so one huge backlog cannot monopolise a tick.
+        #: Ограничение: огромный backlog не монополизирует тик.
         self.batch_size = 10
 
     def start(self):
@@ -613,7 +603,7 @@ class DocumentProcessingScheduler:
             logger.info("Планировщик обработки документов остановлен", extra={"event": "scheduler.document_processing.stopped"})
 
     async def process_pending_documents(self) -> int:
-        """Process at most `batch_size` queued rows. Returns how many ran."""
+        """Обработать не более `batch_size` строк очереди. Returns: сколько выполнено."""
         from app.modules.knowledge.document_processor import KbDocumentProcessor
 
         try:
@@ -625,14 +615,10 @@ class DocumentProcessingScheduler:
                             .where(
                                 KbDocument.status.in_(["pending", "processing"]),
                                 KbDocument.storage_path.isnot(None),
-                                # `uploaded` is the queue marker the upload
-                                # endpoint writes, and the only value that means
-                                # "accepted, no worker owns this yet". Claiming
-                                # it flips the row to `parsing` on the first line
-                                # of `process_document`, so a row another path is
-                                # already processing (a reset re-queue through
-                                # `BackgroundTasks`, or the previous tick) is
-                                # never picked up a second time.
+                                # `uploaded` — маркер очереди после upload; «принято,
+                                # воркер ещё не взял». В process_document сразу
+                                # `parsing`, поэтому строка, уже в работе (reset,
+                                # BackgroundTasks, прошлый тик), не подхватывается снова.
                                 KbDocument.processing_stage == "uploaded",
                             )
                             .order_by(KbDocument.created_at.asc())
@@ -654,8 +640,7 @@ class DocumentProcessingScheduler:
                 await processor.process_document(str(doc_id), str(kb_id))
                 processed += 1
             except Exception as exc:
-                # `process_document` already persists its own failure; this is
-                # the belt-and-braces case (e.g. the KB vanished mid-pass).
+                # process_document сам пишет failure; здесь запасной случай (KB исчезла mid-pass).
                 logger.exception("Фоновая индексация документа %s не удалась: %s", doc_id, safe_error_message(exc))
         if processed:
             logger.info(
@@ -668,39 +653,31 @@ class DocumentProcessingScheduler:
 document_processing_scheduler = DocumentProcessingScheduler()
 
 class OutcomeClassifierScheduler:
-    """"What did those conversations actually end up as?" (#45).
+    """«Чем закончились эти диалоги?» (#45).
 
-    The hard rule is the acceptance criterion: **a classifier failure must never
-    affect live chat**. Three properties make that true, and all three are
-    asserted by `tests/test_outcome_classifier.py`:
+    Жёсткое правило: **сбой классификатора никогда не влияет на live chat**.
+    Три свойства (покрыты `tests/test_outcome_classifier.py`):
 
-    1. It is not on the request path. Nothing in `api/` calls this class; it only
-       runs from the scheduler, and it only ever *reads* `chat_sessions` rows
-       whose status is `closed`/`resolved` and which have been quiet for
-       `CLASSIFY_QUIET_MINUTES`.
-    2. It owns its transaction. Each batch opens its own `AsyncSessionLocal` and
-       commits at the end; an exception rolls that batch back as a unit, so a
-       half-classified batch is impossible and no chat write is ever in scope.
-    3. It swallows everything. `classify_pending` catches, logs, rolls back and
-       returns a count; the tick the job runner sees always returns normally.
-       There is no retry here and no retry inline — the next tick simply sees the
-       still-`NULL` rows again.
+    1. Не на request path: из `api/` не вызывается; только планировщик; *читает*
+       `chat_sessions` в `closed`/`resolved` после тишины `CLASSIFY_QUIET_MINUTES`.
+    2. Своя транзакция: пакет в отдельном `AsyncSessionLocal`, commit в конце;
+       исключение откатывает пакет целиком — нет полузаписи и нет записей в chat.
+    3. Глотает всё: `classify_pending` ловит, логирует, откатывает, возвращает счётчик;
+       тик для job runner всегда нормальный. Без inline-retry — следующий тик снова видит `NULL`.
 
-    `classifier` is injected (a plain async callable), which is how a test makes
-    one that raises without touching a real model. Tests never call an LLM: the
-    shipped default is deterministic, and a model-backed classifier has to
-    declare `requires_provider = True`, in which case an agent with no provider
-    config is skipped with ONE log line rather than an exception per tick.
+    `classifier` инжектируется (async callable) — тесты подставляют падающий без LLM.
+    Дефолт детерминированный; model-backed с `requires_provider = True` —
+    агент без провайдера пропускается одной строкой лога, не exception на тик.
     """
 
     def __init__(self):
         self.scheduler = AsyncIOScheduler()
         self.running = False
-        #: Bounded so one backlog cannot monopolise a tick or a transaction.
+        #: Backlog не монополизирует тик/транзакцию.
         self.batch_size = 50
         self.quiet_minutes = CLASSIFY_QUIET_MINUTES
-        #: Set once per process when a provider-gated classifier was skipped, so
-        #: a keyless install logs the reason once instead of every 5 minutes.
+        #: Один раз за процесс при пропуске provider-gated классификатора —
+        #: без спама в лог каждые 5 минут на install без ключа.
         self._provider_skip_logged = False
 
     def start(self):
@@ -726,12 +703,11 @@ class OutcomeClassifierScheduler:
     async def classify_pending_sessions(
         self, *, classifier: Optional[object] = None
     ) -> dict[str, int]:
-        """One tick. Never raises: a broken classifier is not an outage.
+        """Один тик; не бросает исключения: сломанный классификатор ≠ outage.
 
-        Returns per-outcome counts plus ``skipped`` (provider-gated classifier
-        with no provider) and ``failed`` (the batch was rolled back), so a test
-        can assert containment on a real artefact instead of asserting that
-        nothing was thrown.
+        Returns:
+            Счётчики по outcome плюс ``skipped`` (нет провайдера) и ``failed`` (откат пакета)
+            — для assert в тестах по артефакту, а не «ничего не упало».
         """
         stats = {
             "classified": 0,
@@ -756,12 +732,10 @@ class OutcomeClassifierScheduler:
                             "Outcome classification skipped"
                         )
                     return stats
-            # Its OWN transaction, opened here and closed with the batch. If the
-            # block raises, `AsyncSessionLocal` rolls back everything this batch
-            # wrote and nothing else.
+            # Своя транзакция на пакет: при исключении откат только этого batch.
             async with AsyncSessionLocal() as db:
                 stats.update(await self._classify_batch(db, active_classifier))
-        except Exception as exc:  # containment is the whole contract
+        except Exception as exc:  # containment — суть контракта
             stats["failed"] += 1
             logger.warning(
                 "Пакет классификации исходов прерван и откатан: %s",
@@ -778,7 +752,7 @@ class OutcomeClassifierScheduler:
     async def _classify_batch(
         self, db: AsyncSession, classifier
     ) -> dict[str, int]:
-        """Read a batch, call the classifier per row, write the verdicts, commit."""
+        """Прочитать пакет, классифицировать каждую строку, записать вердикты, commit."""
         cutoff = datetime.now(timezone.utc) - timedelta(minutes=self.quiet_minutes)
         rows = list(
             (
@@ -812,8 +786,7 @@ class OutcomeClassifierScheduler:
                 .all()
             )
             snapshot = snapshot_from_rows(row, messages)
-            # The classifier is called OUTSIDE any write: if it raises, the batch
-            # rolls back and no row was touched by this iteration either.
+            # Классификатор до записи: при raise откат batch, строка не тронута.
             verdict = await classifier(snapshot)
             if verdict is None:
                 continue

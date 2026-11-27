@@ -1,9 +1,8 @@
-"""
-API级速率限制中间件
+"""Middleware rate limit на уровне API.
 
-支持两种模式：
-1. Redis 分布式限流（生产环境）
-2. 内存限流（开发/测试环境）
+Два режима:
+1. Распределённый лимит через Redis (прод)
+2. In-memory лимит (dev/тесты)
 """
 
 from collections import defaultdict, deque
@@ -30,7 +29,7 @@ PUBLIC_RATE_LIMIT_PATH_PREFIXES = (
 
 
 def _append_vary_header(response: Response, value: str) -> None:
-    """Append a value to the Vary header without duplicating it."""
+    """Добавить значение в заголовок Vary без дублирования."""
     existing = response.headers.get("Vary")
     if not existing:
         response.headers["Vary"] = value
@@ -42,14 +41,14 @@ def _append_vary_header(response: Response, value: str) -> None:
 
 
 def apply_cors_headers(request: Request, response: Response) -> Response:
-    """Apply CORS headers for early middleware responses that bypass CORSMiddleware."""
+    """CORS-заголовки для ранних ответов middleware, минуя CORSMiddleware."""
     origin = request.headers.get("origin")
 
-    # No Origin header -> no CORS needed (non-browser/server-to-server requests)
+    # Нет Origin — CORS не нужен (не браузер / server-to-server)
     if origin is None or origin == "":
         return response
 
-    # Handle Origin: null (e.g., file:// protocol) only if explicitly allowed
+    # Origin: null (file://) — только при явном cors_allow_null_origin
     if origin == "null":
         if settings.cors_allow_null_origin:
             response.headers["Access-Control-Allow-Origin"] = "*"
@@ -74,10 +73,9 @@ def apply_cors_headers(request: Request, response: Response) -> Response:
 
 
 def _trusted_networks() -> list:
-    """Parse `TRUSTED_PROXY_IPS` into ipaddress networks (bare IPs become /32, /128).
+    """Разобрать `TRUSTED_PROXY_IPS` в сети ipaddress (голый IP → /32 или /128).
 
-    CIDRs let a deployment trust the whole docker bridge range instead of pinning
-    a container address that changes on every `docker compose up`.
+    CIDR позволяет доверять всему docker bridge, а не фиксировать IP контейнера после каждого `compose up`.
     """
     import ipaddress
 
@@ -101,15 +99,12 @@ def _is_trusted(ip: str, networks: list) -> bool:
 
 
 def get_request_client_ip(request: Request) -> str:
-    """Get the originating client IP, believing forwarded headers only from a proxy.
+    """IP клиента-источника; forwarded-заголовки — только от доверенного proxy.
 
-    `X-Forwarded-For` and `X-Real-IP` are client-supplied: anyone can rotate them
-    to reset a per-IP counter. They are only meaningful when the immediate peer is
-    infrastructure we control, so the peer address is the default answer and the
-    headers are read only when that peer is listed in `TRUSTED_PROXY_IPS`.
-
-    With a trusted peer the chain is walked from the RIGHT, because only the last
-    hops were appended by our own proxies — a client can prepend anything.
+    `X-Forwarded-For` и `X-Real-IP` задаёт клиент: можно сбросить per-IP счётчик.
+    Имеют смысл, если immediate peer — наша инфраструктура из `TRUSTED_PROXY_IPS`;
+    иначе ответ — адрес peer. У доверенного peer цепочку читаем справа: только
+    последние хопы добавили свои proxy; клиент может prepend что угодно.
     """
     peer = request.client.host if request.client and request.client.host else ""
     trusted = _trusted_networks()
@@ -131,7 +126,7 @@ def get_request_client_ip(request: Request) -> str:
 
 
 def should_apply_rate_limit(request: Request) -> bool:
-    """Apply rate limiting only to public client-facing endpoints."""
+    """Rate limit только на публичных client-facing эндпоинтах."""
     if request.method == "OPTIONS":
         return False
 
@@ -146,9 +141,9 @@ def check_memory_sliding_window(
     max_requests: int,
     window_seconds: int,
 ) -> Tuple[bool, int]:
-    """Shared in-memory sliding-window limiter.
+    """Общий in-memory лимитер со скользящим окном.
 
-    Keeps only timestamps inside the window and returns remaining capacity.
+    Хранит только метки времени внутри окна и возвращает остаток квоты.
     """
     now = time.time()
     history = history_map.get(key)
@@ -178,11 +173,10 @@ def count_memory_sliding_window(
     *,
     window_seconds: int,
 ) -> int:
-    """Count the events inside the window WITHOUT recording a new one.
+    """Считать события в окне БЕЗ записи нового.
 
-    A limiter that only ever appends cannot tell "this request is over budget"
-    from "this request is the one that spends the budget", which is how a
-    successful login ends up consuming a brute-force allowance.
+    Лимитер, который только append, не отличит «уже перебор» от «эта попытка
+    исчерпала квоту» — из-за этого успешный логин съедал brute-force allowance.
     """
     now = time.time()
     history = history_map.get(key)
@@ -201,13 +195,13 @@ def count_memory_sliding_window(
 def record_memory_sliding_window(
     history_map: Dict[str, Deque[float]], key: str
 ) -> None:
-    """Record one event against `key`."""
+    """Записать одно событие по ключу `key`."""
     history_map.setdefault(key, deque()).append(time.time())
 
 async def count_redis_sliding_window(
     redis_service, key: str, window_seconds: int
 ) -> int:
-    """Count the members of a Redis sliding window without adding one."""
+    """Число элементов Redis sliding window без добавления нового."""
     now = time.time()
     await redis_service.client.zremrangebyscore(key, 0, now - window_seconds)
     return int(await redis_service.client.zcard(key))
@@ -215,20 +209,19 @@ async def count_redis_sliding_window(
 async def record_redis_sliding_window(
     redis_service, key: str, window_seconds: int
 ) -> None:
-    """Add one member to a Redis sliding window.
+    """Добавить элемент в Redis sliding window.
 
-    The member carries a unique suffix: `zadd` with the bare timestamp silently
-    collapses two attempts inside the same float tick into one score entry.
+    Уникальный суффикс у member: голый timestamp в `zadd` схлопывает две попытки
+    в один float tick в одну score-запись.
     """
     now = time.time()
     await redis_service.client.zadd(key, {f"{now}:{uuid.uuid4().hex}": now})
     await redis_service.client.expire(key, window_seconds)
 
 class RateLimitMiddleware(BaseHTTPMiddleware):
-    """
-    速率限制中间件
+    """Middleware rate limit.
 
-    支持 Redis 分布式限流和内存限流两种模式
+    Поддерживает Redis (распределённо) и in-memory режимы.
     """
 
     def __init__(
@@ -238,31 +231,30 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         burst_size: int = 10,
         use_redis: bool = True,
     ):
-        """
-        初始化速率限制中间件
+        """Инициализация middleware rate limit.
 
         Args:
-            app: FastAPI应用实例
-            requests_per_minute: 每分钟允许的最大请求数
-            burst_size: 短时间内允许的突发请求数
-            use_redis: 是否使用 Redis（生产环境推荐）
+            app: экземпляр FastAPI
+            requests_per_minute: макс. запросов в минуту
+            burst_size: допустимый burst за короткий интервал
+            use_redis: использовать Redis (рекомендуется в проде)
         """
         super().__init__(app)
         self.requests_per_minute = requests_per_minute
         self.burst_size = burst_size
         self.use_redis = use_redis
 
-        # 内存限流的备用存储
+        # Резервное хранилище для in-memory rate limit
         self.request_history: Dict[str, Deque[float]] = defaultdict(deque)
         self.burst_counters: Dict[str, int] = defaultdict(int)
         self.last_burst_reset: float = time.time()
 
-        # Redis 服务（延迟初始化，按事件循环隔离）
+        # Redis-сервис (ленивая инициализация, изоляция по event loop)
         self._redis_service = None
         self._redis_loop_id: Optional[int] = None
 
     async def _get_redis(self):
-        """获取 Redis 服务（延迟初始化）"""
+        """Получить Redis-сервис (ленивая инициализация)"""
         if not self.use_redis:
             return None
 
@@ -283,13 +275,13 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         return self._redis_service
 
     async def dispatch(self, request: Request, call_next):
-        """处理每个请求"""
+        """Обработка каждого запроса"""
         if not should_apply_rate_limit(request):
             return await call_next(request)
 
         client_ip = self._get_client_ip(request)
 
-        # 检查速率限制
+        # Проверка rate limit
         allowed, remaining = await self._check_rate_limit(client_ip)
 
         if not allowed:
@@ -305,30 +297,29 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
             response.headers["X-RateLimit-Remaining"] = "0"
             return apply_cors_headers(request, response)
 
-        # 处理请求
+        # Обработка запроса
         response = await call_next(request)
 
-        # 添加速率限制头
+        # Заголовки rate limit
         response.headers["X-RateLimit-Limit"] = str(self.requests_per_minute)
         response.headers["X-RateLimit-Remaining"] = str(remaining)
 
         return response
 
     def _get_client_ip(self, request: Request) -> str:
-        """获取客户端IP地址"""
+        """Получить IP клиента"""
         return get_request_client_ip(request)
 
     async def _check_rate_limit(self, ip: str) -> Tuple[bool, int]:
-        """
-        检查是否超过速率限制
+        """Проверить, не превышен ли rate limit.
 
         Args:
-            ip: 客户端IP地址
+            ip: IP клиента
 
         Returns:
-            (是否允许, 剩余请求数)
+            (разрешено ли, остаток запросов)
         """
-        # 尝试使用 Redis
+        # Пробуем Redis
         redis = await self._get_redis()
         if redis:
             try:
@@ -342,23 +333,22 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
             except Exception as e:
                 logger.warning("Ошибка Redis rate limit, переход на memory: %s", safe_error_message(e))
 
-        # 使用内存限流
+        # In-memory rate limit
         return self._check_memory_rate_limit(ip)
 
     def _check_memory_rate_limit(self, ip: str) -> Tuple[bool, int]:
-        """
-        内存限流（备用方案）
+        """In-memory rate limit (запасной вариант).
 
         Args:
-            ip: 客户端IP地址
+            ip: IP клиента
 
         Returns:
-            (是否允许, 剩余请求数)
+            (разрешено ли, остаток запросов)
         """
         current_time = time.time()
 
-        # 检查突发限制
-        if current_time - self.last_burst_reset > 1:  # 每秒重置突发计数
+        # Проверка burst-лимита
+        if current_time - self.last_burst_reset > 1:  # Сброс счётчика burst каждую секунду
             self.burst_counters.clear()
             self.last_burst_reset = current_time
 

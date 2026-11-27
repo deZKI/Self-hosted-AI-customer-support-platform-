@@ -6,13 +6,10 @@ import { useAuth } from "../context/AuthContext";
 import { useTranslation } from "react-i18next";
 
 /**
- * Sign-in screen (spec §20).
+ * Экран входа (§20).
  *
- * Standalone auth route: no AdminLayout, one centred surface. Material is the
- * design-system default — solid `.card` on `--surface-bg`, one 1px border, the
- * soft shadow step. The pre-§12 aurora blobs, gradient wordmark and neon logo
- * glow are gone; the logo image, the language switcher (rendered by
- * `AuthLayout`) and the submit flow are unchanged.
+ * Без AdminLayout, одна центрированная `.card`. Переключатель языка в `AuthLayout`,
+ * сабмит и логика без изменений.
  */
 export const Login = () => {
 	const { t } = useTranslation("auth");

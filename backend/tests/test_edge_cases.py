@@ -1,6 +1,6 @@
 """
-Edge Case Testing Suite
-This suite tests boundary conditions, unusual inputs, and error scenarios
+Набор edge-case тестов.
+Граничные условия, нестандартные входы и сценарии ошибок.
 """
 
 import pytest
@@ -9,11 +9,11 @@ import json
 
 
 class TestEdgeCases:
-    """Test suite for edge cases and boundary conditions"""
+    """Набор тестов граничных условий и краевых случаев."""
 
     @pytest.mark.asyncio
     async def test_empty_message_handling(self, client):
-        """Test handling of empty or whitespace-only messages"""
+        """Обработка пустых сообщений и сообщений из одних пробелов"""
         response = await client.get("/api/v1/agent:default")
         agent_id = response.json()["id"]
 
@@ -25,7 +25,7 @@ class TestEdgeCases:
                 "message": "",
             },
         )
-        # Validation error or success (some systems might handle empty gracefully)
+        # Ошибка валидации or success (some systems might handle empty gracefully)
         assert response.status_code in [200, 422]
 
         # Whitespace-only message should also be handled
@@ -40,7 +40,7 @@ class TestEdgeCases:
 
     @pytest.mark.asyncio
     async def test_maximum_length_message(self, client):
-        """Test handling of maximum length messages"""
+        """Обработка сообщений максимальной длины"""
         response = await client.get("/api/v1/agent:default")
         agent_id = response.json()["id"]
 
@@ -56,11 +56,11 @@ class TestEdgeCases:
         assert response.status_code == 200
     @pytest.mark.asyncio
     async def test_quota_boundary_conditions(self, client):
-        """Test quota at boundary conditions"""
+        """Квота на граничных значениях"""
         response = await client.get("/api/v1/agent:default")
         agent_id = response.json()["id"]
 
-        # Get quota info
+        # Получить информацию о квоте
         response = await client.get(f"/api/v1/quota?agent_id={agent_id}")
         assert response.status_code == 200
         quota = response.json()
@@ -86,7 +86,7 @@ class TestEdgeCases:
 
     @pytest.mark.asyncio
     async def test_session_id_variations(self, client):
-        """Test various session ID formats"""
+        """Разные форматы session_id"""
         response = await client.get("/api/v1/agent:default")
         agent_id = response.json()["id"]
 
@@ -117,7 +117,7 @@ class TestEdgeCases:
 
     @pytest.mark.asyncio
     async def test_agent_config_boundary_values(self, client):
-        """Test agent configuration with boundary values"""
+        """Конфигурация агента на граничных значениях"""
         response = await client.get("/api/v1/agent:default")
         original_config = response.json()
         agent_id = original_config["id"]
@@ -150,7 +150,7 @@ class TestEdgeCases:
                     "temperature": 3.0,  # Too high
                 }
             )
-            assert response.status_code == 422  # Validation error
+            assert response.status_code == 422  # Ошибка валидации
 
         finally:
             restore_payload = {
@@ -165,7 +165,7 @@ class TestEdgeCases:
 
     @pytest.mark.asyncio
     async def test_delete_nonexistent_items(self, client, bound_kb_id):
-        """Test deleting items that don't exist"""
+        """Удаление несуществующих объектов"""
         response = await client.delete(
             f"/api/v1/knowledge-bases/{bound_kb_id}/files:delete?file_id=kf_nonexistent123"
         )
@@ -178,7 +178,7 @@ class TestEdgeCases:
 
     @pytest.mark.asyncio
     async def test_very_long_session_id(self, client):
-        """Test with unusually long session ID"""
+        """Необычно длинный session_id"""
         response = await client.get("/api/v1/agent:default")
         agent_id = response.json()["id"]
 
@@ -193,11 +193,11 @@ class TestEdgeCases:
                 "session_id": long_session_id,
             },
         )
-        # Should handle gracefully (may accept or reject based on validation)
+        # Должно обрабатываться без сбоя (may accept or reject based on validation)
         assert response.status_code in [200, 422]
     @pytest.mark.asyncio
     async def test_concurrent_quota_checks(self, client):
-        """Test concurrent quota checking doesn't cause issues"""
+        """Параллельная проверка квоты не ломает поведение"""
         response = await client.get("/api/v1/agent:default")
         agent_id = response.json()["id"]
 
@@ -209,11 +209,11 @@ class TestEdgeCases:
         tasks = [read_quota() for _ in range(20)]
         results = await asyncio.gather(*tasks)
 
-        # All should succeed
+        # Все должны завершиться успешно
         successful = sum(1 for r in results if r.status_code == 200)
         assert successful == 20
 
-        # All should return consistent data
+        # Все должны вернуть согласованные данные
         quotas = [r.json() for r in results]
         first_quota = quotas[0]
         for quota in quotas[1:]:

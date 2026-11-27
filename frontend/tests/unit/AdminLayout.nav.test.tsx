@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 /**
- * Spec §13 (lane SHELL) — shell + navigation contract.
+ * Спека §13 (лейн SHELL) — shell + navigation contract.
  *
- * react-i18next is not initialised in the unit suites, so `t` echoes the key:
- * every label assertion therefore pins the i18n key, never prose.
+ * react-i18next в unit-сьютах не инициализирован, so `t` echoes the key:
+ * каждый assert по подписи фиксирует i18n-ключ, никогда prose.
  *
  * Covered:
  *   1. workspace (super_admin, root) nav = 首页 / 智能体 / 留资线索 / 知识库 / 设置,
@@ -26,7 +26,7 @@ import KnowledgeBaseSetup from "../../src/views/KnowledgeBaseSetup";
 import { api } from "../../src/services/api";
 import type { KbStatusPayload } from "../../src/services/api";
 
-/* ------------------------------------------------------------------ mocks */
+/* ------------------------------------------------------------------ моки */
 
 type Role = "super_admin" | "support" | "admin";
 
@@ -93,7 +93,7 @@ afterEach(() => {
 	cleanup();
 });
 
-/* ---------------------------------------------------------------- helpers */
+/* ---------------------------------------------------------------- хелперы */
 
 function setRole(role: Role) {
 	authState.role = role;
@@ -163,7 +163,7 @@ function renderKnowledgeSetup(path: string) {
 	return router;
 }
 
-/* ------------------------------------------------------- workspace (root) */
+/* ------------------------------------------------------- workspace (корень) */
 
 describe("§13 workspace nav (super_admin)", () => {
 	it("shows exactly the five entries, in order: 首页, 智能体, 留资线索, 知识库, 设置", () => {
@@ -225,7 +225,7 @@ describe("§13 agent-scoped nav", () => {
 		setRole("super_admin");
 		renderShell("/agents/agt_1/dashboard");
 
-		// Round 6: the 知识库 sidebar entry is gone. The KB is reached from the
+		// Round 6: the 知识库 sidebar entry убран. The KB is reached from the
 		// dashboard's knowledge row, and `/agents/:id/knowledge` stays as a deep
 		// link (covered by the KnowledgeBaseSetup block below).
 		// The fifth entry is 留资线索: the agent's own slice of the lead inbox.
@@ -243,7 +243,7 @@ describe("§13 agent-scoped nav", () => {
 			"navigation.leads",
 			"navigation.agentSettings",
 		]);
-		// The item is gone by href, not merely relabelled.
+		// The item убран by href, not merely relabelled.
 		expect(navHrefs()).not.toContain("/agents/agt_1/knowledge");
 		expect(
 			screen.queryByRole("link", { name: "navigation.knowledge" }),
@@ -266,7 +266,7 @@ describe("§13 agent-scoped nav", () => {
 	});
 });
 
-/* --------------------------------------- KnowledgeBaseSetup: prompt/redirect */
+/* --------------------------------------- KnowledgeBaseSetup: prompt/редирект */
 
 describe("§13 agent knowledge route (KnowledgeBaseSetup)", () => {
 	it("renders an inline bind PROMPT — not a redirect — for an unbound agent", async () => {
@@ -331,7 +331,7 @@ describe("§13 agent knowledge route (KnowledgeBaseSetup)", () => {
 });
 
 /* =============================================================================
- * Polish rework R3 — `退出登录` was a sibling of the user card, touching it with
+ * Доработка polish R3 — `退出登录` was a sibling of the user card, touching it with
  * no divider, so the two read as one undifferentiated block. The logout action
  * is now a ghost button INSIDE the user card, below a hairline separator.
  * ============================================================================= */

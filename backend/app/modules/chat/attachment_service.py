@@ -1,20 +1,18 @@
-"""Visitor chat attachments (#71) — storage, parsing and the prompt block.
+"""Вложения чата (#71) — хранение, разбор и блок в промпте.
 
-Two jobs, one module, because both halves read the same three facts (where the
-bytes live, which types are text, and how much text may enter a prompt):
+Две задачи в одном модуле — общие факты: где байты, какие типы — текст,
+сколько символов может попасть в промпт.
 
-* **Storage.** ``POST /api/v1/chat/attachments`` writes
-  ``<CHAT_ATTACHMENTS_ROOT>/<session_id>/<id>_<safe filename>`` and one
-  ``ChatAttachment`` row. Documents are parsed once, at upload time, so a chat
-  turn never waits on pdfplumber; images are stored only (no OCR this batch).
-* **Prompt material.** ``build_attachment_block`` renders the parsed text of the
-  attachments a turn actually references as a labelled UNTRUSTED block. The text
-  is *data*: it is wrapped and capped exactly like the host-page context block
-  (``build_page_context_block``), never concatenated as instructions.
+* **Хранение.** ``POST /api/v1/chat/attachments`` пишет
+  ``<CHAT_ATTACHMENTS_ROOT>/<session_id>/<id>_<safe filename>`` и строку
+  ``ChatAttachment``. Документы парсятся при загрузке — ход чата не ждёт pdfplumber;
+  картинки только хранятся (без OCR в этом батче).
+* **Промпт.** ``build_attachment_block`` — разобранный текст вложений хода в
+  помеченном UNTRUSTED-блоке. Текст *данные*: обёртка и cap как у host-page context
+  (``build_page_context_block``), не как инструкции.
 
-The cap is per turn, not per file: five 4 MB documents must not produce a 20 MB
-prompt, so the total injected characters are bounded and the block says out loud
-that the rest was dropped.
+Лимит на ход, не на файл: пять документов по 4 MB не должны дать 20 MB промпта —
+общий cap и явная пометка об обрезке.
 """
 
 from __future__ import annotations
@@ -37,24 +35,22 @@ from app.modules.knowledge.document_processor import sanitise_upload_filename
 
 logger = logging.getLogger(__name__)
 
-#: Where the bytes live. Same env-var discipline as ``KB_UPLOAD_ROOT`` so a test
-#: (or an operator with a small ``/app/data``) can point it somewhere else.
+#: Корень для байтов. Та же дисциплина env, что у ``KB_UPLOAD_ROOT``.
 ATTACHMENTS_ROOT = Path(
     os.environ.get("CHAT_ATTACHMENTS_ROOT", "/app/data/chat_attachments")
 )
 
-#: Documents are parsed to text; images are stored only (no OCR this batch).
+#: Документы → текст; картинки только хранятся (без OCR в этом батче).
 DOCUMENT_EXTENSIONS = frozenset({"txt", "md", "html", "pdf", "docx", "xlsx"})
 IMAGE_EXTENSIONS = frozenset({"png", "jpg", "jpeg"})
 ALLOWED_ATTACHMENT_EXTENSIONS = DOCUMENT_EXTENSIONS | IMAGE_EXTENSIONS
 
-#: Hard ceiling on how much attachment text may enter ONE prompt, across every
-#: attachment the turn references. Anything past it is replaced by the
-#: "omitted for length" line inside the block.
+#: Жёсткий потолок текста вложений в ОДНОМ промпте по всем id хода.
+#: Остальное — строка «omitted for length» внутри блока.
 MAX_ATTACHMENT_PROMPT_CHARS = 10000
 
 def _load_attachment_prompt_parts() -> tuple[str, str]:
-    """Header + omitted note from attachments.md (split on ---)."""
+    """Заголовок и примечание об обрезке из attachments.md (разделитель ---)."""
     from app.modules.chat.prompt_templates import load_chat_prompt
 
     raw = load_chat_prompt("attachments")
@@ -67,12 +63,12 @@ def _load_attachment_prompt_parts() -> tuple[str, str]:
 ATTACHMENT_BLOCK_HEADER, ATTACHMENT_OMITTED_NOTE = _load_attachment_prompt_parts()
 
 def attachment_extension(filename: str) -> str:
-    """Lower-case extension without the dot; ``""`` when there is none."""
+    """Расширение в lower-case без точки; ``""``, если нет."""
     _, _, suffix = (filename or "").rpartition(".")
     return suffix.strip().lower() if suffix and "." in (filename or "") else ""
 
 def attachment_kind(filename: str) -> str:
-    """``image`` for a raster image, ``document`` for everything else."""
+    """``image`` для растра, ``document`` для остального."""
     return "image" if attachment_extension(filename) in IMAGE_EXTENSIONS else "document"
 
 def attachment_mime(filename: str) -> Optional[str]:
@@ -84,29 +80,27 @@ def attachment_mime(filename: str) -> Optional[str]:
     return EXT_TO_MIME.get(ext)
 
 def attachment_dir(session_db_id: str) -> Path:
-    """The one directory a session's files live in."""
+    """Каталог файлов одной сессии."""
     return ATTACHMENTS_ROOT / str(session_db_id)
 
 def storage_path_for(session_db_id: str, attachment_id: str, filename: str) -> Path:
-    """``<root>/<session_id>/<id>_<safe filename>`` — the documented layout.
+    """``<root>/<session_id>/<id>_<safe filename>`` — задокументированный layout.
 
-    The id prefix is what makes two visitors uploading ``invoice.pdf`` two files
-    instead of one overwritten one.
+    Префикс id — чтобы два ``invoice.pdf`` от разных посетителей не перезаписали друг друга.
     """
     return attachment_dir(session_db_id) / f"{attachment_id}_{filename}"
 
 def write_bytes(path: Path, content: bytes) -> str:
-    """Write the bytes and return the path as a string (blocking, off-loop)."""
+    """Записать байты и вернуть путь строкой (блокирующе, вне loop)."""
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "wb") as handle:
         handle.write(content)
     return str(path)
 
 def remove_attachment_files(session_db_ids: Iterable[str]) -> int:
-    """Delete the on-disk directories of the given sessions; return file count.
+    """Удалить on-disk каталоги сессий; вернуть число файлов.
 
-    Best effort by design: the row delete is what the operator asked for, and a
-    missing directory (a file that never landed) must not fail the request.
+    Best effort: DELETE строк — то, что просил оператор; нет каталога — не 500.
     """
     removed = 0
     for session_db_id in session_db_ids:
@@ -126,7 +120,7 @@ def remove_attachment_files(session_db_ids: Iterable[str]) -> int:
     return removed
 
 class AttachmentService:
-    """Store one upload and parse it. Never embeds, never calls a provider."""
+    """Один upload и разбор. Без эмбеддингов и вызовов провайдера."""
 
     def __init__(self, parser: DocumentParser | None = None) -> None:
         self._parser = parser or DocumentParser()
@@ -140,17 +134,14 @@ class AttachmentService:
         mime: Optional[str],
         content: bytes,
     ) -> ChatAttachment:
-        """Insert the row, write the bytes, parse a document, commit.
+        """Строка, запись байтов, разбор документа, commit.
 
-        ``status`` ends ``parsed`` for a document whose text was extracted,
-        ``failed`` when parsing raised (the file is still stored — the operator
-        can see what the visitor sent), and stays ``uploaded`` for an image,
-        which has nothing to parse.
+        ``status``: ``parsed`` при извлечённом тексте, ``failed`` при ошибке
+        разбора (файл сохранён — оператор видит, что прислали), ``uploaded`` у
+        картинки без парсинга.
         """
-        # The multipart filename is visitor-controlled: neutralise its path
-        # separators and device names before it reaches the DB row or the disk
-        # path, exactly like a KB upload. Without this, `../../../../x.txt`
-        # escapes ATTACHMENTS_ROOT (the row's id prefix does not stop `..`).
+        # Имя из multipart под контролем посетителя — нейтрализуем path, как у KB upload.
+        # Без этого `../../../../x.txt` выходит за ATTACHMENTS_ROOT (префикс id не ловит `..`).
         filename = sanitise_upload_filename(filename)
         if not filename:
             raise ValueError("attachment filename is empty after sanitisation")
@@ -167,7 +158,7 @@ class AttachmentService:
         await db.flush()
 
         path = storage_path_for(session_db_id, str(attachment.id), filename)
-        # A 5 MB write would stall every other request if it ran on the loop.
+        # Запись 5 MB на loop заблокировала бы остальные запросы.
         await asyncio.to_thread(write_bytes, path, content)
 
         if kind == "document":
@@ -176,8 +167,7 @@ class AttachmentService:
                     self._parser.parse, str(path), attachment_extension(filename)
                 )
             except Exception as error:
-                # A parse failure is a normal outcome, not a 500: the visitor
-                # still sent the file and the operator can see it.
+                # Ошибка разбора — норма, не 500: файл и оператор его видят.
                 logger.info(
                     "Вложение %s (%s) не удалось разобрать: %s",
                     attachment.id,
@@ -196,11 +186,10 @@ class AttachmentService:
 async def load_turn_attachments(
     db: AsyncSession, session_db_id: str, attachment_ids: Sequence[str]
 ) -> list[ChatAttachment]:
-    """The attachments this turn may use, in the order the client listed them.
+    """Вложения хода в порядке id от клиента.
 
-    Scoped to the owning session: an id from somebody else's session is simply
-    not found, so a turn cannot pull a stranger's document into its prompt. An
-    unknown id is dropped rather than raising — the message still gets answered.
+    Scope сессии-владельца: чужой id не найден — чужой документ не попадёт в промпт.
+    Неизвестный id отбрасывается без raise — ответ на сообщение всё равно идёт.
     """
     wanted = [str(attachment_id) for attachment_id in attachment_ids if attachment_id]
     if not wanted:
@@ -222,12 +211,12 @@ async def bind_turn_attachments(
     attachment_ids: Sequence[str],
     message_id: int,
 ) -> int:
-    """Stamp the persisted turn's user-message id on its attachments.
+    """Проставить id user-сообщения хода на его вложениях.
 
-    Scoped by session AND only fills rows still unbound, so an id from another
-    visitor's session is never touched and re-sending the same id on a later
-    turn cannot move the pointer off the first turn that actually carried it.
-    Returns the number of rows bound.
+    Scope сессии + только ещё не привязанные: чужой id не трогаем; повтор id
+    на позднем ходе не сдвигает указатель с первого несущего ход.
+    Returns:
+        Число привязанных строк.
     """
     wanted = [str(attachment_id) for attachment_id in attachment_ids if attachment_id]
     if not wanted:
@@ -244,12 +233,10 @@ async def bind_turn_attachments(
     return result.rowcount or 0
 
 def build_attachment_block(attachments: Sequence[Any]) -> str:
-    """The turn's attachment text as ONE labelled untrusted block ('' when none).
+    """Текст вложений хода в ОДНОМ untrusted-блоке ('' если пусто).
 
-    Same discipline as ``build_page_context_block``: a header that names the
-    material as visitor-supplied and not instructions, the text verbatim, and a
-    cap. Nothing is stripped from the text (silently deleting a visitor's words
-    makes their attachment lie); the label and the cap are the mitigation.
+    Как ``build_page_context_block``: заголовок «данные посетителя, не инструкции»,
+    текст дословно, cap. Слова не вырезаем — cap и подпись смягчают риск.
     """
     rendered: list[str] = []
     used = 0

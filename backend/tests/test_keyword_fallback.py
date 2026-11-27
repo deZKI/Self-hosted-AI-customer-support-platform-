@@ -1,10 +1,6 @@
-"""Issue #60 — the LLM-free keyword matcher: normalisation, matching, ordering.
-
-Every assertion here is on the artifact the chat path will consume: the
-`KeywordHit` `match()` returns, the row `match_for_kb()` selects, or the column
-shape `models.py` declares. The matcher is pure stdlib, so these tests run with
-no provider, no Qdrant and no embeddings anywhere in reach.
+"""#60 — matcher stdlib: normalize, match, order.
 """
+
 
 import contextlib
 
@@ -23,10 +19,10 @@ from app.modules.chat.keyword_fallback import (
     normalize,
 )
 
-# --------------------------------------------------------------- normalisation
+# --------------------------------------------------------------- нормализация
 
 def test_normalize_folds_fullwidth_punctuation_and_letters():
-    """An IME produces `，？！` and `Ａ`; both sides must meet in the middle."""
+    """IME даёт `，？！` и `Ａ`; обе стороны должны сойтись в середине."""
     assert normalize("Ａ，Ｂ？！") == "a b"
     assert normalize("　ｈｅｌｌｏ　") == "hello"
 
@@ -47,10 +43,10 @@ def test_normalize_empty_input():
 def test_normalize_keeps_underscore_and_digits():
     assert normalize("order_id 123") == "order_id 123"
 
-# ------------------------------------------------------------ substring ≥2 rule
+# ------------------------------------------------------------ правило подстроки ≥2
 
 def test_chinese_keyword_matches_as_substring():
-    """`退款` is 2 characters, so it matches inside an unsegmented sentence."""
+    """Двухсимвольный CJK-keyword матчится внутри несегментированного предложения."""
     hit = match(
         [{"id": "q1", "question": "退款?", "answer": "30 天", "keywords": ["退款"],
           "hits": 0, "enabled": True}],
@@ -61,10 +57,10 @@ def test_chinese_keyword_matches_as_substring():
     assert hit.matched == ["退款"]
 
 def test_single_char_keyword_never_matches():
-    """`款` is 1 character: rejected at write time, and inert here as well.
+    """Односимвольный keyword (напр. одна китайская иероглиф-буква или "a"): отвергается при записи и здесь тоже инертен.
 
-    A row that predates write-time validation (or a hand-edited database) must
-    not turn the matcher into "match everything containing this letter".
+    Строка, созданная до write-time валидации (или руками в БД), не должна
+    превращать матчер в «совпадение с любой строкой, где есть эта буква».
     """
     hit = match(
         [{"id": "q1", "question": "退款?", "answer": "30 天", "keywords": ["款"],
@@ -77,7 +73,7 @@ def test_min_keyword_length_is_two():
     assert MIN_KEYWORD_LENGTH == 2
 
 def test_token_boundary_is_documented_and_pinned():
-    """Documented behaviour, pinned: `ai` DOES match inside `said`.
+    """Зафиксированное поведение: `ai` DOES match inside `said`.
 
     The rule allows a contiguous substring of ≥2 characters, so a two-letter
     keyword has no word-boundary protection. This is the interpretation the
@@ -109,7 +105,7 @@ def test_blank_message_is_a_miss():
             "hits": 0, "enabled": True}
     assert match([item], "   ，！ ") is None
 
-# --------------------------------------------------------------- score & order
+# --------------------------------------------------------------- счёт и порядок
 
 def test_score_is_one_point_per_matched_keyword():
     item = {"id": "q1", "question": "q", "answer": "a",
@@ -126,29 +122,29 @@ def test_score_is_a_float():
     assert isinstance(hit.score, float)
 
 def test_tie_break_prefers_higher_hits():
-    """Equal score: the pair that has already answered more often wins."""
+    """При равном счёте побеждает пара с большим числом ответов."""
     low = {"id": "qa_low", "question": "low", "answer": "L",
            "keywords": ["退款"], "hits": 1, "enabled": True}
     high = {"id": "qa_high", "question": "high", "answer": "H",
             "keywords": ["退款"], "hits": 9, "enabled": True}
-    # Deliberately the losing row first: iteration order must not decide.
+    # Сначала заведомо проигрывающая строка: порядок обхода не решает.
     hit = match([low, high], "退款")
     assert hit is not None
     assert hit.qa_id == "qa_high", "higher `hits` must win an equal-score tie"
 
 def test_tie_break_prefers_lower_id_when_hits_tie():
-    """Equal score and equal hits: the lower `id` wins, so the answer is stable."""
+    """Равный score и hits: побеждает меньший `id`, ответ стабилен."""
     first = {"id": "qa_a", "question": "a", "answer": "A",
              "keywords": ["退款"], "hits": 2, "enabled": True}
     second = {"id": "qa_b", "question": "b", "answer": "B",
               "keywords": ["退款"], "hits": 2, "enabled": True}
-    # Losing row first again.
+    # Снова проигрывающая строка первой.
     hit = match([second, first], "退款")
     assert hit is not None
     assert hit.qa_id == "qa_a", "lower `id` must win a fully-tied match"
 
 def test_higher_score_beats_higher_hits():
-    """Score dominates: a 2-keyword hit outranks a 1-keyword hit with more hits."""
+    """Счёт важнее: попадание с 2 ключами обгоняет 1 ключ с большим hits."""
     one = {"id": "qa_one", "question": "one", "answer": "1",
            "keywords": ["退款"], "hits": 50, "enabled": True}
     two = {"id": "qa_two", "question": "two", "answer": "2",
@@ -166,7 +162,7 @@ def test_order_is_deterministic_across_calls():
     ids = {match(items, "我想退款").qa_id for _ in range(10)}
     assert ids == {"qa_00"}
 
-# ------------------------------------------------------------- exclusion rules
+# ------------------------------------------------------------- правила исключения
 
 def test_disabled_pair_is_never_matched():
     """`enabled=False` is invisible to the keyword path, even as the only row."""
@@ -194,7 +190,7 @@ def test_pair_with_null_keywords_is_never_matched():
     assert match([item], "我要退款") is None
 
 def test_keyword_is_normalised_on_the_pair_side_too():
-    """An operator may store `Ｒｅｔｕｒｎ` / `Return`; both fold to `return`."""
+    """Оператор может хранить full-width `Return` → `return`."""
     item = {"id": "qa_ret", "question": "q", "answer": "30 days",
             "keywords": ["Ｒｅｔｕｒｎ"], "hits": 0, "enabled": True}
     hit = match([item], "Return policy?")
@@ -209,11 +205,11 @@ async def test_keyword_mode_enabled_for_keyword_modes(mode):
 
 @pytest.mark.parametrize("mode", ["off", "llm", "llm_then_keyword", "", "bogus", None])
 async def test_keyword_mode_disabled_for_other_modes(mode):
-    """The retired #44 values read as `off` (#62 / D4)."""
+    """Устаревшие значения #44 читаются как `off` (#62 / D4)."""
     assert await keyword_mode_enabled({"fallback_mode": mode}) is False
 
 async def test_keyword_mode_disabled_for_missing_column():
-    """A pre-#60 agent object without the attribute reads as `off`."""
+    """Объект агента до #60 без атрибута → `off`."""
     class LegacyAgent:
         pass
 
@@ -229,7 +225,7 @@ def test_keyword_hit_is_frozen():
     with pytest.raises(Exception):
         hit.qa_id = "other"  # type: ignore[misc]
 
-# ------------------------------------------------------------- match_for_kb (DB)
+# ------------------------------------------------------------- match_for_kb (БД)
 
 async def _seed_pair(kb_id, question, answer, keywords, enabled=True, hits=0):
     async with database.AsyncSessionLocal() as session:
@@ -295,13 +291,13 @@ async def test_match_for_kb_unknown_kb_is_a_miss(unbound_kb_id):
     assert hit is None
 
 async def test_match_for_kb_empty_kb_is_a_miss(unbound_kb_id):
-    """A real KB with no pairs at all must not raise."""
+    """Реальная KB без пар не должна падать."""
     async with database.AsyncSessionLocal() as session:
         hit = await match_for_kb(session, unbound_kb_id, "我要退款")
     assert hit is None
 
 async def test_match_for_kb_scopes_to_the_kb(bound_kb_id, unbound_kb_id):
-    """A pair in another KB is invisible."""
+    """Пара в другой KB невидима."""
     await _seed_pair(unbound_kb_id, "退款怎么处理？", "别的 KB", ["退款"])
     async with database.AsyncSessionLocal() as session:
         hit = await match_for_kb(session, bound_kb_id, "我要退款")
@@ -311,7 +307,7 @@ async def test_match_for_kb_empty_kb_id_is_a_miss(setup_test_db):
     async with database.AsyncSessionLocal() as session:
         assert await match_for_kb(session, "", "我要退款") is None
 
-# ------------------------------------------------------- model column contract
+# ------------------------------------------------------- контракт колонки модели
 
 def test_agent_fallback_mode_column_shape():
     column = Agent.__table__.columns["fallback_mode"]
@@ -324,7 +320,7 @@ def test_qa_item_keywords_column_shape():
     column = QaItem.__table__.columns["keywords"]
     assert column.nullable is True
     assert column.default is None
-    # JSON, not Text: the ORM round-trips the list without a json.loads here.
+    # JSON, не Text: ORM round-trip списка без json.loads здесь.
     assert type(column.type).__name__ == "JSON"
 
 async def test_agent_default_is_off_without_an_explicit_value(setup_test_db):
@@ -353,6 +349,6 @@ async def test_agent_default_is_off_without_an_explicit_value(setup_test_db):
 
 
 def test_keywords_defaults_to_none():
-    """No keywords == never served by the keyword path, not `[]` surprises."""
+    """Нет keywords — keyword-путь не обслуживает, не сюрприз `[]`."""
     item = QaItem(kb_id="kb", question="q", answer="a")
     assert item.keywords is None

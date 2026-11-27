@@ -1,10 +1,9 @@
 /**
- * The one message-length number.
+ * Единый лимит длины сообщения.
  *
- * `backend/api/v1/schemas.py` (`ChatRequest.message`) enforces 1000; the widget
- * advertises the same number as `MAX_MESSAGE_LENGTH` (widget/src/BasjooWidget.tsx) and this is
- * the console's copy. Keeping a second literal in the UI is how the widget came
- * to advertise 2000 while the server rejected at 1000 with `422 string_too_long`.
- * `backend/tests/test_message_length_contract.py` asserts all three agree.
+ * `backend/api/v1/schemas.py` (`ChatRequest.message`) — 1000; виджет
+ * (`MAX_MESSAGE_LENGTH` в BasjooWidget) и консоль держат то же число.
+ * Второй литерал в UI дал рассинхрон 2000 vs 422 на сервере.
+ * `backend/tests/test_message_length_contract.py` фиксирует согласованность.
  */
 export const MAX_MESSAGE_LENGTH = 1000;

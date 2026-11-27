@@ -1,5 +1,4 @@
-"""
-国际化(i18n)核心功能
+"""Ядро интернационализации (i18n).
 """
 import gettext
 from pathlib import Path
@@ -8,15 +7,15 @@ from typing import Iterable, Optional
 from fastapi import Request
 from starlette.middleware.base import BaseHTTPMiddleware
 
-# gettext catalogs currently shipped for admin/auth responses
+# Каталоги gettext для admin/auth ответов
 SUPPORTED_LOCALES = ['ru-RU', 'en-US']
 DEFAULT_LOCALE = 'ru-RU'
 RUNTIME_FALLBACK_LOCALES = ('ru-RU', 'en-US')
 
-# 翻译文件路径
+# Путь к файлам переводов
 LOCALES_DIR = Path(__file__).parent / 'locales'
 
-# 翻译缓存
+# Кэш переводов
 _translations = {}
 _normalized_locale_cache: dict[str, str] = {}
 _locale_fallback_cache: dict[str, list[str]] = {}
@@ -28,8 +27,8 @@ _LOCALE_ALIAS_MAP = {
     'ja': 'ja-JP',
     'de': 'de-DE',
     'es': 'es-ES',
-    # Legacy Chinese Accept-Language tags stay recognizable after normalize;
-    # get_translation / get_locale_from_request map unsupported tags to DEFAULT.
+    # Устаревшие zh-теги Accept-Language узнаются после normalize;
+    # неподдерживаемые → DEFAULT в get_translation / get_locale_from_request.
     'zh-hans': 'zh-CN',
     'zh-cn': 'zh-CN',
     'zh-sg': 'zh-CN',
@@ -133,7 +132,7 @@ def parse_accept_language(header_value: str) -> list[str]:
 
 
 def get_translation(locale: str = DEFAULT_LOCALE):
-    """获取指定语言的翻译函数"""
+    """Функция перевода для указанной локали"""
     normalized_locale = normalize_locale(locale) or DEFAULT_LOCALE
     gettext_locale = normalized_locale.replace('-', '_')
 
@@ -160,13 +159,13 @@ def get_translation(locale: str = DEFAULT_LOCALE):
 
 
 def _(message: str, locale: str = DEFAULT_LOCALE) -> str:
-    """翻译函数"""
+    """Функция перевода"""
     translator = get_translation(locale)
     return translator(message)
 
 
 def get_locale_from_request(request: Request) -> str:
-    """从请求中提取 locale 参数"""
+    """Извлечь locale из запроса"""
     if hasattr(request.state, 'locale'):
         return request.state.locale
 
@@ -174,7 +173,7 @@ def get_locale_from_request(request: Request) -> str:
     if locale:
         if locale in SUPPORTED_LOCALES:
             return locale
-        # Explicit but unsupported (e.g. legacy zh-CN) → default Russian.
+        # Явная, но неподдерживаемая локаль (напр. zh-CN) → русский по умолчанию.
         return DEFAULT_LOCALE
 
     accept_language = request.headers.get('accept-language', '')
@@ -233,12 +232,10 @@ def _matches_any_signature(message: str, signatures: Iterable[str]) -> bool:
 
 
 def get_document_processing_error_message_id(raw_error: Optional[str]) -> str:
-    """Map a stored processing error to a client-safe gettext message id.
+    """Сопоставить сохранённую ошибку обработки с безопасным gettext message id.
 
-    The background processor stores raw, non-localized causes so the API can
-    localize at request time. This mapper intentionally returns only known
-    friendly message ids and never includes parser/library details from the
-    stored value.
+    Фоновый процессор пишет сырую причину без локали; API локализует в запросе.
+    Маппер возвращает только известные дружелюбные id, без деталей парсера/библиотек.
     """
     normalized_error = " ".join(str(raw_error or "").lower().split())
     if not normalized_error:
@@ -259,21 +256,21 @@ def get_document_processing_error_message_id(raw_error: Optional[str]) -> str:
 def localize_document_processing_error(
     raw_error: Optional[str], locale: str = DEFAULT_LOCALE
 ) -> str:
-    """Return a localized, sanitized document processing failure message."""
+    """Локализованное безопасное сообщение об ошибке обработки документа."""
     return _(get_document_processing_error_message_id(raw_error), locale=locale)
 
 
 def get_localized_document_processing_error(
     request: Request, raw_error: Optional[str]
 ) -> str:
-    """Localize a document processing failure from the current request locale."""
+    """Локализовать сбой обработки документа по локали текущего запроса."""
     return localize_document_processing_error(
         raw_error, locale=get_locale_from_request(request)
     )
 
 
 class I18nMiddleware(BaseHTTPMiddleware):
-    """国际化中间件 - 使用Starlette BaseHTTPMiddleware"""
+    """i18n middleware на Starlette BaseHTTPMiddleware"""
 
     async def dispatch(self, request: Request, call_next):
         locale = get_locale_from_request(request)

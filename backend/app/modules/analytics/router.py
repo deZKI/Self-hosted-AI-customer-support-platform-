@@ -1,22 +1,8 @@
-"""Analytics endpoints (#45): tiles with deltas, CSV export, outcome split.
+"""Эндпоинты аналитики (#45): плитки, CSV, split исходов.
 
-Three routes, all on the existing admin auth dependencies:
-
-* ``GET /admin/analytics`` — contract **C4**'s frozen metric dictionary
-  (``metrics.<name> = {value, previous, delta, delta_pct}``, plus ``window`` and
-  ``funnel``). Kept byte-compatible with the spec even though the console reads
-  the richer tile payload below.
-* ``GET /admin/stats/overview`` — what the dashboard renders: the same numbers
-  as tiles that each carry ``window_label`` in prose, the outcome split and the
-  top unanswered questions (a pointer to #42's queue, not a copy of it).
-* ``GET /admin/stats/export.csv`` — the same filter params as the tiles, one row
-  per day, ``text/csv`` + ``Content-Disposition: attachment`` + a UTF-8 BOM so
-  Excel on Windows opens the Chinese cells correctly.
-
-Every route resolves the caller's visible agents once (`_visible_agent_ids`), so
-"the export respects the active filter" is the same code path as "the tiles do".
+Три маршрута: /admin/analytics (C4), /admin/stats/overview, /admin/stats/export.csv.
+Один резолв видимых agent на запрос.
 """
-
 from __future__ import annotations
 
 import logging
@@ -53,9 +39,7 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/v1")
 
-#: The tiles the console renders, in reading order. Each maps to a metric key;
-#: building them all through `build_tile` is what guarantees none of them can be
-#: rendered without its comparison window.
+#: Плитки консоли по порядку чтения; `build_tile` гарантирует подпись окна.
 TILE_METRICS: tuple[str, ...] = (
     "sessions",
     "messages",
@@ -72,11 +56,10 @@ TILE_METRICS: tuple[str, ...] = (
 async def _visible_agent_ids(
     db: AsyncSession, current_user: AdminUser, agent_id: Optional[str]
 ) -> list[str]:
-    """The agents this admin may analyse — the scope every number is computed in.
+    """Agent-ы, доступные админу для аналитики — scope, в котором считаются все числа.
 
-    An explicit ``agent_id`` has to pass `require_agent_for_admin` (so a foreign
-    agent is a 403 before a single row is read), which is exactly the rule the
-    session list and #42's queue already apply.
+    Явный ``agent_id`` проходит `require_agent_for_admin` (чужой agent — 403 до
+    чтения строк), как в списке сессий и очереди #42.
     """
     if agent_id:
         await require_agent_for_admin(db, agent_id, current_user)
@@ -103,11 +86,10 @@ async def _visible_agent_ids(
 
 
 def _request_locale(request: Request) -> Optional[str]:
-    """The caller's locale: `?locale=`, else `Accept-Language`, else ru-RU.
+    """Локаль вызывающего: `?locale=`, иначе `Accept-Language`, иначе ru-RU.
 
-    Resolved with the same helper the rest of the API uses (`i18n.core`), so the
-    window label an operator sees matches the language of the console they are
-    reading, instead of always being the server default.
+    Тот же helper, что у остального API (`i18n.core`): подпись окна совпадает с
+    языком консоли, а не всегда с server default.
     """
     from app.i18n.core import get_locale_from_request
 
@@ -136,11 +118,10 @@ def _resolve_filters(
     from_: Optional[str],
     to: Optional[str],
 ):
-    """The tiles' and the export's window, resolved by exactly one function.
+    """Окно плиток и экспорта — ровно одна функция резолва.
 
-    The console's one window resolver, so the tiles and the CSV cannot describe
-    different periods: ``from``/``to`` win when given (an equal-length previous
-    window is derived), otherwise ``range`` selects one of the shipped spans.
+    Один резолвер окна консоли: плитки и CSV не могут описывать разные периоды.
+    При ``from``/``to`` они главнее (предыдущее окно той же длины), иначе ``range``.
     """
     if from_ or to:
         try:
@@ -165,10 +146,10 @@ async def get_analytics(
     current_user: AdminUser = Depends(require_chat_operator),
     db: AsyncSession = Depends(get_db),
 ):
-    """Contract C4: the frozen metric dictionary, plus `window` and `funnel`.
+    """Контракт C4: замороженный словарь метрик плюс `window` и `funnel`.
 
-    ``range`` is the console's own shorthand and is only consulted when
-    ``from``/``to`` are absent, so both spellings produce the same numbers.
+    ``range`` — сокращение консоли; учитывается только без ``from``/``to``,
+    оба варианта дают одни числа.
     """
     window, _label = _resolve_filters(request, range, from_, to)
 
@@ -201,7 +182,7 @@ async def get_analytics(
 
 
 def _parse_bound(value: Optional[str], field: str) -> datetime:
-    """Parse an ISO-8601 bound; a bad value is a 400, never a 500."""
+    """Парсит ISO-8601 границу; плохое значение — 400, не 500."""
     if not value:
         raise ValueError(f"`{field}` is required when the other bound is given")
     text = value.strip()
@@ -227,13 +208,11 @@ async def get_stats_overview(
     current_user: AdminUser = Depends(require_chat_operator),
     db: AsyncSession = Depends(get_db),
 ):
-    """The dashboard's payload: tiles with deltas **and** their window in words.
+    """Payload дашборда: плитки с дельтами **и** окно словами.
 
-    Acceptance box 1 is satisfied by construction — every tile comes out of
-    `build_tile`, which cannot produce a delta without a ``window_label``. The
-    payload also carries the outcome split and the top unanswered questions, so
-    one request fills the whole console and the tiles, the export and the
-    "what to do next" block can never disagree about the window.
+    Acceptance box 1 по построению: каждая плитка из `build_tile`, без дельты
+    без ``window_label``. Ещё split исходов и top unanswered — один запрос на
+    консоль; плитки, экспорт и «что дальше» не расходятся по окну.
     """
     window, label = _resolve_filters(request, range, from_, to)
     agent_ids = await _visible_agent_ids(db, current_user, agent_id)
@@ -275,11 +254,10 @@ async def export_stats_csv(
     current_user: AdminUser = Depends(require_chat_operator),
     db: AsyncSession = Depends(get_db),
 ):
-    """`text/csv` + attachment + UTF-8 BOM, filtered exactly like the tiles.
+    """`text/csv` + attachment + UTF-8 BOM, те же фильтры, что у плиток.
 
-    The row set is the window's days (zero-filled), so the export's row count is
-    checkable against the same filtered tile query rather than being an
-    incidental count of whatever had activity.
+    Строки — дни окна (с нулями): число строк экспорта сверяется с плиткой,
+    а не «сколько дней было активности».
     """
     window, label = _resolve_filters(request, range, from_, to)
     agent_ids = await _visible_agent_ids(db, current_user, agent_id)
@@ -291,13 +269,11 @@ async def export_stats_csv(
         content=body.encode("utf-8"),
         media_type="text/csv; charset=utf-8",
         headers={
-            # The BOM is inside the body; `attachment` is what makes the browser
-            # save it instead of rendering it. Both are required by the issue.
+            # BOM в теле; `attachment` заставляет браузер сохранить, а не рендерить.
+            # Оба обязательны по issue.
             "Content-Disposition": f'attachment; filename="{filename}"',
-            # Same window words as the tiles, so an operator who prints one and
-            # opens the other sees the identical comparison period. HTTP header
-            # values are latin-1, so the label travels percent-encoded (UTF-8)
-            # next to an ASCII day count rather than being dropped or mangled.
+            # Те же слова окна, что у плиток. Заголовки HTTP — latin-1, подпись
+            # percent-encoded (UTF-8) рядом с ASCII-счётчиком дней.
             "X-Analytics-Window": quote(label, safe=""),
             "X-Analytics-Window-Days": str(int(window.days)
                                           if window.days == int(window.days)

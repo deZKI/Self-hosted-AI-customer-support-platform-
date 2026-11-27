@@ -22,7 +22,7 @@ const LANGUAGES: Array<{ code: 'ru-RU' | 'en-US'; short: string; labelKey: strin
 
 const MIN_PASSWORD_LENGTH = 8;
 
-/** An empty macro draft: one shape for "create" and for "edit". */
+/** Пустой черновик макроса — и для create, и для edit. */
 interface MacroDraft {
   name: string;
   body: string;
@@ -40,17 +40,13 @@ export default function AccountSettings() {
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
 
-  // ---------------------------------------------------- reply macros (#74)
-  // The workspace's saved replies: the same list the session reply composer's
-  // picker reads. Create/edit/delete all go straight to
-  // `/api/v1/admin/macros*`; the caps below are the API's own (name 200, body
-  // 2500) and are printed next to the inputs so a 422 is never a surprise.
+  // --- макросы ответов (#74): тот же список, что picker в сессиях.
+  // CRUD — `/api/v1/admin/macros*`; лимиты API (name 200, body 2500) у полей.
   const [macros, setMacros] = useState<Macro[]>([]);
   const [macrosLoaded, setMacrosLoaded] = useState(false);
   const [macrosLoading, setMacrosLoading] = useState(false);
   const [macroError, setMacroError] = useState<string | null>(null);
-  // `null` = the editor is closed; otherwise the id being edited (or '' for a
-  // brand-new macro). One editor at a time keeps the page honest.
+  // `null` — редактор закрыт; иначе id (или '' для нового). Один редактор за раз.
   const [editingMacroId, setEditingMacroId] = useState<string | null>(null);
   const [macroDraft, setMacroDraft] = useState<MacroDraft>({ name: '', body: '' });
   const [macroSaving, setMacroSaving] = useState(false);
@@ -136,14 +132,11 @@ export default function AccountSettings() {
   };
 
   const handleLanguageChange = (code: 'ru-RU' | 'en-US') => {
-    // The i18n instance persists the choice in localStorage under
-    // `basjoo_locale`, so no extra persistence is needed here.
+    // Язык пишет i18n в localStorage (`basjoo_locale`), отдельно не сохраняем.
     void i18n.changeLanguage(code);
   };
 
-  // The macro list is workspace state, not form state: load it once when the
-  // page opens so the operator sees what exists before writing a new one.
-  // `loadMacros` is defined above and only reads `t`/`api`, so this runs once.
+  // Список макросов — состояние воркспейса; грузим один раз при открытии страницы.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => {
     void loadMacros();

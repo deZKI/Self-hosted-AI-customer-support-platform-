@@ -6,7 +6,7 @@
  * configure an API key first" warning, which read as "the form is broken" and
  * as "nothing works until you paste a key". Neither is true any more: the
  * keyword path answers, so the form names the state and explains what is
- * answering instead. The assertions are inverted from the old ones rather than
+ * answering instead. The assertions are инвертировано from the old ones rather than
  * dropped.
  */
 import React from "react";
@@ -87,7 +87,7 @@ describe("AISettingsForm keyless agent (#66)", () => {
 
 		await screen.findByDisplayValue("You are helpful.");
 
-		// The key itself was retired with #62/#66; the warning it served is gone
+		// The key itself was retired with #62/#66; the warning it served убран
 		// too, replaced by the state above.
 		expect(
 			screen.queryByText("labels.pleaseConfigureApiKey"),

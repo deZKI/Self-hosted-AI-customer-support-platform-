@@ -1,10 +1,10 @@
-"""Drop legacy tenant, index jobs, demo seed and agent embedding copies.
+"""Удалить legacy tenant, index jobs, demo seed и копии эмбеддингов у агентов.
 
 Revision ID: a7c3e1b94d20
 Revises: 56b798dac315
 Create Date: 2026-11-27
 
-Downgrade rebuilds the tables and columns. It does not restore deleted rows.
+Downgrade пересоздаёт таблицы и колонки, но не восстанавливает удалённые строки.
 """
 
 from typing import Sequence, Union

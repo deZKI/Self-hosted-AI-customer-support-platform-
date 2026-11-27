@@ -1,7 +1,7 @@
 import { vi } from "vitest";
 import "@testing-library/jest-dom";
 
-// Mock window.matchMedia for jsdom environment
+// Мок window.matchMedia для jsdom
 Object.defineProperty(window, "matchMedia", {
 	writable: true,
 	value: vi.fn().mockImplementation((query: string) => ({

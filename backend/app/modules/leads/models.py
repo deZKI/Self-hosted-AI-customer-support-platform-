@@ -7,7 +7,7 @@ from app.core.database import Base
 
 
 class Lead(Base):
-    """A captured visitor, from an offline form, a prechat form or a trigger."""
+    """Захваченный посетитель: offline-форма, prechat или trigger."""
 
     __tablename__ = "leads"
 
@@ -21,14 +21,11 @@ class Lead(Base):
     message = Column(Text, nullable=True)
     # offline-form | prechat | trigger | manual
     source = Column(String(20), nullable=False, default="offline-form")
-    # The page the visitor submitted from (#41). Visitor-supplied and therefore
-    # bounded, never fetched.
+    # Страница отправки (#41). От посетителя, ограничена, не fetch'ится.
     page_url = Column(String(1000), nullable=True)
-    # Operator triage: "contacted" is a manual checkbox, not a workflow (#41).
+    # Триаж оператора: «связались» — ручной чекбокс, не workflow (#41).
     contacted = Column(Boolean, nullable=False, default=False)
     contacted_at = Column(DateTime(timezone=True), nullable=True)
-    # A second submit from the same session updates this row instead of
-    # creating one, so the timestamp tracks the latest edit.
+    # Повторная отправка той же сессии обновляет строку, а не создаёт новую.
     updated_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
-

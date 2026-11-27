@@ -1,9 +1,8 @@
-"""File upload → KB document ingestion, now bound-KB only.
+"""Upload → ingestion, только bound KB.
 
-Uploads land in the agent's *bound* KB and are tagged with `source_agent_id`.
-There is no implicit KB creation any more: an agent without a binding gets 409 and
-is directed at `PUT /api/v1/agents/{id}/knowledge-base`.
+`source_agent_id`; без binding — 409 и `PUT .../knowledge-base`.
 """
+
 
 from io import BytesIO
 
@@ -70,7 +69,7 @@ class TestFileUploadKbIngestion:
         assert len(documents) == 1
         assert documents[0].filename == "test_document.txt"
         assert documents[0].kb_id == bound_kb_id
-        # The upload route is knowledge-base scoped, so it does not invent an agent.
+        # Upload завязан на KB и не создаёт агента.
         assert documents[0].source_agent_id is None
 
     async def test_upload_files_enforces_file_count_limit(
@@ -111,7 +110,7 @@ class TestFileUploadKbIngestion:
         assert await _uploads_for(bound_kb_id) == []
 
     async def test_upload_to_a_missing_kb_is_404_and_binds_nothing(self, client):
-        """Upload addresses a knowledge base. A missing id does not create or bind one."""
+        """Upload на KB; missing id не создаёт/не биндит."""
         from app.modules.workspaces.models import Workspace
 
         async with database.AsyncSessionLocal() as session:
@@ -245,7 +244,7 @@ class TestFileUploadKbIngestion:
     async def test_files_are_scoped_to_the_bound_kb(
         self, client, default_agent_id, bound_kb_id, unbound_kb_id
     ):
-        """Files:list reports the KB's library, not another KB's."""
+        """files:list — библиотека этой KB, не чужой."""
         files = {
             "files": ("scoped.txt", BytesIO(b"Scoped content"), "text/plain")
         }

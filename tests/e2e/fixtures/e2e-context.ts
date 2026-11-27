@@ -166,7 +166,7 @@ function localEmbeddingKbPayload(name: string) {
 /**
  * Ensure the agent has an active KB bound, creating one via the KB API when needed.
  *
- * KB lifecycle is decoupled from the agent: (`POST /api/v1/knowledge-bases` then
+ * Жизненный цикл БЗ отвязан from the agent: (`POST /api/v1/knowledge-bases` then
  * `PUT /api/v1/agents/{id}/knowledge-base`). The KB is created with the `local`
  * embedding provider, which probes one real embedding call before the row is
  * written. When that probe fails with a transport/connectivity error (the QA

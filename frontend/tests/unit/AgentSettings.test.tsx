@@ -93,7 +93,7 @@ describe('AgentSettings', () => {
     renderAgentSettings();
 
     await waitFor(() => expect(mockedApi.getAgent).toHaveBeenCalledWith('agt_1'));
-    // Wait for loading state to complete before assertions
+    // Дождаться окончания загрузки before assertions
     await waitFor(() => expect(screen.queryByText('status.loading')).not.toBeInTheDocument());
     expect(screen.getByRole('heading', { name: 'navigation.agentSettings' })).toBeInTheDocument();
     expect(screen.getByLabelText('labels.widgetTitle')).toHaveValue('Helpdesk');
@@ -140,7 +140,7 @@ describe('AgentSettings', () => {
         rate_limit_per_minute: 10,
         restricted_reply: 'Custom restricted message',
         // #43: business hours ride along on the same save. #64 removed
-        // `escalation_rules`, so the payload must no longer carry it at all —
+        // `escalation_rules`, so the payload must больше не carry it at all —
         // `toEqual` here is exact, which is the assertion.
         business_hours: null,
         away_message: null,
@@ -202,11 +202,11 @@ describe('AgentSettings', () => {
     const user = userEvent.setup();
     renderAgentSettings();
 
-    // Wait for the agent to hydrate before asserting on the form.
+    // Дождаться гидратации агента before asserting on the form.
     await screen.findByTestId('agent-business-hours-card');
 
-    // #64 inverted this half of the test: the 升级规则 textarea is gone, so the
-    // label that used to be typed into no longer exists anywhere on the page.
+    // #64 инвертировано this half of the test: the 升级规则 textarea убран, so the
+    // label that used to be typed into больше не exists anywhere on the page.
     expect(screen.queryByLabelText('escalation.label')).not.toBeInTheDocument();
     expect(screen.queryByTestId('agent-escalation-textarea')).not.toBeInTheDocument();
 
@@ -247,7 +247,7 @@ describe('AgentSettings', () => {
   });
 
   it('round-trips a stored schedule into the editor (#43)', async () => {
-    // #64: a stale `escalation_rules` value in the payload must be ignored —
+    // #64: a stale `escalation_rules` value in the payload must be игнорироватьd —
     // there is no field left to hydrate it into, and it must not appear on the
     // page as text either.
     mockedApi.getAgent.mockResolvedValue({

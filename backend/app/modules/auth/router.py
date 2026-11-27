@@ -31,17 +31,16 @@ router = APIRouter()
 security = HTTPBearer(auto_error=False)
 logger = logging.getLogger(__name__)
 
-# In-memory login rate limiter (fallback when Redis is unavailable)
+# In-memory лимитер логина (fallback без Redis)
 _login_attempt_history: dict[str, Deque[float]] = defaultdict(deque)
 
-# Two counters, keyed the same way in Redis and in memory: one per client IP and
-# one per submitted email. The IP key alone is trivially reset by rotating
-# `X-Forwarded-For`; the account key is what makes that rotation useless.
+# Два счётчика (Redis и memory): по IP клиента и по email. Только IP сбрасывается
+# сменой `X-Forwarded-For`; ключ аккаунта делает это бессмысленным.
 LOGIN_IP_KEY_PREFIX = "login:ip:"
 LOGIN_ACCOUNT_KEY_PREFIX = "login:acct:"
 
 def login_account_key(email: str) -> str:
-    """Rate-limit key for a submitted email (hashed: no address in Redis)."""
+    """Ключ rate limit для email (hash, без адреса в Redis)."""
     digest = hashlib.sha256(email.strip().lower().encode("utf-8")).hexdigest()
     return f"{LOGIN_ACCOUNT_KEY_PREFIX}{digest}"
 
@@ -50,8 +49,8 @@ def _check_login_rate_limit(
 ) -> tuple[bool, int]:
     """In-memory sliding window. Returns (allowed, retry_after_seconds).
 
-    Read-only on purpose: recording is `_record_login_failure`'s job. Appending
-    here is what used to charge a *successful* login to the brute-force budget.
+    Read-only намеренно: запись — у `_record_login_failure`. Раньше append здесь
+    списывал *успешный* логин с лимита brute-force.
     """
     from app.middleware.rate_limit import count_memory_sliding_window
 
@@ -67,7 +66,7 @@ def _check_login_rate_limit(
     return False, max(retry_after, 1)
 
 def _record_login_failure(key: str) -> None:
-    """Charge one failed login attempt against `key`."""
+    """Списать одну неудачную попытку логина на `key`."""
     from app.middleware.rate_limit import record_memory_sliding_window
 
     record_memory_sliding_window(_login_attempt_history, key)
@@ -75,7 +74,7 @@ def _record_login_failure(key: str) -> None:
 async def _login_keys_over_limit(
     keys: list[str], max_attempts: int, window_seconds: int
 ) -> tuple[bool, int]:
-    """Is any of `keys` over budget? Records nothing, in Redis or in memory."""
+    """Превышен ли лимит хотя бы у одного из `keys`? Ничего не записывает."""
     from app.middleware.rate_limit import count_redis_sliding_window
     from app.integrations.redis.service import get_redis
 
@@ -95,7 +94,7 @@ async def _login_keys_over_limit(
                     return False, window_seconds
             return True, 0
         except Exception as exc:
-            # Redis error — fall through to the in-memory limiter.
+            # Ошибка Redis — fallback на in-memory лимитер.
             logger.warning("Лимитер логина: ошибка Redis (%s); используется memory", safe_error_message(exc))
 
     for key in keys:
@@ -107,7 +106,7 @@ async def _login_keys_over_limit(
     return True, 0
 
 async def _record_login_failure_everywhere(keys: list[str], window_seconds: int) -> None:
-    """Charge one failed attempt against every key, Redis-first with memory fallback."""
+    """Одна неудачная попытка на каждый key; сначала Redis, fallback — memory."""
     from app.middleware.rate_limit import record_redis_sliding_window
     from app.integrations.redis.service import get_redis
 
@@ -130,7 +129,7 @@ async def _record_login_failure_everywhere(keys: list[str], window_seconds: int)
             _record_login_failure(key)
 
 
-# Prevent concurrent first-admin bootstrap from creating multiple super_admin accounts
+# Блокировка: параллельный bootstrap не создаст несколько super_admin
 _bootstrap_lock = asyncio.Lock()
 
 
@@ -181,7 +180,7 @@ class UpdateAdminRequest(BaseModel):
     role: Optional[str] = None
 
 class ChangePasswordRequest(BaseModel):
-    """Self-service password change (account settings page)."""
+    """Смена своего пароля (страница настроек)."""
 
     current_password: str
     new_password: str
@@ -291,9 +290,7 @@ async def register(
         admin_count_result = await db.execute(select(func.count(AdminUser.id)))
         admin_count = admin_count_result.scalar() or 0
 
-        # Only allow unauthenticated first-time super-admin bootstrap.
-        # After the first admin exists, all further admin creation must go
-        # through the authenticated /api/admin/users endpoint.
+        # Первый super_admin только без auth; дальше — через /api/admin/users.
         if admin_count > 0:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
@@ -315,7 +312,7 @@ async def register(
                 detail=_("Password too short", locale=locale),
             )
 
-        # Create default workspace and quota for first admin
+        # Дефолтный workspace и квота для первого админа
         workspace = Workspace(
             name="Default Workspace",
             owner_email=req.email,
@@ -497,9 +494,8 @@ async def update_admin_user(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="You cannot remove your own super admin role",
             )
-        # When downgrading from super_admin, delete ALL AgentMember records
-        # Super admins use workspace-based auth (no membership needed)
-        # After downgrade, agent access must be explicitly re-assigned via /agents/{id}/members
+        # Понижение super_admin: удалить все AgentMember (доступ по workspace).
+        # К агентам — заново через /agents/{id}/members.
         if admin.role == "super_admin" and req.role != "super_admin":
             await db.execute(
                 delete(AgentMember).where(AgentMember.admin_user_id == admin.id)
@@ -577,9 +573,8 @@ async def login(
             headers={"Retry-After": str(retry_after)},
         )
 
-    # Check BEFORE authenticating, record only on failure. Recording the check
-    # itself charged successful logins to a brute-force budget, and the IP key
-    # alone was resettable by rotating a client-supplied `X-Forwarded-For`.
+    # Проверка лимита ДО auth; запись только при провале. Иначе успешный login
+    # тратил лимит, а IP сбрасывался через `X-Forwarded-For`.
     allowed, retry_after = await _login_keys_over_limit(
         attempt_keys, max_attempts, window_seconds
     )
@@ -593,16 +588,13 @@ async def login(
             email=req.email, password=req.password
         )
     except AdminDeactivatedError:
-        # Only reachable once the password matched, so this leaks nothing about
-        # which addresses exist.
+        # Сюда только после совпадения пароля — не oracle существования аккаунта.
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail=_("Account has been deactivated", locale=locale),
         )
     except AuthError:
-        # AdminNotFoundError is an AuthError: one generic sentence and one status
-        # for "no such account" and "wrong password" alike. Distinguishing them
-        # turned the login form into an account-existence oracle.
+        # Один текст и статус для «нет аккаунта» и «неверный пароль» — иначе oracle.
         await _record_login_failure_everywhere(attempt_keys, window_seconds)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -639,15 +631,11 @@ async def change_own_password(
     current_admin: AdminUser = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    """Change the caller's own password (account settings page).
+    """Смена своего пароля (страница настроек аккаунта).
 
-    Independent of the admin-management `PATCH /users/{admin_id}` flow, which keeps
-    its own rules (super-admin only, optional password).
+    Отдельно от `PATCH /users/{admin_id}` (только super-admin, пароль опционален).
     """
-    # The admin SPA always sends a browser Accept-Language, so a real UI gets a
-    # translated message. A request that declares no locale at all (plain API
-    # client) keeps the historical English text, which is also what the en_US
-    # msgids are.
+    # SPA шлёт Accept-Language — UI получает перевод. API без locale — исторический EN (en_US msgids).
     declared_locale = get_locale_from_request(request) if (
         request.query_params.get("locale") or request.headers.get("accept-language")
     ) else None

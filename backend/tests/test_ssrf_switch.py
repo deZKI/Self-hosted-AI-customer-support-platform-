@@ -1,19 +1,16 @@
-"""SSRF protection is a switch, and it is OFF by default.
+"""SSRF — переключатель, по умолчанию ВЫКЛ.
 
-Why this file exists: a host whose resolver answers with fake-ip / ULA
-addresses (sing-box, clash, split-horizon corporate DNS) hands out private
-addresses for ordinary public sites. With the resolved-IP check unconditionally
-on, every real fetch is rejected as "Resolved to blocked IP" — measured on a Mac
-whose `utun6` resolver answered `github.com -> 198.0.0.34, fd27:712::c600:22`,
-where the ULA address made the whole site unfetchable while `curl` inside the
-same container returned 200.
+Почему файл: резолвер (sing-box, clash, корп. split DNS) отдаёт fake-ip / ULA
+для публичных сайтов. При жёсткой проверке resolved IP любой fetch режется как
+«Resolved to blocked IP» — на Mac `utun6` дал `github.com -> … ULA`, сайт
+недоступен, хотя `curl` в контейнере 200.
 
-Both halves are pinned here:
-* default (no env var) => a hostname resolving into ULA/private space is accepted,
-* `SSRF_PROTECTION_ENABLED=true` => the same hostname is rejected.
+Обе половины:
+* default (без env) — hostname с ULA/private принимается;
+* `SSRF_PROTECTION_ENABLED=true` — тот же hostname отклоняется.
 
-The input-hygiene checks (scheme, credentials, empty host) must hold in BOTH
-modes; they involve no DNS lookup, so disabling SSRF must not disable them.
+Гигиена ввода (scheme, credentials, пустой host) в ОБОИХ режимах; без DNS, так
+что выключение SSRF не отключает эти проверки.
 """
 
 import pytest
@@ -35,14 +32,14 @@ def _settings_with(monkeypatch, enabled: bool):
 
 
 def test_default_is_disabled():
-    """Shipping default must be off, not merely overridable."""
+    """Дефолт поставки — off, а не просто перекрываемый."""
     from app.core.config import Settings
 
     assert Settings().ssrf_protection_enabled is False
 
 
 def test_disabled_accepts_host_resolving_into_private_space(monkeypatch):
-    """The reported bug: a public site resolving to a ULA address is fetchable."""
+    """Репортированный баг: публичный сайт с ULA fetch'ится."""
     _settings_with(monkeypatch, False)
     monkeypatch.setattr(
         url_safety,
@@ -57,7 +54,7 @@ def test_disabled_accepts_host_resolving_into_private_space(monkeypatch):
 
 
 def test_enabled_still_rejects_private_resolution(monkeypatch):
-    """The flip side: turning the switch on restores the real guard."""
+    """Обратная сторона: включение переключателя возвращает guard."""
     _settings_with(monkeypatch, True)
     monkeypatch.setattr(
         url_safety,
@@ -73,7 +70,7 @@ def test_enabled_still_rejects_private_resolution(monkeypatch):
 
 
 def test_direct_ip_literal_rejected_in_both_modes(monkeypatch):
-    """Literal checks need no DNS, so they stay on with the switch off."""
+    """Литеральные проверки без DNS — активны и при SSRF off."""
     for enabled in (False, True):
         _settings_with(monkeypatch, enabled)
         safe, reason = url_safety.validate_url_safe("http://93.184.216.34/")
@@ -98,7 +95,7 @@ def test_localhost_rejected_in_both_modes(monkeypatch):
     ],
 )
 def test_input_hygiene_holds_in_both_modes(monkeypatch, url, expected_fragment):
-    """Disabling SSRF must not turn the validator into a no-op."""
+    """Выключение SSRF не должно превращать валидатор в no-op."""
     for enabled in (False, True):
         _settings_with(monkeypatch, enabled)
         safe, reason = url_safety.validate_url_safe(url)

@@ -1,4 +1,4 @@
-"""LLM integration package — OpenAI-compatible providers + YandexGPT + Mock."""
+"""Пакет LLM: OpenAI-compatible провайдеры + YandexGPT + Mock."""
 
 from app.integrations.llm.base import BaseLLMService, skips_openai_temperature
 from app.integrations.llm.exceptions import (

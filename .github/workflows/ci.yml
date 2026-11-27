@@ -1,6 +1,6 @@
-# Required checks: lint, isolated backend tests, frontend, widget, and the
-# Qdrant integration tests. End-to-end Playwright stays local (`make test-e2e`):
-# it builds the full Compose stack.
+# Обязательные проверки: lint, изолированные backend-тесты, frontend, widget
+# и интеграционные тесты Qdrant. E2E Playwright остаётся локальным (`make test-e2e`):
+# он поднимает полный Compose-стек.
 
 name: CI
 

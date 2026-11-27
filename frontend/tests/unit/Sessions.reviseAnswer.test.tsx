@@ -93,7 +93,7 @@ beforeEach(() => {
 		replaced: false,
 	});
 
-	// The view talks to the admin API with raw fetch; only the session list and
+	// View ходит в admin API with raw fetch; only the session list and
 	// the transcript matter here.
 	vi.stubGlobal(
 		"fetch",
@@ -111,7 +111,7 @@ beforeEach(() => {
 			);
 		}),
 	);
-	// jsdom has no layout: the transcript scrolls itself on every message update.
+	// У jsdom нет вёрстки: the transcript scrolls itself on every message update.
 	Element.prototype.scrollIntoView = vi.fn();
 	// jsdom has no WebSocket server; the view tolerates the failure.
 	vi.stubGlobal(

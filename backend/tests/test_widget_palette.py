@@ -1,23 +1,6 @@
-"""One default widget colour, asserted across the four surfaces that hold it.
-
-Issue #48 / spec contract C1: the shipped default widget colour used to be three
-different blues — the model default ``#06B6D4``, the SPA constant ``#00aaff``
-and the widget's runtime fallback ``#3B82F6`` — none of which was the product
-accent. There is now exactly one value, the console accent ``#F9CA02``
-(``hsl(48 96% 49%)``), and it is declared in each surface because they are
-different languages / packages:
-
-    backend/constants.py                      DEFAULT_WIDGET_COLOR
-    backend/models.py                         Agent.widget_color default (the constant)
-    widget/src/theme.ts                       ACCENT / DEFAULT_ACCENT
-    frontend/src/views/AgentSettings.tsx   DEFAULT_WIDGET_COLOR
-
-These tests parse those files as *text* — no imports of the SPA, the widget or
-the app itself — so a drift is caught even when the surface is not on the
-import path of anything. The same file also asserts that the widget source
-holds no colour literal at all: every colour it paints comes from the mirror of
-``frontend/src/index.css`` (spec contract C7).
+"""#48/C1 один цвет на 4 поверхности; C7 mirror без литералов.
 """
+
 
 from __future__ import annotations
 
@@ -29,7 +12,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 CONSTANTS_PY = REPO_ROOT / "backend" / "app" / "core" / "constants.py"
 MODELS_PY = REPO_ROOT / "backend" / "app" / "modules" / "agents" / "models.py"
 THEME_TS = REPO_ROOT / "widget" / "src" / "theme.ts"
-# The SPA cannot import above its own package root (the dev container mounts
+# SPA не может импортировать выше корня пакета (dev-контейнер монтирует
 # only `frontend`, and the production image copies only `src public
 # index.html *.json *.ts`), so `scripts/sync-widget-theme.mjs` copies the mirror
 # in. This path is the copy; THEME_TS stays the single source of truth.
@@ -39,7 +22,7 @@ AGENT_SETTINGS_TSX = (
 )
 WIDGET_TSX = REPO_ROOT / "widget" / "src" / "BasjooWidget.tsx"
 
-# The console accent: `--color-accent-primary` of the dark theme in
+# Акцент консоли: `--color-accent-primary` тёмной темы в
 # frontend/src/index.css, `hsl(48, 96%, 49%)`, the logo's yellow.
 EXPECTED_COLOUR = "#F9CA02"
 
@@ -65,7 +48,7 @@ def test_backend_constant_is_the_console_accent():
     assert match is not None, "constants.py must define DEFAULT_WIDGET_COLOR"
     assert match.group(1).upper() == EXPECTED_COLOUR
 
-    # The comment has to name where the value comes from, or the next reader
+    # Комментарий должен назвать источник значения, иначе следующий читатель
     # will "fix" it to whatever blue their brand uses.
     block = source[: match.start()]
     assert "index.css" in block, "the constant must name frontend/src/index.css"
@@ -110,7 +93,7 @@ def test_widget_theme_accent_matches():
     assert match is not None, "theme.ts must export ACCENT"
     assert match.group(1).upper() == EXPECTED_COLOUR
 
-    # The spec name must exist and be the same value, not a second literal.
+    # Имя в спеке должно существовать и совпадать, а не второй литерал.
     alias = re.search(
         r"^export const DEFAULT_ACCENT\s*=\s*(\w+|[\"'][^\"']*[\"'])",
         source,
@@ -140,7 +123,7 @@ def test_settings_page_default_matches():
 
 
 def test_all_surfaces_agree_on_one_value():
-    """The four declarations, read as text, resolve to the same colour."""
+    """Четыре объявления (текст) — один цвет."""
 
     constants = re.search(
         r"^DEFAULT_WIDGET_COLOR\s*=\s*[\"'](#[0-9a-fA-F]{6})[\"']",
@@ -170,7 +153,7 @@ def test_all_surfaces_agree_on_one_value():
 
 # ---- the widget source holds no colour literal ------------------------------
 
-# The module header names the rule ("never add a colour literal here") and the
+# Заголовок модуля фиксирует правило ("никаких литералов цвета") и
 # colour helpers document the shapes they accept. Both are prose about colours,
 # not colour values, so the scan excludes comment lines and then asserts the
 # remaining code is literal-free.
@@ -215,7 +198,7 @@ NUMERIC_RGB = re.compile(r"rgba?\(\s*\d")
 
 
 def test_widget_source_holds_no_rgb_or_named_colour_either():
-    """`rgb()`/`rgba()` and CSS colour keywords are literals too."""
+    """`rgb()`/`rgba()` и CSS keywords — тоже литералы."""
 
     offenders = [
         (number, line.strip())
@@ -315,14 +298,14 @@ def test_spa_copy_is_byte_identical_to_the_widget_mirror():
         "from the repo root (or `npm run build` in frontend)"
     )
 
-    # The header is the only permitted difference, and it must say so.
+    # Заголовок — единственное допустимое отличие, и он должен это сказать.
     header = copy[: len(copy) - len(source)]
     assert "GENERATED FILE" in header, "the copy's header must mark it generated"
     assert "widget/src/theme.ts" in header, "the header must name the real source"
     assert "DO NOT EDIT" in header, "the header must say the file is not editable"
 
 def test_generator_and_its_hooks_exist():
-    """A copy that is not regenerated is just a second palette again."""
+    """Копия без регенерации — снова вторая палитра."""
 
     # It must live inside the SPA package: the production image copies only
     # `frontend`, so a repo-root script would not exist at build time.

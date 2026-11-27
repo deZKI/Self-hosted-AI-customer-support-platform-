@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 /**
- * Spec §15 (lane AGENTS) — agent create moved out of the page body.
+ * Спека §15 (лейн AGENTS) — agent create moved out of the page body.
  *
- * The contract this file pins:
- *   a. nothing inline: no create form, no name field before the sheet opens;
+ * Контракт, который фиксирует этот файл:
+ *   a. ничего inline: no create form, no name field before the sheet opens;
  *   b. the `+` lives in `page-actions`, is labelled, and opens the sheet with
  *      the name field focused;
  *   c. Escape closes the sheet and focus returns to the `+`;
@@ -12,7 +12,7 @@
  *   f. the display-width clamp is unchanged inside the sheet;
  *   g. the 375px contract that jsdom can honestly defend: rows stack, nothing
  *      declares an inline width wider than the viewport, and every button
- *      resolves to a >= 44px tap target (inline or via the mobile media block).
+ *      resolves to a >= 44px tap target (inline or via блок mobile media).
  */
 import React from "react";
 import { readFileSync } from "node:fs";
@@ -187,14 +187,14 @@ describe("Agents create sheet (§15)", () => {
 		const { container } = renderAgents();
 		await screen.findByText("Active Agent");
 
-		// Nothing inline: no form element, no name field, no sheet.
+		// Ничего inline: no form element, no name field, no sheet.
 		expect(container.querySelector("form")).toBeNull();
 		expect(
 			screen.queryByPlaceholderText("agents.namePlaceholder"),
 		).not.toBeInTheDocument();
 		expect(screen.queryByTestId("agent-create-sheet")).not.toBeInTheDocument();
 		expect(screen.queryByTestId("agent-create-backdrop")).not.toBeInTheDocument();
-		// The old inline create card is gone as well.
+		// The old inline create card убран as well.
 		expect(container.querySelector(".liquid-glass-card")).toBeNull();
 	});
 
@@ -361,7 +361,7 @@ describe("Agents create sheet (§15)", () => {
 		expect(triggers).toHaveLength(3);
 
 		// An active agent: pause + delete, and never `open` — the row itself is
-		// the way in (the row navigates, the name is a link).
+		// вход (the row navigates, the name is a link).
 		fireEvent.click(screen.getByTestId("agent-actions-agt_active"));
 		const activeMenu = screen.getByTestId("agent-menu-agt_active");
 		expect(
@@ -376,7 +376,7 @@ describe("Agents create sheet (§15)", () => {
 		expect(
 			within(activeMenu).queryByRole("menuitem", { name: "agents.restore" }),
 		).not.toBeInTheDocument();
-		// R3: knowledge-base binding is no longer a blind row-menu toggle.
+		// R3: knowledge-base binding is больше не a blind row-menu toggle.
 		expect(
 			within(activeMenu).queryByRole("menuitem", {
 				name: /knowledgeBases\.actions\.(bind|unbind)/,
@@ -515,7 +515,7 @@ describe("Agents create sheet (§15)", () => {
 	});
 });
 
-/* ------------------------------------------------- 375px contract helpers */
+/* ------------------------------------------------- хелперы контракта 375px */
 
 /**
  * `src/index.css` belongs to the design-system lane, so the path is
@@ -571,8 +571,8 @@ function mobileRules(): MobileRule[] {
 
 /**
  * Declared height of a tap target: the larger of its inline `height` /
- * `minHeight` and any `min-height: Npx` declared in the mobile media block for
- * a selector it matches. jsdom has no layout engine, so this is the contract
+ * `minHeight` and any `min-height: Npx` declared in блок mobile media for
+ * a selector it matches. У jsdom нет layout-движка, so this is the contract
  * the CSS promises, not a measurement.
  */
 function resolvedMinHeight(element: HTMLElement): number {

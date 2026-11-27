@@ -1,9 +1,6 @@
-"""Issue #39 — curated Q&A index: create → prompt, delete → gone, quota, hashing.
-
-Every assertion here is on the artifact chat actually reads: the assembled
-`messages[0]["content"]` from `prepare_chat_request`, or the admin API's own
-response body. Nothing asserts on a helper's return value.
+"""#39 — Q&A: prompt, delete, quota, hash; assert на content.
 """
+
 
 import pytest
 from sqlalchemy import select, update
@@ -71,7 +68,7 @@ async def _agent_row(agent_id: str) -> Agent:
 async def test_creating_pair_changes_next_prompt_with_no_kb_reindex(
     client, default_agent_id, bound_kb_id, fake_qa_index, recording_embeddings
 ):
-    """Assertion 1: a new pair reaches `messages[0]` without touching KB chunks.
+    """Проверка 1: a new pair reaches `messages[0]` without touching KB chunks.
 
     The KB retrieval seam is absent (the agent's real retrieve would hit Qdrant
     with an unreachable provider), so the only way ANSWER can appear is the Q&A
@@ -100,7 +97,7 @@ async def test_creating_pair_changes_next_prompt_with_no_kb_reindex(
 async def test_qa_hit_outranks_contradicting_kb_chunk(
     client, default_agent_id, bound_kb_id, fake_qa_index, recording_embeddings, monkeypatch
 ):
-    """Assertion 2: the Q&A layer appears before `[Источник 1]` in the system content."""
+    """Проверка 2: the Q&A layer appears before `[Источник 1]` in the system content."""
     _install_kb_chunks(monkeypatch, [KB_CONTRADICTION])
     created = await client.post(
         f"/api/v1/knowledge-bases/{bound_kb_id}/qa-items",
@@ -119,7 +116,7 @@ async def test_qa_hit_outranks_contradicting_kb_chunk(
 async def test_delete_removes_pair_from_next_prompt(
     client, default_agent_id, bound_kb_id, fake_qa_index, recording_embeddings
 ):
-    """Assertion 5: deleting the pair restores the previous behaviour."""
+    """Проверка 5: deleting the pair restores the previous behaviour."""
     created = await client.post(
         f"/api/v1/knowledge-bases/{bound_kb_id}/qa-items",
         json={"question": QUESTION, "answer": ANSWER},
@@ -169,7 +166,7 @@ async def test_disabled_pair_leaves_prompt_and_point_but_stays_listed(
 async def test_answer_only_edit_skips_reembedding(
     client, default_agent_id, bound_kb_id, fake_qa_index, recording_embeddings
 ):
-    """Assertion 10: an unchanged `embedding_hash` costs no provider call."""
+    """Проверка 10: an unchanged `embedding_hash` costs no provider call."""
     created = await client.post(
         f"/api/v1/knowledge-bases/{bound_kb_id}/qa-items",
         json={"question": QUESTION, "answer": ANSWER},
@@ -179,7 +176,7 @@ async def test_answer_only_edit_skips_reembedding(
     calls_after_create = recording_embeddings.call_count
     assert calls_after_create == 1, "the first save embeds the question once"
 
-    # The row stored the hash of the text it embedded.
+    # В строке сохранён хэш текста, который эмбедили.
     async with database.AsyncSessionLocal() as session:
         item = await session.get(QaItem, qa_id)
         assert item is not None
@@ -208,7 +205,7 @@ async def test_answer_only_edit_skips_reembedding(
 async def test_sync_item_skips_embed_when_hash_unchanged(
     default_agent_id, bound_kb_id, fake_qa_index, recording_embeddings
 ):
-    """Assertion 10, at the service seam: two syncs, one embedding call."""
+    """Проверка 10 на service seam: 2 sync, 1 embedding."""
     from app.modules.knowledge.qa import QaService
 
     async with database.AsyncSessionLocal() as session:
@@ -236,7 +233,7 @@ async def test_sync_item_skips_embed_when_hash_unchanged(
 async def test_max_qa_items_blocks_creation_with_409(
     client, default_agent_id, bound_kb_id, fake_qa_index, recording_embeddings
 ):
-    """Assertion 8: `max_qa_items` counts real rows and answers 409 past the cap."""
+    """Проверка 8: `max_qa_items` counts real rows and answers 409 past the cap."""
     async with database.AsyncSessionLocal() as session:
         agent = await session.get(Agent, default_agent_id)
         await session.execute(
@@ -313,7 +310,7 @@ async def test_import_skips_blank_rows_and_duplicates(
 async def test_qa_items_are_not_visible_from_another_workspace(
     client, bound_kb_id, fake_qa_index, recording_embeddings
 ):
-    """The KB-scoped route resolves the workspace from the caller: 404 elsewhere."""
+    """KB-route: workspace от caller — иначе 404."""
     from app.modules.workspaces.models import Workspace
 
     created = await client.post(
@@ -343,7 +340,7 @@ async def test_qa_items_are_not_visible_from_another_workspace(
 async def test_qa_hit_is_reported_in_sse_sources_and_counted(
     client, default_agent_id, bound_kb_id, fake_qa_index, recording_embeddings
 ):
-    """The SSE `sources` event carries `type: "qa"` and the counter advances."""
+    """SSE `sources`: `type: "qa"`, счётчик растёт."""
     created = await client.post(
         f"/api/v1/knowledge-bases/{bound_kb_id}/qa-items",
         json={"question": QUESTION, "answer": ANSWER},
@@ -374,7 +371,7 @@ async def test_qa_hit_is_reported_in_sse_sources_and_counted(
 async def test_answer_context_never_mentions_qa_when_index_is_empty(
     default_agent_id, fake_qa_index, monkeypatch
 ):
-    """An empty curated index adds no block at all (no empty header)."""
+    """Пустой кураторский индекс не добавляет блок."""
     from app.modules.chat.router import build_qa_prompt_block, build_fixed_facts_block
 
     assert build_qa_prompt_block([]) == ""
@@ -385,7 +382,7 @@ async def test_answer_context_never_mentions_qa_when_index_is_empty(
 async def test_revise_answer_creates_visible_and_effective_pair(
     client, default_agent_id, bound_kb_id, fake_qa_index, recording_embeddings
 ):
-    """Assertion 4: `revise-answer` writes a row the KB list returns, live at once."""
+    """Проверка 4: `revise-answer` writes a row the KB list returns, live at once."""
     async with database.AsyncSessionLocal() as session:
         session_row = ChatSession(
             agent_id=default_agent_id,
@@ -487,7 +484,7 @@ async def test_revise_answer_409_when_agent_has_no_kb(
 async def test_from_message_uses_preceding_user_message(
     client, default_agent_id, bound_kb_id, fake_qa_index, recording_embeddings
 ):
-    """`/admin/qa/from-message/{id}` resolves message → session → agent → KB."""
+    """`/admin/qa/from-message/{id}` → message → session → agent → KB."""
     async with database.AsyncSessionLocal() as session:
         session_row = ChatSession(
             agent_id=default_agent_id, session_id="sess_from_msg", status="active"
@@ -528,7 +525,7 @@ async def test_from_message_uses_preceding_user_message(
 async def test_from_message_rejects_short_question_with_400(
     client, default_agent_id, fake_qa_index, recording_embeddings
 ):
-    """#42's rule, reused: a <15-char or whitespace-only question is a 400."""
+    """Правило #42: вопрос <15 символов или только пробелы → 400."""
     async with database.AsyncSessionLocal() as session:
         session_row = ChatSession(
             agent_id=default_agent_id, session_id="sess_short", status="active"

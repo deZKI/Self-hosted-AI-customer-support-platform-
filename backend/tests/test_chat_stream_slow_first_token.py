@@ -1,10 +1,8 @@
-"""A slow first token must pause the stream, not cancel it (LANE A / A1).
+"""Медленный first token паузит стрим (LANE A / A1).
 
-`asyncio.wait_for` cancels the awaited coroutine on timeout, so wrapping
-`stream_iter.__anext__()` in `wait_for` tore the provider stream down and the
-reply was replaced by the fallback. The watchdog now runs `__anext__` as its own
-task and keeps waiting on that same task.
+`asyncio.wait_for` на `__anext__` рвал провайдер; watchdog ждёт ту же task без cancel.
 """
+
 
 import asyncio
 import json

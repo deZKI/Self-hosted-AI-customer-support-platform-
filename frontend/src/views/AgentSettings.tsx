@@ -32,44 +32,29 @@ interface AgentSettingsFormData {
   restricted_reply: string;
 }
 
-// The console accent (hsl(48 96% 49%), the logo's yellow). This is the only
-// place the SPA may hold the value — it cannot import Python — and it must stay
-// equal to backend/constants.py: DEFAULT_WIDGET_COLOR and to the widget's
-// widget/src/theme.ts: ACCENT (spec contract C1, issue #48).
+// Accent консоли (#F9CA02) — единственная копия в SPA; = DEFAULT_WIDGET_COLOR и ACCENT (C1, #48).
 const DEFAULT_WIDGET_COLOR = '#F9CA02';
 const DEFAULT_HISTORY_DAYS = 30;
 
 /**
- * #73 — the three prechat policies, in the order the select renders them.
- * Mirrors `Literal["off", "optional", "required"]` in
- * `backend/api/v1/schemas.py` (`AgentUpdateRequest.prechat_mode`).
+ * #73 — три политики prechat, порядок как в select.
+ * Как `Literal["off", "optional", "required"]` в `AgentUpdateRequest.prechat_mode`.
  */
 const PRECHAT_MODES: PrechatMode[] = ['off', 'optional', 'required'];
 
-/**
- * A missing or unexpected value reads as `off`: that is what the backend's
- * column default is, and it is the behaviour that changes nothing for an
- * operator who never touched this field.
- */
+/** Неизвестное значение → `off` — default бэкенда, «как не трогали». */
 function normalizePrechatMode(value: string | null | undefined): PrechatMode {
   return value === 'optional' || value === 'required' ? value : 'off';
 }
 
 /* ---------------------------------------------------------------------------
- * Live widget preview (issue #48, acceptance item "the settings page renders a
- * live preview of the actual widget").
+ * Живое превью виджета (#48).
  *
- * The preview is not a second palette: every colour, radius, shadow, spacing
- * and type value below is read out of `WIDGET_THEMES` — the widget's own token
- * mirror (`widget/src/theme.ts`), which `widget/src/theme.test.ts` pins to
- * `frontend/src/index.css`. Element order, radii and metrics copy
- * `widget/src/BasjooWidget.tsx` `createStyles()` one-for-one, so "what I picked"
- * and "what ships" cannot diverge. Only the operator's own `widget_color`
- * arrives as a value (it is the same `formData.widget_color` the embed reads).
+ * Не вторая палитра: всё из `WIDGET_THEMES` (parity с widget/index.css).
+ * Разметка как `BasjooWidget` `createStyles()`. Только `widget_color` из формы.
  * ------------------------------------------------------------------------- */
 
-/** The widget window is 380px wide; the preview is 360px so it still fits a
- * 375px viewport (24px card gutters) without horizontal overflow. */
+/** Окно виджета 380px; превью 360px — влезает в 375px без горизонтального скролла. */
 const WIDGET_PREVIEW_WIDTH = 360;
 
 type WidgetPreviewTheme = 'light' | 'dark';
@@ -79,11 +64,7 @@ function readPreviewTheme(): WidgetPreviewTheme {
 	return document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
 }
 
-/**
- * The widget's own accent-ramp helpers, mirrored for the preview: the shipped
- * widget darkens `themeColor` by 20 for the header gradient and lays a 15%
- * tint of the on-accent ink behind its controls. Same maths, same output.
- */
+/** Хелперы accent-ramp виджета для превью (gradient −20, tint 15%). */
 function previewParseColor(value: string): { r: number; g: number; b: number } | null {
 	const raw = (value || '').trim();
 
@@ -122,7 +103,7 @@ function previewParseColor(value: string): { r: number; g: number; b: number } |
 	return null;
 }
 
-/** `adjustColor(color, -20)` — the header's darker gradient stop. */
+/** `adjustColor(color, -20)` — тёмная ступень градиента шапки. */
 function previewAdjustColor(color: string, amount: number): string {
 	const parsed = previewParseColor(color);
 	if (!parsed) return color;
@@ -130,9 +111,9 @@ function previewAdjustColor(color: string, amount: number): string {
 	return `rgb(${clamp(parsed.r)}, ${clamp(parsed.g)}, ${clamp(parsed.b)})`;
 }
 
-/** `hexToRgba(color, alpha)` — used for the control tints. */
+/** `hexToRgba(color, alpha)` — тинты контролов. */
 function previewTint(color: string, alpha: number): string {
-	// An unparsable value falls back to the shipped default, never to a literal.
+	// Неразбор цвета → дефолт виджета, не произвольный литерал.
 	const parsed = previewParseColor(color) ?? previewParseColor(DEFAULT_WIDGET_COLOR);
 	if (!parsed) return color;
 	return `rgba(${parsed.r}, ${parsed.g}, ${parsed.b}, ${alpha})`;
@@ -147,10 +128,8 @@ interface WidgetPreviewProps {
 }
 
 /**
- * The shipped widget's chat window, rendered with its own markup order and its
- * own token values. Decorative: the surrounding block carries the heading, the
- * preview itself is `aria-hidden` so a screen reader is never read a sample
- * conversation it cannot act on.
+ * Окно чата виджета: разметка и токены как в проде.
+ * `aria-hidden` — декоративное превью, не для screen reader.
  */
 function WidgetPreview({
 	title,
@@ -169,8 +148,7 @@ function WidgetPreview({
 	const accent = color || DEFAULT_WIDGET_COLOR;
 
 	const frameStyle: CSSProperties = {
-		// The widget ships `* { box-sizing: border-box }`; inline styles do not
-		// inherit it, so every box below opts in explicitly.
+		// У виджета глобальный border-box; inline — явно на каждом блоке.
 		boxSizing: 'border-box',
 		width: `${WIDGET_PREVIEW_WIDTH}px`,
 		maxWidth: '100%',
@@ -183,7 +161,7 @@ function WidgetPreview({
 		fontFamily: tokens.fontText,
 	};
 
-	// `.basjoo-header` — accent gradient, display face, 20/24 padding.
+	// `.basjoo-header` — градиент accent, display, padding 20/24.
 	const headerStyle: CSSProperties = {
 		background: `linear-gradient(135deg, ${accent} 0%, ${previewAdjustColor(accent, -20)} 100%)`,
 		color: tokens.accentContrast,
@@ -194,9 +172,7 @@ function WidgetPreview({
 		flexShrink: 0,
 	};
 
-	// `.basjoo-header-title` — 18px/600 in the display face. The widget sets no
-	// line-height here, so neither does the preview: adding one shifts the
-	// baseline and is the single largest pixel delta between the two panes.
+	// Заголовок без line-height — как в виджете; иначе максимальный drift.
 	const headerTitleStyle: CSSProperties = {
 		display: 'flex',
 		alignItems: 'center',
@@ -207,7 +183,7 @@ function WidgetPreview({
 		minWidth: 0,
 	};
 
-	// `.basjoo-close` — 32px control, radius-sm, 15% on-accent tint.
+	// `.basjoo-close` — 32px, radius-sm, 15% tint на accent.
 	const closeStyle: CSSProperties = {
 		boxSizing: 'border-box',
 		width: '32px',
@@ -222,7 +198,7 @@ function WidgetPreview({
 		flexShrink: 0,
 	};
 
-	// `.basjoo-messages` — sunken ground, 20px padding, 16px gap.
+	// `.basjoo-messages` — углублённая зона, padding 20, gap 16.
 	const messagesStyle: CSSProperties = {
 		padding: tokens.space5,
 		display: 'flex',
@@ -231,10 +207,7 @@ function WidgetPreview({
 		background: tokens.surfaceSunken,
 	};
 
-	// `.basjoo-message` — the column that holds ONE bubble plus its timestamp.
-	// The widget nests the time inside the message, so the preview must too:
-	// a sibling timestamp would change the message height and shift everything
-	// below it, which is exactly the kind of drift this preview exists to catch.
+	// Время внутри `.basjoo-message`, не сиблинг — иначе высота и drift.
 	const messageColumn = (align: 'flex-start' | 'flex-end'): CSSProperties => ({
 		display: 'flex',
 		flexDirection: 'column',
@@ -245,7 +218,7 @@ function WidgetPreview({
 		width: 'fit-content',
 	});
 
-	// `.basjoo-message-content` — shared box; the role rules below only paint it.
+	// Общий бокс пузыря; роль красит ниже.
 	const bubbleStyle = (background: string, color: string): CSSProperties => ({
 		boxSizing: 'border-box',
 		display: 'block',
@@ -264,13 +237,13 @@ function WidgetPreview({
 		color,
 	});
 
-	// `.basjoo-message-assistant .basjoo-message-content`
+	// Стили пузыря ассистента: `.basjoo-message-assistant .basjoo-message-content`
 	const assistantBubbleStyle: CSSProperties = {
 		...bubbleStyle(tokens.surfaceRaised, tokens.textPrimary),
 		borderBottomLeftRadius: tokens.radiusSm,
 	};
 
-	// `.basjoo-message-user .basjoo-message-content`
+	// Стили пузыря пользователя: `.basjoo-message-user .basjoo-message-content`
 	const userBubbleStyle: CSSProperties = {
 		...bubbleStyle(accent, tokens.accentContrast),
 		borderBottomRightRadius: tokens.radiusSm,
@@ -283,7 +256,7 @@ function WidgetPreview({
 		padding: `0 ${tokens.space1}`,
 	};
 
-	// `.basjoo-input-area` — surface ground, 1px top border, 16/20/24/20.
+	// `.basjoo-input-area` — surface, верхняя граница, padding.
 	const composerStyle: CSSProperties = {
 		boxSizing: 'border-box',
 		padding: `${tokens.space4} ${tokens.space5} ${tokens.space6} ${tokens.space5}`,
@@ -294,7 +267,7 @@ function WidgetPreview({
 		flexShrink: 0,
 	};
 
-	// `.basjoo-input` — 48px tall, radius-lg, raised ground, 20px inset.
+	// `.basjoo-input` — 48px, radius-lg, raised, inset 20 (превью).
 	const inputStyle: CSSProperties = {
 		boxSizing: 'border-box',
 		flex: 1,
@@ -313,7 +286,7 @@ function WidgetPreview({
 		marginLeft: tokens.space1,
 	};
 
-	// `.basjoo-send` — 48px accent disc with the on-accent ink.
+	// `.basjoo-send` — 48px, accent, текст on-accent.
 	const sendStyle: CSSProperties = {
 		boxSizing: 'border-box',
 		width: '48px',
@@ -370,7 +343,7 @@ function WidgetPreview({
 
 type DisplayMode = 'bubble' | 'inline' | 'iframe';
 
-/** #40: a starter row in the editor; every field is a string so the inputs stay controlled. */
+/** #40: строка стартера; поля string для controlled inputs. */
 interface StarterRow {
   label: string;
   action: 'message' | 'link';
@@ -378,7 +351,7 @@ interface StarterRow {
   path: string;
 }
 
-/** #40: a card row in the editor. */
+/** #40: строка карточки в редакторе. */
 interface CardRow {
   logo: string;
   heading: string;
@@ -424,15 +397,14 @@ function cardsFromAgent(agent: Agent): CardRow[] {
   }));
 }
 
-/** An empty row is dropped on save; a half-filled one is kept (the operator is mid-edit). */
+/** Пустая строка отбрасывается при save; частично заполненная — черновик. */
 function isRowEmpty(row: StarterRow | CardRow): boolean {
   return Object.values(row).every((value) => String(value).trim() === '');
 }
 
 /**
- * A regex the widget will actually have to compile. An invalid one is reported
- * here rather than silently shipped, but it never blocks the save — the widget
- * ignores bad patterns at runtime with a warning.
+ * Regex, который виджет реально скомпилирует. Невалидный — ошибка здесь,
+ * не молча в прод; save не блокируется — виджет игнорирует с warning.
  */
 function findInvalidPatterns(values: string[]): string[] {
   const invalid: string[] = [];
@@ -447,7 +419,7 @@ function findInvalidPatterns(values: string[]): string[] {
   return invalid;
 }
 
-/** Contract C6: `day` 0 = Monday, `start`/`end` are minutes from local midnight. */
+/** Контракт C6: `day` 0 = понедельник; `start`/`end` — минуты от полуночи. */
 interface BusinessHoursRange {
   day: number;
   start: number;
@@ -460,7 +432,7 @@ interface BusinessHoursConfig {
 }
 
 
-/** 09:00–18:00, the shape most operators start from. */
+/** 09:00–18:00 — типовой пресет. */
 const DEFAULT_START_MINUTES = 9 * 60;
 const DEFAULT_END_MINUTES = 18 * 60;
 const MINUTES_PER_DAY = 24 * 60;
@@ -480,7 +452,7 @@ function timeInputToMinutes(value: string): number {
   return Math.max(0, Math.min(MINUTES_PER_DAY, parsedHours * 60 + parsedMinutes));
 }
 
-/** `Intl.supportedValuesOf('timeZone')` where available, a short fallback list otherwise. */
+/** `Intl.supportedValuesOf('timeZone')` или короткий fallback-список. */
 const FALLBACK_TIMEZONES = [
   'UTC',
   'Asia/Shanghai',
@@ -503,7 +475,7 @@ function supportedTimezones(): string[] {
       const zones = intl.supportedValuesOf('timeZone');
       if (Array.isArray(zones) && zones.length > 0) return zones;
     } catch {
-      // Older engines throw on an unknown key; fall through to the list.
+      // Старые движки падают на неизвестном ключе — fallback-список.
     }
   }
   return FALLBACK_TIMEZONES;
@@ -517,11 +489,10 @@ function parseLines(value: string): string[] {
 }
 
 /**
- * Coerce whatever the backend stored into the editor's shape.
+ * Привести сохранённое бэкендом к форме редактора.
  *
- * An unparsable/absent config becomes `null` — "no hours configured", which the
- * backend treats as always online — instead of an empty schedule that would read
- * as "closed all week".
+ * Неразборный/пустой конфиг → `null` («часы не заданы») = всегда online,
+ * не пустое расписание «закрыто всю неделю».
  */
 function normalizeBusinessHours(
   raw: BusinessHoursPayload | null | undefined,
@@ -575,21 +546,19 @@ export default function AgentSettings() {
   const [fixedFactsSaving, setFixedFactsSaving] = useState(false);
   const [fixedFactsSaved, setFixedFactsSaved] = useState(false);
   const [fixedFactsError, setFixedFactsError] = useState<string | null>(null);
-  // #73 prechat + disclosure: same explicit-save pattern as `fixedFacts` above.
-  // Both fields already round-trip through `AgentConfig` / `AgentUpdateRequest`
-  // (`prechat_mode` is off | optional | required, `ai_disclosure` is the
-  // operator's own copy, rendered verbatim by the widget), so this is the only
-  // surface they were missing.
+  // #73 prechat + disclosure: тот же явный save, что у fixedFacts.
+  // Оба поля уже в API (`AgentConfig` / `AgentUpdateRequest`);
+  // здесь не хватало только UI.
   const [prechatMode, setPrechatMode] = useState<PrechatMode>('off');
   const [aiDisclosure, setAiDisclosure] = useState<string>('');
   const [prechatSaving, setPrechatSaving] = useState(false);
   const [prechatSaved, setPrechatSaved] = useState(false);
   const [prechatError, setPrechatError] = useState<string | null>(null);
-  // #43 conversation policy: the business hours that decide handoff-adjacent
-  // behaviour. #64 removed `escalation_rules`, the prompt block beside it.
+  // #43 политика: рабочие часы вокруг handoff.
+  // #64 снял `escalation_rules` рядом с этим блоком.
   const [businessHours, setBusinessHours] = useState<BusinessHoursConfig | null>(null);
   const [awayMessage, setAwayMessage] = useState<string>('');
-  // #40 install surface: the server-rendered loader's inputs.
+  // #40 install surface: сервер-rendered loader's inputs.
   const [publicOrigin, setPublicOrigin] = useState<string | null>(null);
   const [publicOriginLoading, setPublicOriginLoading] = useState(true);
   const [embedCopied, setEmbedCopied] = useState(false);
@@ -602,15 +571,12 @@ export default function AgentSettings() {
   );
   const [starterRows, setStarterRows] = useState<StarterRow[]>([]);
   const [cardRows, setCardRows] = useState<CardRow[]>([]);
-  // #47 outbound webhooks. The secret is write-only: the API returns only
-  // `webhook_secret_set`, so the input starts empty and an untouched field means
-  // "keep the stored secret".
+  // #47 вебхуки: секрет write-only; API отдаёт только `webhook_secret_set`.
   const [webhookUrl, setWebhookUrl] = useState<string>('');
   const [webhookSecret, setWebhookSecret] = useState<string>('');
   const [webhookSecretSet, setWebhookSecretSet] = useState<boolean>(false);
   const timezoneOptions = useMemo(() => supportedTimezones(), []);
-  // `businessHours.days` is an array in both locale files; i18next hands back
-  // the raw value with `returnObjects`.
+  // `businessHours.days` — массив в обоих каталогах; i18next отдаёт объект при `returnObjects`.
   const weekdayLabels = useMemo(() => {
     const labels = t('businessHours.days', { returnObjects: true });
     return Array.isArray(labels) ? (labels as string[]) : [];
@@ -644,7 +610,7 @@ export default function AgentSettings() {
       setAiDisclosure(loadedAgent.ai_disclosure ?? '');
       setBusinessHours(normalizeBusinessHours(loadedAgent.business_hours ?? null));
       setAwayMessage(loadedAgent.away_message ?? '');
-      // #40 install surface.
+      // #40 блок установки виджета.
       setDisplayMode(
         loadedAgent.display_mode === 'inline' || loadedAgent.display_mode === 'iframe'
           ? loadedAgent.display_mode
@@ -660,14 +626,12 @@ export default function AgentSettings() {
       );
       setStarterRows(startersFromAgent(loadedAgent));
       setCardRows(cardsFromAgent(loadedAgent));
-      // #47 webhooks: URL is readable, the secret is not.
+      // #47 webhooks: URL читаем, секрет — нет.
       setWebhookUrl(loadedAgent.webhook_url ?? '');
       setWebhookSecret('');
       setWebhookSecretSet(Boolean(loadedAgent.webhook_secret_set));
 
-      // The embed code must come from the SERVER, never from
-      // `window.location.origin`: a dashboard opened on localhost would hand
-      // out a localhost snippet, which is the bug #40 fixes.
+      // Embed только с СЕРВЕРА, не из `window.location.origin` (#40).
       setPublicOriginLoading(true);
       try {
         const origin = await api.getPublicOrigin(loadedAgent.id);
@@ -684,8 +648,8 @@ export default function AgentSettings() {
     }
   };
 
-  // #40: one script tag pointing at the server-rendered loader. `publicOrigin`
-  // comes from `/config:public`, so the snippet is right even on localhost.
+  // #40: один script на серверный loader. `publicOrigin`
+  // Из `/config:public` — корректный snippet даже с localhost.
   const embedCode = useMemo(() => {
     if (!agent) return '';
     return buildWidgetEmbedCode(agent.id, publicOrigin);
@@ -698,7 +662,7 @@ export default function AgentSettings() {
       if (navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(embedCode);
       } else {
-        // Older/insecure contexts: the same fallback the rest of the app uses.
+        // Старые/небезопасные контексты — тот же fallback, что в приложении.
         const textArea = document.createElement('textarea');
         textArea.value = embedCode;
         document.body.appendChild(textArea);
@@ -716,7 +680,7 @@ export default function AgentSettings() {
   const handleSave = async () => {
     if (!agent || !formData) return;
 
-    // Validate origins
+    // Проверка origin
     const { normalizedOrigins, invalidOrigins } = validateAllowedWidgetOriginsText(originsText);
     if (invalidOrigins.length > 0) {
       setValidationError(t('labels.embedWhitelistInvalid', { origins: invalidOrigins.join(', ') }));
@@ -724,8 +688,7 @@ export default function AgentSettings() {
     }
     setValidationError(null);
 
-    // #40: an excluded path or a starter path that will not compile is reported
-    // here instead of being shipped to every visitor's browser.
+    // #40: невалидный excluded path или starter path — ошибка здесь, не в браузере посетителя.
     const invalidPathPatterns = findInvalidPatterns([
       ...parseLines(excludedPathsText),
       ...starterRows.map((row) => row.path),
@@ -767,15 +730,15 @@ export default function AgentSettings() {
         restricted_reply: formData.restricted_reply ?? '',
         business_hours: businessHours,
         away_message: awayMessage.trim() ? awayMessage.trim() : null,
-        // #40: the install surface rides the same save.
+        // #40: блок установки в том же save.
         display_mode: displayMode,
         inline_container: inlineContainer.trim() ? inlineContainer.trim() : null,
         excluded_paths: excludedPaths,
         traffic_percentage: trafficPercentage,
         starters: starters,
         widget_cards: cards,
-        // #47: `null` clears the endpoint; an untouched secret field is omitted
-        // so the stored (encrypted) secret survives an unrelated save.
+        // #47: `null` сбрасывает endpoint; пустое поле секрета не шлём —
+        // сохранённый зашифрованный секрет переживёт чужой save.
         webhook_url: webhookUrl.trim() ? webhookUrl.trim() : null,
         ...(webhookSecret.trim() ? { webhook_secret: webhookSecret.trim() } : {}),
       };
@@ -807,9 +770,8 @@ export default function AgentSettings() {
   };
 
   /**
-   * Fixed facts are their own PUT (`/agents/{id}/fixed-facts`), not part of the
-   * agent PATCH: they are injected into every prompt ahead of the KB passages,
-   * so they get an explicit save instead of riding the general form.
+   * Fixed facts — отдельный PUT, не PATCH агента: в каждый промпт до чанков БЗ;
+   * явное сохранение, не общая форма.
    */
   const handleSaveFixedFacts = async () => {
     if (!agent || fixedFactsSaving) return;
@@ -831,11 +793,8 @@ export default function AgentSettings() {
   };
 
   /**
-   * #73 prechat form + AI disclosure. Both are part of the agent payload
-   * (`AgentConfig.prechat_mode` / `.ai_disclosure`), so they ride the ordinary
-   * agent update — there is no dedicated sub-route for them, unlike fixed
-   * facts. The save is explicit so an untouched form never publishes a policy
-   * change by accident.
+   * #73 prechat и AI disclosure в payload агента — обычный update;
+   * нет отдельного маршрута, как у fixed facts. Явный save против случайной публикации.
    */
   const handleSavePrechat = async () => {
     if (!agent || prechatSaving) return;
@@ -844,8 +803,7 @@ export default function AgentSettings() {
     try {
       const updatedAgent = await api.updateAgent(agent.id, {
         prechat_mode: prechatMode,
-        // An empty box clears the disclosure; the backend treats an empty
-        // string exactly like a null ("nothing rendered").
+        // Пустое поле сбрасывает disclosure; бэкенд: '' как null.
         ai_disclosure: aiDisclosure.trim() ? aiDisclosure.trim() : null,
       });
       setAgent(updatedAgent);
@@ -861,8 +819,7 @@ export default function AgentSettings() {
   };
 
   /**
-   * #43 business-hours editor. The config is `null` until the operator picks a
-   * timezone, which is what the backend reads as "always online".
+   * #43 редактор часов. `null`, пока не выбран timezone = всегда online на бэкенде.
    */
   const updateBusinessHours = (next: BusinessHoursConfig | null) => {
     setBusinessHours(next);
@@ -912,7 +869,7 @@ export default function AgentSettings() {
     });
   };
 
-  // --- #40: repeatable starter / card rows (add + remove, no drag-and-drop) ---
+  // --- #40: строки starter/card (добавить/удалить, без drag-and-drop) ---
 
   const updateStarterRow = (index: number, patch: Partial<StarterRow>) => {
     setStarterRows((rows) =>
@@ -1040,20 +997,19 @@ export default function AgentSettings() {
         )}
 
 
-        {/* #63: grouping in prompt-assembly order (D1). */}
+        {/* #63: группировка в порядке сборки промпта (D1). */}
         <h2 className="h2" data-testid="settings-group-define-ai">
           {t('settingsGroups.defineAi')}
         </h2>
         <p className="page-subtitle" style={{ marginTop: 0, marginBottom: "var(--space-4)" }}>
           {t('settingsGroups.defineAiDesc')}
         </p>
-        {/* #63/D1: 人设 and the model config are edited in the Playground's AI
-            settings pane, not here. Say so, or "定义 AI" looks like it is missing
-            its first field. */}
+        {/* #63/D1: персона и модель правятся в AI-панели Playground, не здесь.
+            Иначе блок «Определить AI» выглядит как будто без первого поля. */}
         <p className="field-hint" data-testid="settings-group-define-ai-persona-pointer">
           {t('settingsGroups.defineAiPersonaPointer')}
         </p>
-        {/* AI conversation limit */}
+        {/* Лимит диалога с ИИ */}
         <section className="card">
           <div className="card-header">
             <h2 className="card-title">{t('labels.aiConversationLimit')}</h2>
@@ -1106,27 +1062,25 @@ export default function AgentSettings() {
             <p className="field-hint">{t('labels.restrictedReplyDesc')}</p>
           </div>
         </section>
-        {/* Procedures — one step per turn (#39).
-            #63: the "when this takes effect" hint sits here, in the group
-            header, because the editor itself is a shared component. */}
+        {/* Процедуры — шаг за ход (#39). Подсказка «когда действует» здесь (#63). */}
         <p className="field-hint" data-testid="procedures-when-hint">
           {t('procedures.whenHint')}
         </p>
         {agent && <ProcedureEditor agentId={agent.id} />}
 
-        {/* #63: grouping in prompt-assembly order (D1). */}
+        {/* #63: группировка в порядке сборки промпта (D1). */}
         <h2 className="h2" data-testid="settings-group-materials">
           {t('settingsGroups.materials')}
         </h2>
         <p className="page-subtitle" style={{ marginTop: 0, marginBottom: "var(--space-4)" }}>
           {t('settingsGroups.materialsDesc')}
         </p>
-        {/* #63/D1: the other half of 给它资料 is the Q&A panel, which lives on the
-            knowledge base, not here — say where it is so the group is complete. */}
+        {/* #63/D1: вторая половина «Дать материалы» — Q&A-панель на базе знаний,
+            не здесь; указываем куда, чтобы группа выглядела полной. */}
         <p className="field-hint" data-testid="settings-group-materials-qa-pointer">
           {t('settingsGroups.materialsQaPointer')}
         </p>
-        {/* Fixed facts — injected ahead of every KB passage (#39) */}
+        {/* Fixed facts — перед каждым чанком БЗ (#39) */}
         <section className="card" data-testid="agent-fixed-facts-card">
           <div className="card-header">
             <h2 className="card-title">{t('fixedFacts.title')}</h2>
@@ -1168,7 +1122,7 @@ export default function AgentSettings() {
             />
             <p className="field-hint">{t('fixedFacts.hint')}</p>
             <p className="field-hint">{t('fixedFacts.linkHint')}</p>
-            {/* #63: when this takes effect, and the contrast with the Q&A panel. */}
+            {/* #63: когда вступает в силу и контраст с Q&A-панелью. */}
             <p className="field-hint" data-testid="fixed-facts-when-hint">
               {t('fixedFacts.whenHint')}
             </p>
@@ -1187,8 +1141,8 @@ export default function AgentSettings() {
             )}
           </div>
         </section>
-        {/* #63: 何时转人工 — the only handoff-adjacent control that survived
-            #64 (business hours decided when the composer closes). */}
+        {/* #63: «Когда переводить на оператора» — единственный handoff-контроль,
+            переживший #64 (часы работы решают, когда закрывается composer). */}
         <h2 className="h2" data-testid="settings-group-handoff">
           {t('settingsGroups.handoff')}
         </h2>
@@ -1204,7 +1158,7 @@ export default function AgentSettings() {
             {t('businessHours.description')}
           </p>
 
-          {/* #63: when this takes effect. */}
+          {/* #63: когда это вступает в силу. */}
           <p className="field-hint" data-testid="business-hours-when-hint">
             {t('businessHours.whenHint')}
           </p>
@@ -1343,9 +1297,7 @@ export default function AgentSettings() {
           </div>
         </section>
 
-        {/* #73: the prechat form and the AI disclosure. Both are widget-side
-            behaviour that changes what a visitor sees before the first send, so
-            they sit in the same "when a human takes over" group as the clock. */}
+        {/* #73: prechat и AI disclosure — поведение виджета до первой отправки. */}
         <section className="card" data-testid="agent-prechat-card">
           <div className="card-header">
             <h2 className="card-title">{t('prechat.title')}</h2>
@@ -1428,28 +1380,27 @@ export default function AgentSettings() {
           </div>
         </section>
 
-        {/* #63: grouping in prompt-assembly order (D1). */}
+        {/* #63: группировка в порядке сборки промпта (D1). */}
         <h2 className="h2" data-testid="settings-group-install">
           {t('settingsGroups.install')}
         </h2>
         <p className="page-subtitle" style={{ marginTop: 0, marginBottom: "var(--space-4)" }}>
           {t('settingsGroups.installDesc')}
         </p>
-        {/* Widget appearance + embed code */}
+        {/* Вид виджета + embed-код */}
         <section className="card">
           <div className="card-header">
             <h2 className="card-title">{t('settings.widgetSettings')}</h2>
           </div>
 
-          {/* #63: when this takes effect. */}
+          {/* #63: когда это вступает в силу. */}
           <p className="field-hint" data-testid="widget-appearance-when-hint">
             {t('settings.widgetAppearanceWhenHint')}
           </p>
 
           {/*
-           * The fields and the live preview sit side by side on desktop and
-           * stack at 375px. The preview is 360px wide (the widget window is
-           * 380px) so it always fits inside the card without overflow.
+           * Поля и превью рядом на десктопе, столбиком на 375px.
+           * Превью 360px (окно виджета 380px) — без overflow в карточке.
            */}
           <div
             style={{
@@ -1493,7 +1444,7 @@ export default function AgentSettings() {
               </div>
             </div>
 
-            {/* The shipped widget, painted with its own token set. */}
+            {/* Виджет с его набором токенов. */}
             <div style={{ flex: '0 0 auto', maxWidth: '100%', minWidth: 0 }}>
               <p className="field-label" style={{ marginBottom: 'var(--space-2)' }}>
                 {t('settings.widgetPreview.title')}
@@ -1558,13 +1509,13 @@ export default function AgentSettings() {
             </p>
           </div>
         </section>
-        {/* #40 install surface: display mode, excluded paths, rollout */}
+        {/* #40 install surface: режим, excluded paths, rollout */}
         <section className="card" data-testid="agent-install-card">
           <div className="card-header">
             <h2 className="card-title">{t('install.title')}</h2>
           </div>
 
-          {/* #63: the description starts with WHAT it is, not with a detail. */}
+          {/* #63: описание начинается с «что это», не с детали. */}
           <p className="page-subtitle" style={{ marginTop: 0, marginBottom: 'var(--space-4)' }}>
             {t('install.description')}
           </p>
@@ -1584,8 +1535,7 @@ export default function AgentSettings() {
               <option value="inline">{t('install.displayModeInline')}</option>
               <option value="iframe">{t('install.displayModeIframe')}</option>
             </select>
-            {/* #63: one line per mode, so the difference is readable without
-                switching the select. */}
+            {/* #63: по строке на режим — различие без переключения select. */}
             <p className="field-hint" data-testid="install-display-mode-diff">
               {t('install.displayModeDiffBubble')}
             </p>
@@ -1671,7 +1621,7 @@ export default function AgentSettings() {
             {t('install.cardsHint')}
           </p>
 
-          {/* #63: when this takes effect. */}
+          {/* #63: когда это вступает в силу. */}
           <p className="field-hint" data-testid="install-cards-when-hint">
             {t('install.cardsWhenHint')}
           </p>
@@ -1788,7 +1738,7 @@ export default function AgentSettings() {
             {t('install.startersHint')}
           </p>
 
-          {/* #63: when this takes effect. */}
+          {/* #63: когда это вступает в силу. */}
           <p className="field-hint" data-testid="install-starters-when-hint">
             {t('install.startersWhenHint')}
           </p>
@@ -1967,8 +1917,7 @@ export default function AgentSettings() {
             {embedCode}
           </pre>
 
-          {/* #40: a loopback origin is only shareable once PUBLIC_BASE_URL is set.
-              A warning, never a block — the copy already happened above. */}
+          {/* #40: loopback origin шарить можно только с PUBLIC_BASE_URL — предупреждение, не блок. */}
           {!publicOriginLoading && isLoopbackOrigin(publicOrigin) ? (
             <p
               data-testid="install-loopback-warning"
@@ -1991,16 +1940,15 @@ export default function AgentSettings() {
             </p>
           )}
         </section>
-        {/* #63: outbound webhooks are neither prompt material nor install
-            surface, so they get their own trailing group rather than being
-            swallowed by 把机器人放到网站上. */}
+        {/* #63: outbound-вебхуки — ни материал промпта, ни install-поверхность;
+            отдельная trailing-группа, а не внутри «Разместить бота на сайте». */}
         <h2 className="h2" data-testid="settings-group-outbound">
           {t('settingsGroups.outbound')}
         </h2>
         <p className="page-subtitle" style={{ marginTop: 0, marginBottom: "var(--space-4)" }}>
           {t('settingsGroups.outboundDesc')}
         </p>
-        {/* #47 outbound webhooks: endpoint + signing secret, saved with the form */}
+        {/* #47 исходящие вебхуки: endpoint + секрет подписи, с общим save */}
         <section className="card" data-testid="agent-webhook-card">
           <div className="card-header">
             <h2 className="card-title">{t('webhooks.title')}</h2>
@@ -2039,8 +1987,7 @@ export default function AgentSettings() {
               autoComplete="new-password"
               value={webhookSecret}
               onChange={(event) => setWebhookSecret(event.target.value)}
-              /* Masked: the stored secret never leaves the server, so the field
-                 is empty until the operator types a replacement. */
+              /* Маскировано: секрет не уходит с сервера; поле пусто, пока не введут новый. */
               placeholder={
                 webhookSecretSet ? t('webhooks.secretMasked') : t('webhooks.secretPlaceholder')
               }

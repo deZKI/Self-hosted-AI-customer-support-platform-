@@ -1,4 +1,4 @@
-"""Scrapling 服务 HTTP 客户端"""
+"""HTTP-клиент сервиса Scrapling"""
 
 import httpx
 import logging
@@ -13,21 +13,20 @@ logger = logging.getLogger(__name__)
 
 
 class ScraplingClient:
-    """Scrapling 微服务 HTTP 客户端"""
+    """HTTP-клиент микросервиса Scrapling"""
 
     def __init__(self, base_url: str = None, timeout: int = 60):
         self.base_url = (base_url or settings.scrapling_service_url).rstrip("/")
         self.timeout = timeout
 
     async def fetch(self, url: str) -> Dict[str, Any]:
-        """
-        通过 Scrapling 服务抓取并提取单个 URL
+        """Fetch и извлечение одного URL через Scrapling.
 
         Args:
-            url: 要抓取的 URL
+            url: URL для fetch
 
         Returns:
-            包含 title, content, content_hash, metadata, success 的字典
+            словарь с title, content, content_hash, metadata, success
         """
         try:
             async with httpx.AsyncClient(timeout=self.timeout) as client:
@@ -38,7 +37,7 @@ class ScraplingClient:
                 resp.raise_for_status()
                 data = resp.json()
 
-                # Add server-side timestamp
+                # Серверная метка времени в metadata
                 if data.get("success") and data.get("metadata"):
                     data["metadata"]["fetched_at"] = datetime.now(timezone.utc).isoformat()
                     data["metadata"]["fetcher"] = "scrapling"
@@ -58,20 +57,17 @@ class ScraplingClient:
     async def discover_subpages(
         self, url: str, max_depth: int = 1, max_pages: int = 20
     ) -> List[Tuple[str, int]]:
-        """
-        通过 Scrapling 服务发现子页面链接
+        """Найти ссылки на дочерние страницы через Scrapling.
 
         Args:
-            url: 起始 URL
-            max_depth: 最大爬取深度
-            max_pages: 最大页面数量
+            url: стартовый URL
+            max_depth: макс. глубина crawl
+            max_pages: макс. число страниц
 
         Returns:
-            发现的子页面 URL 和深度列表 [(url, depth), ...]
+            список [(url, depth), ...]
         """
-        # Calculate timeout: scrapling-service BFS fetches each page with 30s internal
-        # timeout. Use max(self.timeout, 30 + max_pages * 30) so we don't cut off
-        # in-progress BFS work.
+        # Таймаут: BFS в scrapling — ~30s на страницу; не обрывать max(self.timeout, 30 + max_pages * 30).
         discover_timeout = max(self.timeout, 30 + max_pages * 30)
         try:
             async with httpx.AsyncClient(timeout=discover_timeout) as client:
@@ -98,7 +94,7 @@ class ScraplingClient:
             return []
 
     async def health_check(self) -> bool:
-        """检查 Scrapling 服务是否可达"""
+        """Доступен ли сервис Scrapling"""
         try:
             async with httpx.AsyncClient(timeout=5) as client:
                 resp = await client.get(f"{self.base_url}/health")
@@ -107,12 +103,12 @@ class ScraplingClient:
             return False
 
 
-# 全局默认实例
+# Глобальный экземпляр по умолчанию
 _default_client: ScraplingClient = None
 
 
 def get_scrapling_client() -> ScraplingClient:
-    """获取全局 ScraplingClient 实例"""
+    """Глобальный экземпляр ScraplingClient"""
     global _default_client
     if _default_client is None:
         _default_client = ScraplingClient()

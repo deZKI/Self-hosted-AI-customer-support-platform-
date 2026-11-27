@@ -1,19 +1,11 @@
 /**
- * #73 — the prechat form and the operator's AI disclosure.
+ * #73 — prechat-форма и disclosure об ИИ.
  *
- * Two independent pieces of the same issue:
+ * `prechat_mode`: off | optional | required — имя/e-mail до первого хода;
+ * required блокирует композер. `ai_disclosure` — строка оператора в notice до отправки.
  *
- *   - `prechat_mode` (off | optional | required) decides whether the widget
- *     asks for a name and an e-mail before the first turn. `required` hides the
- *     composer until the form is submitted; `optional` also offers a skip.
- *   - `ai_disclosure` is the operator's own line about talking to an AI, shown
- *     in the one notice bar before any send. Absent → nothing rendered.
- *
- * The privacy half of the issue is a UI property too: the form's values are
- * overlay state, so they are sent as `prechat` on the FIRST turn and must never
- * become transcript rows — including after `loadHistory()` restores a thread.
- * The backend half (the values never reach the model) is
- * backend/tests/test_prechat_isolation.py.
+ * Значения формы — overlay: уходят в `prechat` только на ПЕРВОМ ходе, не в строки
+ * транскрипта (в т.ч. после `loadHistory()`). Бэкенд: test_prechat_isolation.py.
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
@@ -150,22 +142,22 @@ describe('BasjooWidget prechat form (#73)', () => {
     const form = prechatForm();
     expect(form, 'a required policy must render the form').not.toBeNull();
     expect(form?.hidden).toBe(false);
-    // No skip affordance in required mode.
+    // В required нет «Пропустить».
     expect((form?.querySelector('.basjoo-prechat-skip') as HTMLElement).hidden).toBe(true);
-    // The composer is locked.
+    // Композер заблокирован.
     expect(inputArea().hidden).toBe(true);
 
-    // Pressing send before submitting does nothing at all.
+    // Send до submit не уходит в сеть.
     await sendOne('sneaky');
     expect(calls.find((call) => call.url.includes('/api/v1/chat/stream'))).toBeFalsy();
 
     await fillAndSubmit('Ada Lovelace', 'ada@example.com');
 
-    // Submitting unlocks the composer and hides the form.
+    // После submit — композер открыт, форма скрыта.
     expect(inputArea().hidden).toBe(false);
     expect(prechatForm()?.hidden).toBe(true);
 
-    // The FIRST turn carries the captured identity…
+    // Первый ход несёт prechat…
     await sendOne('What is the refund window?');
     const streamCalls = calls.filter((call) => call.url.includes('/api/v1/chat/stream'));
     expect(streamCalls).toHaveLength(1);
@@ -174,7 +166,7 @@ describe('BasjooWidget prechat form (#73)', () => {
       email: 'ada@example.com',
     });
 
-    // …and only the first: the values must not ride every later turn.
+    // …только первый — дальше prechat не повторяется.
     await sendOne('And the pro plan?');
     const after = calls.filter((call) => call.url.includes('/api/v1/chat/stream'));
     expect(after).toHaveLength(2);
@@ -226,7 +218,7 @@ describe('BasjooWidget prechat form (#73)', () => {
 
     const form = prechatForm();
     expect(form?.hidden).toBe(false);
-    // In optional mode the composer stays usable, unlike `required`.
+    // В optional композер доступен сразу (не как в required).
     expect(inputArea().hidden).toBe(false);
 
     const skip = form!.querySelector('.basjoo-prechat-skip') as HTMLButtonElement;
@@ -237,7 +229,7 @@ describe('BasjooWidget prechat form (#73)', () => {
     expect(prechatForm()?.hidden).toBe(true);
     expect(inputArea().hidden).toBe(false);
 
-    // Sending a turn must not bring the skipped form back.
+    // После skip отправка не возвращает форму.
     await sendOne('hello');
     expect(prechatForm()?.hidden).toBe(true);
 
@@ -263,7 +255,7 @@ describe('BasjooWidget prechat form (#73)', () => {
   });
 
   it('never turns the form values into transcript rows, even after loadHistory', async () => {
-    // A thread exists, so the form must not be shown at all on this visit…
+    // Уже есть тред — форма на этом визите не показывается…
     installFetch({
       prechatMode: 'required',
       history: [
@@ -277,18 +269,17 @@ describe('BasjooWidget prechat form (#73)', () => {
     await widget.init();
     await new Promise((resolve) => setTimeout(resolve, 20));
 
-    // …and the restored transcript holds only the two real messages.
+    // …в транскрипте только два реальных сообщения.
     expect(prechatForm()?.hidden).toBe(true);
     expect(inputArea().hidden).toBe(false);
     const transcript = document.querySelector('.basjoo-messages')?.textContent || '';
     expect(transcript).toContain('Where is my order?');
     expect(transcript).toContain('It shipped yesterday.');
-    // The overlay the operator typed earlier in this file never appears.
+    // Имя/e-mail из overlay не попадают в DOM транскрипта.
     expect(transcript).not.toContain('Ada Lovelace');
     expect(transcript).not.toContain('ada@example.com');
 
-    // The rendered rows are exactly the two history messages — no phantom
-    // name/e-mail bubbles were injected by the form.
+    // Ровно два message-узла — без фантомных пузырей prechat.
     expect(document.querySelectorAll('.basjoo-message')).toHaveLength(2);
 
     widget.destroy();
@@ -332,7 +323,7 @@ describe('BasjooWidget AI disclosure (#73)', () => {
     expect(disclosure).toBeTruthy();
     expect(disclosure.textContent).toBe('You are chatting with an AI assistant.');
 
-    // It is still there after a turn — it is a standing policy line.
+    // После хода disclosure остаётся (постоянная политика).
     await sendOne('hi');
     expect(
       document.querySelector('[data-testid="basjoo-ai-disclosure"]')?.textContent,

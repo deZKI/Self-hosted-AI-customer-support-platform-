@@ -104,10 +104,10 @@ describe("AISettingsForm DeepSeek defaults", () => {
 
 		render(<AISettingsForm agentId="agt_1" compact />);
 
-		// Wait for the form to load
+		// Дождаться загрузки формы
 		await screen.findByDisplayValue("You are helpful.");
 
-		// Check that the provider select has deepseek selected
+		// Проверить, что provider select has deepseek selected
 		const providerSelect = screen.getAllByRole("combobox")[1];
 		expect(providerSelect).toHaveValue("deepseek");
 	});
@@ -122,10 +122,10 @@ describe("AISettingsForm DeepSeek defaults", () => {
 
 		render(<AISettingsForm agentId="agt_1" compact />);
 
-		// Wait for the form to load
+		// Дождаться загрузки формы
 		await screen.findByDisplayValue("You are helpful.");
 
-		// Check that the provider select has deepseek selected
+		// Проверить, что provider select has deepseek selected
 		const providerSelect = screen.getAllByRole("combobox")[1];
 		expect(providerSelect).toHaveValue("deepseek");
 	});
@@ -140,10 +140,10 @@ describe("AISettingsForm DeepSeek defaults", () => {
 
 		render(<AISettingsForm agentId="agt_1" compact />);
 
-		// Wait for the form to load
+		// Дождаться загрузки формы
 		await screen.findByDisplayValue("You are helpful.");
 
-		// Check that the model input has deepseek-v4-flash as its value
+		// Проверить, что model input has deepseek-v4-flash as its value
 		const modelInput = screen.getByDisplayValue("deepseek-v4-flash");
 		expect(modelInput).toBeInTheDocument();
 		expect(modelInput).toHaveValue("deepseek-v4-flash");
@@ -159,10 +159,10 @@ describe("AISettingsForm DeepSeek defaults", () => {
 
 		render(<AISettingsForm agentId="agt_1" compact />);
 
-		// Wait for the form to load
+		// Дождаться загрузки формы
 		await screen.findByDisplayValue("You are helpful.");
 
-		// Check that the model input has deepseek-v4-flash as its value
+		// Проверить, что model input has deepseek-v4-flash as its value
 		const modelInput = screen.getByDisplayValue("deepseek-v4-flash");
 		expect(modelInput).toBeInTheDocument();
 		expect(modelInput).toHaveValue("deepseek-v4-flash");
@@ -178,14 +178,14 @@ describe("AISettingsForm DeepSeek defaults", () => {
 
 		render(<AISettingsForm agentId="agt_1" compact />);
 
-		// Wait for the form to load with OpenAI values
+		// Дождаться загрузки формы with OpenAI values
 		await screen.findByDisplayValue("You are helpful.");
 
 		// Change provider to DeepSeek (second combobox is the provider select)
 		const providerSelect = screen.getAllByRole("combobox")[1];
 		fireEvent.change(providerSelect, { target: { value: "deepseek" } });
 
-		// Check that the model input now has deepseek-v4-flash as its value
+		// Проверить, что model input now has deepseek-v4-flash as its value
 		await waitFor(() => {
 			const modelInput = screen.getByDisplayValue("deepseek-v4-flash");
 			expect(modelInput).toBeInTheDocument();
@@ -203,14 +203,14 @@ describe("AISettingsForm DeepSeek defaults", () => {
 
 		render(<AISettingsForm agentId="agt_1" compact />);
 
-		// Wait for the form to load
+		// Дождаться загрузки формы
 		await screen.findByDisplayValue("You are helpful.");
 
-		// Check that the provider select has anthropic selected
+		// Проверить, что provider select has anthropic selected
 		const providerSelect = screen.getAllByRole("combobox")[1];
 		expect(providerSelect).toHaveValue("anthropic");
 
-		// Check that the model input shows the saved model
+		// Проверить, что model input shows the saved model
 		const modelInput = screen.getByDisplayValue("claude-3-opus");
 		expect(modelInput).toBeInTheDocument();
 	});

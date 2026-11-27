@@ -1,11 +1,9 @@
-"""Knowledge base endpoints (workspace-scoped, no Tenant in the request path).
+"""Эндпоинты базы знаний (область workspace, без Tenant в пути запроса).
 
-Every route resolves the workspace from the authenticated admin. Reads are open to
-`admin`/`super_admin`; every mutation calls `require_super_admin`.
+Workspace берётся из аутентифицированного админа. Чтение — для `admin`/`super_admin`; каждая мутация — `require_super_admin`.
 
-Create and reset probe the embedding provider before anything is persisted so the
-stored `embedding_dimension` is always the MEASURED vector length, never a guess
-derived from the model name.
+Create и reset сначала пробуют embedding-провайдера, чтобы
+`embedding_dimension` всегда была ИЗМЕРЕННОЙ длиной вектора, а не догадкой по имени модели.
 """
 
 import logging
@@ -80,12 +78,12 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/v1", tags=["knowledge-bases"])
 
-# Text used to force a single embedding round-trip when probing a provider.
+# Текст для одного round-trip embed при probe провайдера.
 PROBE_TEXT = "basjoo-capability-probe"
 PROBE_ERROR_MAX_LENGTH = 300
 
-# Default base URLs per provider. `custom` always requires an explicit base URL.
-# `local` points at the self-hosted TEI container (OpenAI-compatible /v1/embeddings).
+# Дефолтные base URL по провайдеру; для `custom` base URL обязателен.
+# `local` — self-hosted TEI (OpenAI-совместимый /v1/embeddings).
 PROVIDER_DEFAULT_BASE_URLS = {
     "jina": "https://api.jina.ai/v1",
     "siliconflow": "https://api.siliconflow.cn/v1",
@@ -93,10 +91,10 @@ PROVIDER_DEFAULT_BASE_URLS = {
 }
 
 def _require_embedding_api_key(provider: str, api_key: Optional[str]) -> None:
-    """Every provider needs a non-empty key except `local`.
+    """У каждого провайдера нужен непустой ключ, кроме `local`.
 
-    `local` is the self-hosted TEI container inside the private compose network: it
-    takes no credentials, so an empty key is valid there and must stay valid.
+    `local` — self-hosted TEI в приватной compose-сети: без учётных данных;
+    пустой ключ там валиден и должен оставаться валидным.
     """
     if provider != "local" and not (api_key or "").strip():
         raise HTTPException(
@@ -106,7 +104,7 @@ def _require_embedding_api_key(provider: str, api_key: Optional[str]) -> None:
 
 
 def _require_workspace(current_user: AdminUser) -> int:
-    """Every KB operation is workspace-scoped; a missing workspace is a hard 400."""
+    """Каждая операция KB — в границах workspace; без workspace — жёсткий 400."""
     workspace_id = getattr(current_user, "workspace_id", None)
     if not workspace_id:
         raise HTTPException(
@@ -117,11 +115,9 @@ def _require_workspace(current_user: AdminUser) -> int:
 
 
 def _resolve_base_url(provider: str, base_url: Optional[str]) -> Optional[str]:
-    """Resolve the embeddings base URL for a provider, validating `custom`.
+    """Base URL эмбеддингов для провайдера; валидация `custom`.
 
-    `local` follows the same rule as the hosted providers: an explicitly supplied
-    URL wins (a deployment may run TEI somewhere else), otherwise the configured
-    in-network default is used.
+    У `local` как у hosted: явный URL важнее, иначе дефолт внутри сети.
     """
     cleaned = (base_url or "").strip()
     if provider == "custom":
@@ -150,10 +146,10 @@ async def _probe_provider(
     base_url: Optional[str],
     api_key: Optional[str],
 ) -> int:
-    """Embed one probe string and return the MEASURED vector length.
+    """Один probe-текст → ИЗМЕРЕННАЯ длина вектора.
 
-    Raises 400 with a bounded provider message when the probe fails. Nothing is
-    persisted by this function, so a bad key can never create a KB row.
+    При ошибке — 400 с ограниченным сообщением провайдера; ничего не persist —
+    плохой ключ не создаст строку KB.
     """
     resolved_base = _resolve_base_url(provider, base_url)
     try:
@@ -191,12 +187,10 @@ async def _probe_provider(
 async def _bound_agents_by_kb(
     db: AsyncSession, kb_ids: list[str]
 ) -> dict[str, dict[str, str]]:
-    """Fetch the bound agent per KB in a single grouped query (no N+1).
+    """Привязанный агент на KB одним запросом (без N+1).
 
-    Deleted agents are ignored on purpose: a deleted agent must never make a KB
-    look bound (the UI would then hide the KB behind a dead agent). A paused agent
-    is still the owner and must show as bound. Deleting an agent also clears
-    `Agent.kb_id`, so this filter is the defensive second line.
+    Удалённые не учитываем — иначе UI спрячет KB за мёртвым агентом.
+    Paused — владелец. Второй рубеж после очистки `Agent.kb_id` при delete.
     """
     if not kb_ids:
         return {}
@@ -218,7 +212,7 @@ def _kb_detail(
     detail: dict | None,
     bound_agent: dict[str, str] | None,
 ) -> KbDetail:
-    """Build the wire representation of a KB from the row plus its counters."""
+    """Собрать wire-представление KB из строки и счётчиков."""
     counts = detail or {}
     return KbDetail(
         id=kb.id,
@@ -244,7 +238,7 @@ def _kb_detail(
 async def build_kb_detail(
     db: AsyncSession, kb_id: str, workspace_id: int
 ) -> KbDetail:
-    """Load one KB with its counts and bound agent (404 outside the workspace)."""
+    """Одна KB со счётчиками и агентом (404 вне workspace)."""
     service = KbService(session=db)
     kb = await service.get_knowledge_base(kb_id, workspace_id)
     if not kb:
@@ -272,7 +266,7 @@ async def list_knowledge_bases(
     current_user: AdminUser = Depends(require_admin_or_super_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    """List the workspace's knowledge bases with counts and bound agents."""
+    """Список KB workspace со счётчиками и привязанными агентами."""
     workspace_id = _require_workspace(current_user)
     service = KbService(session=db)
     kbs = await service.list_knowledge_bases(workspace_id)
@@ -297,7 +291,7 @@ async def create_knowledge_base(
     current_user: AdminUser = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    """Create a KB. The provider is probed first; the measured width is persisted."""
+    """Создать KB: сначала probe провайдера; сохраняется измеренная ширина вектора."""
     require_super_admin(current_user)
     workspace_id = _require_workspace(current_user)
 
@@ -332,7 +326,7 @@ async def test_embedding(
     current_user: AdminUser = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    """Probe an embedding config without persisting anything."""
+    """Проверить конфиг эмбеддинга без сохранения."""
     require_super_admin(current_user)
     _require_workspace(current_user)
 
@@ -356,7 +350,7 @@ async def get_knowledge_base(
     current_user: AdminUser = Depends(require_admin_or_super_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    """Fetch one KB. A KB from another workspace behaves exactly like a missing one."""
+    """Одна KB; из другого workspace — как несуществующая."""
     workspace_id = _require_workspace(current_user)
     return await build_kb_detail(db, kb_id, workspace_id)
 
@@ -368,7 +362,7 @@ async def update_knowledge_base(
     current_user: AdminUser = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    """Update KB config. Embedding changes are refused once contents exist."""
+    """Обновить конфиг KB; смена embedding запрещена, если уже есть содержимое."""
     require_super_admin(current_user)
     workspace_id = _require_workspace(current_user)
 
@@ -382,8 +376,7 @@ async def update_knowledge_base(
 
     if updates:
         kb = await _load_kb_for_mutation(db, kb_id, workspace_id)
-        # Sizing must be checked after merging with the stored values: a partial
-        # update may only touch one of the two fields.
+        # Размеры chunk — после слияния с БД: partial update мог затронуть одно поле.
         effective_chunk_size = int(updates.get("chunk_size", kb.chunk_size))
         effective_overlap = int(updates.get("chunk_overlap", kb.chunk_overlap))
         if effective_overlap >= effective_chunk_size:
@@ -403,7 +396,7 @@ async def reset_knowledge_base(
     current_user: AdminUser = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    """Reset a KB: probe the new provider, recreate the collection, reindex docs."""
+    """Сброс KB: probe нового провайдера, пересоздать collection, переиндексировать документы."""
     require_super_admin(current_user)
     workspace_id = _require_workspace(current_user)
     kb = await _load_kb_for_mutation(db, kb_id, workspace_id)
@@ -455,11 +448,10 @@ async def delete_knowledge_base(
     current_user: AdminUser = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    """Delete a KB. Refused (409) while an agent is bound to it.
+    """Удалить KB; 409, пока привязан агент.
 
-    A KB from another workspace is indistinguishable from a missing one: the
-    scoped pre-load 404s before the service's own (no-op) workspace guard runs,
-    so the caller never learns the row exists.
+    Чужой workspace — как несуществующая KB: scoped pre-load даёт 404 раньше
+    no-op в сервисе, строка существования не светится.
     """
     require_super_admin(current_user)
     workspace_id = _require_workspace(current_user)
@@ -476,18 +468,17 @@ async def bind_agent_knowledge_base(
     current_user: AdminUser = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    """Bind, rebind or unbind (`kb_id: null`) an agent's knowledge base."""
+    """Привязать, перепривязать или отвязать (`kb_id: null`) KB агента."""
     require_super_admin(current_user)
     workspace_id = _require_workspace(current_user)
 
-    # Local import keeps the module importable without pulling the whole v1 router.
+    # Локальный import — модуль грузится без всего v1 router.
     from app.modules.agents.deps import build_agent_config_with_stats, require_workspace_super_for_agent
 
     await require_workspace_super_for_agent(db, agent_id, current_user)
 
     agent = await KbService(session=db).bind_agent(agent_id, workspace_id, payload.kb_id)
-    # Re-read through this session: the service may have closed/expired its own
-    # handle, and the response must reflect the committed binding.
+    # Перечитать в этой сессии: сервис мог закрыть handle; ответ — committed binding.
     agent = (
         await db.execute(select(Agent).where(Agent.id == agent_id))
     ).scalar_one_or_none()
@@ -507,7 +498,7 @@ async def bind_agent_knowledge_base(
 
 
 async def kb_document_counts(db: AsyncSession, kb_id: str) -> dict[str, int]:
-    """Counters helper reused by tests and the detail builder."""
+    """Хелпер счётчиков для тестов и сборки детали KB."""
     document_count = await db.scalar(
         select(func.count(KbDocument.id)).where(KbDocument.kb_id == kb_id)
     )
@@ -523,15 +514,13 @@ async def kb_document_counts(db: AsyncSession, kb_id: str) -> dict[str, int]:
 
 
 # ============================================================================
-# KB-scoped knowledge source routes (URLs / files / index)
+# Маршруты источников KB (URL / files / index)
 # ============================================================================
 #
-# A URL source, a KB document and the index all belong to the *knowledge base*,
-# never to an agent. These handlers therefore take `kb_id` and never call
-# `require_bound_kb`: an unbound KB is a first-class KB and can ingest URLs and
-# files with no agent in the picture.
+# URL, документ и индекс принадлежат *knowledge base*, не агенту. Handlers с `kb_id`,
+# без `require_bound_kb`: непривязанная KB — полноценная, ingest без агента.
 #
-# These handlers are the only source, file and index routes.
+# Единственные маршруты source/file/index.
 
 EXT_TO_MIME = {
     "txt": "text/plain",
@@ -547,18 +536,17 @@ URL_DOC_PREFIX = "url\\_%"
 async def _load_kb_in_workspace(
     db: AsyncSession, kb_id: str, current_user: AdminUser
 ) -> KnowledgeBase:
-    """Load a KB by id inside the caller's workspace; 404 outside it."""
+    """Загрузить KB по id в workspace вызывающего; иначе 404."""
     workspace_id = _require_workspace(current_user)
     return await _load_kb_for_mutation(db, kb_id, workspace_id)
 
 async def _url_documents_by_url_id(
     db: AsyncSession, kb_id: str, url_ids: list[int]
 ) -> dict[int, KbDocument]:
-    """Map URL id -> the KbDocument its ingestion produced.
+    """Сопоставление id URL → KbDocument после ingest.
 
-    URL-derived documents are named `url_{url_id}.txt`. Test fixtures sometimes
-    use a non-numeric URL filename, so those are matched to the first URL without
-    a document (same compatibility rule the agent-scoped route had).
+    Имена ``url_{url_id}.txt``. В фикстурах бывает нечисловое имя — матч первому URL
+    без документа (как на старом agent-scoped маршруте).
     """
     if not url_ids:
         return {}
@@ -604,7 +592,7 @@ async def build_kb_url_list(
     skip: int = 0,
     limit: int = 100,
 ) -> URLListResponse:
-    """List a KB's URL sources with fetch/indexing diagnostics."""
+    """Список URL-источников KB с диагностикой fetch/индексации."""
     stmt = (
         select(URLSource)
         .where(URLSource.kb_id == kb_id)
@@ -651,7 +639,7 @@ async def create_kb_urls(
     background_tasks: BackgroundTasks,
     source_agent_id: Optional[str] = None,
 ) -> URLListResponse:
-    """Create URL sources for a KB and queue a background fetch for the new ones."""
+    """Создать URL-источники и поставить фоновый fetch для новых."""
     from app.modules.knowledge.models import normalize_url
     from app.modules.knowledge.url_service import process_url_refetch
 
@@ -695,7 +683,7 @@ async def create_kb_urls(
             )
             auto_fetch_queued = True
         else:
-            # The row stays `pending`; the scheduler catch-all will pick it up.
+            # Строка остаётся `pending`; подхватит catch-all планировщика.
             job_id = None
 
     return URLListResponse(
@@ -712,16 +700,13 @@ async def _delete_url_documents(
     source_agent_id: Optional[str] = None,
     url_ids: Optional[list[int]] = None,
 ) -> dict[str, int]:
-    """Delete the `url_{id}.txt` documents derived from a KB's URLs.
+    """Удалить документы ``url_{id}.txt``, производные от URL KB.
 
-    The single cascade used by both `delete_kb_url` and `clear_kb_urls`: Qdrant
-    points, `KbChunk` rows, the on-disk document directory and finally the
-    `KbDocument` row itself. URLSource rows are NOT touched and the caller owns
-    the transaction (this helper never commits).
+    Общий каскад для `delete_kb_url` и `clear_kb_urls`: Qdrant, `KbChunk`, файлы,
+    строка `KbDocument`. URLSource не трогаем; commit — у вызывающего.
 
-    `source_agent_id` narrows the deletion to that agent's ingests so a shared KB
-    never loses another agent's content; `url_ids` narrows it to the documents
-    derived from those URL rows (`None` means every URL document of the KB).
+    `source_agent_id` — только ingest этого агента на общей KB;
+    `url_ids` — только эти URL (`None` — все URL-документы KB).
     """
     from app.integrations.qdrant.service import QdrantKbService
 
@@ -750,7 +735,7 @@ async def _delete_url_documents(
             await qdrant.delete_points_by_doc_id(kb_id, str(doc.id))
             counters["qdrant"] += 1
         except Exception as exc:
-            # Qdrant cleanup is best-effort: never fail the DB deletion on it.
+            # Очистка Qdrant — best-effort: сбой не отменяет удаление в БД.
             logger.warning(
                 "Не удалось удалить точки Qdrant для документа %s: %s",
                 doc.id,
@@ -777,7 +762,7 @@ async def _delete_url_documents(
     return counters
 
 async def delete_kb_url(db: AsyncSession, kb_id: str, url_id: int) -> dict[str, Any]:
-    """Delete one URL row *and* the document/chunks/points it produced."""
+    """Удалить строку URL *и* производные document/chunks/точки."""
     url_source = await db.get(URLSource, url_id)
     if url_source is None or url_source.kb_id != kb_id:
         raise HTTPException(status_code=404, detail="URL not found")
@@ -791,11 +776,10 @@ async def clear_kb_urls(
     kb_id: str,
     source_agent_id: Optional[str] = None,
 ) -> dict[str, Any]:
-    """Clear a KB's URL sources and the KB data derived from them.
+    """Очистить URL-источники KB и производные данные.
 
-    `source_agent_id` narrows the *document* deletion to that agent's ingests: a
-    shared KB must never lose another agent's content. URL rows themselves are
-    KB-owned, so all of them go.
+    `source_agent_id` сужает удаление *документов* до ingest агента на общей KB.
+    Строки URL — собственность KB, удаляются все.
     """
     deleted_url_count = (
         await db.scalar(
@@ -815,7 +799,7 @@ async def clear_kb_urls(
         "message": "All URLs and their knowledge base data cleared successfully",
         # "items cleared on this surface" = URL rows, matching `files:clear_all`.
         # `counters["docs"]` is 0 for a URL that never got indexed, which made
-        # the UI report "已成功清空 0 条" while the list visibly emptied.
+        # UI мог показать «очищено 0», хотя список уже пуст.
         "deleted_count": deleted_url_count,
         "deleted_url_count": deleted_url_count,
         "deleted_doc_count": counters["docs"],
@@ -833,7 +817,7 @@ async def list_kb_files(
     source: Literal["all", "own"] = "all",
     source_agent_id: Optional[str] = None,
 ) -> FileListResponse:
-    """List a KB's uploaded files (URL-derived documents are excluded)."""
+    """Список загруженных файлов KB (без документов из URL)."""
     filters = [
         KbDocument.kb_id == kb_id,
         ~KbDocument.filename.like(URL_DOC_PREFIX, escape="\\"),
@@ -868,12 +852,9 @@ async def list_kb_files(
         error_detail = None
         if doc_status == "error":
             doc_status = "failed"
-            # #47: the stored `error_message` is the real upstream cause
-            # (`401 Unauthorized from https://api.openai.com/v1/embeddings`). It
-            # travels verbatim so the row can show it; the localized generic
-            # sentence is only the fallback when the column is empty. The
-            # `error_message` key keeps its old friendly-message meaning so
-            # nothing that already reads it loses its localized text.
+            # #47: `error_message` в БД — сырой upstream (401 от embeddings API);
+            # в UI as-is; локализованная фраза — fallback при пустой колонке.
+            # Ключ `error_message` в API — по-прежнему «дружелюбный» текст для клиентов.
             error_detail = getattr(doc, "error_message", None) or None
             error_message = get_localized_document_processing_error(
                 http_request, error_detail
@@ -902,14 +883,11 @@ async def upload_kb_files(
     files: list[UploadFile],
     source_agent_id: Optional[str] = None,
 ) -> FileUploadResponse:
-    """Phase 1 of the two-phase upload (#47): persist bytes + a queued row.
+    """Фаза 1 two-phase upload (#47): байты + строка в очереди.
 
-    The request does **no** parsing, chunking or embedding. It writes the file to
-    disk, inserts the `kb_documents` row in the `uploaded` processing stage and
-    returns; `services.scheduler.process_pending_documents` drains the row
-    (`parsing` → `chunking` → `embedding` → `indexing` → `done`). A 20 MB upload
-    therefore costs one multipart read and one INSERT, and a concurrent
-    `GET /health` is never queued behind an embedding provider.
+    Без parse/chunk/embed в запросе: файл на диск, строка `kb_documents` в стадии
+    `uploaded`; дальше `process_pending_documents` (`parsing` → … → `done`).
+    Upload 20 MB = multipart + INSERT; `GET /health` не стоит за embedding.
     """
     from app.modules.knowledge.document_processor import (
         KbDocumentProcessor,
@@ -933,8 +911,7 @@ async def upload_kb_files(
 
     for upload_file in files[:MAX_FILES_PER_UPLOAD]:
         raw_name = upload_file.filename or "unnamed"
-        # Sanitise BEFORE the row exists so the DB name, the list API, the
-        # download name and the on-disk file all agree.
+        # Санитизация до INSERT: имя в БД, list API, download и файл на диске совпадают.
         filename = sanitise_upload_filename(raw_name)
         if not filename:
             failed += 1
@@ -968,15 +945,12 @@ async def upload_kb_files(
                 source_agent_id=source_agent_id,
                 db=db,
             )
-            # Written off the event loop: a blocking 20 MB write would stall
-            # every other request, which is exactly what #47 fixes.
+            # Запись вне event loop: блокирующие 20 MB глушили бы API (#47).
             storage_path = await processor.save_uploaded_file_async(doc, content, ext)
             object.__setattr__(doc, "storage_path", storage_path)
             object.__setattr__(doc, "file_type", ext)
-            # Two-phase upload (#47): the bytes are on disk and the row is
-            # accepted, so the document is `processing` (stage `uploaded`) from
-            # the moment the response is written. The request itself never
-            # parses, chunks or embeds — `document_processing_scheduler` does.
+            # Two-phase (#47): байты на диске, строка принята — `processing`/`uploaded`
+            # с момента ответа. Parse/chunk/embed — у document_processing_scheduler.
             object.__setattr__(doc, "status", "processing")
             object.__setattr__(doc, "processing_stage", "uploaded")
 
@@ -1022,7 +996,7 @@ async def delete_kb_file(db: AsyncSession, kb_id: str, file_id: str) -> dict[str
     return {"success": True}
 
 async def clear_kb_files(db: AsyncSession, kb_id: str) -> dict[str, Any]:
-    """Delete every uploaded (non-URL) document of a KB."""
+    """Удалить все загруженные (не URL) документы KB."""
     from app.modules.knowledge.document_processor import KbDocumentProcessor
 
     doc_ids = [
@@ -1057,7 +1031,7 @@ async def refetch_kb_urls(
     background_tasks: BackgroundTasks,
     source_agent_id: Optional[str] = None,
 ) -> URLRefetchResponse:
-    """Queue a background refetch for a KB's URLs (task lock keyed by kb_id)."""
+    """Фоновый refetch URL KB (task lock по kb_id)."""
     from app.modules.knowledge.url_service import process_url_refetch
 
     job_id = f"refetch_{kb_id}_{uuid.uuid4().hex[:8]}"
@@ -1083,7 +1057,7 @@ async def refetch_kb_urls(
     )
 
 async def cancel_kb_url_tasks(kb_id: str) -> URLCancelResponse:
-    """Cancel this KB's active crawl/refetch tasks."""
+    """Отменить активные crawl/refetch задачи KB."""
     cancelled_task_ids = await task_lock.cancel_tasks(
         kb_id, {TaskType.URL_CRAWL, TaskType.URL_REFETCH}
     )
@@ -1100,7 +1074,7 @@ async def crawl_kb_site(
     payload: SiteCrawlRequest,
     source_agent_id: Optional[str] = None,
 ) -> SiteCrawlResponse:
-    """Start a whole-site crawl for a KB (crawl internals stay in the service)."""
+    """Crawl всего сайта для KB (детали — в сервисе)."""
     import asyncio
 
     from app.modules.knowledge.url_service import process_site_crawl
@@ -1138,7 +1112,7 @@ async def discover_urls_for_site(
     max_depth: int = 1,
     max_pages: int = 10,
 ) -> dict[str, Any]:
-    """Discover sub-pages without indexing them."""
+    """Найти подстраницы без индексации."""
     from app.integrations.crawler.crawler import SiteCrawler
     from app.integrations.crawler.url_safety import validate_url_safe
 
@@ -1162,7 +1136,7 @@ async def rebuild_kb_index(
     background_tasks: BackgroundTasks,
     source_agent_id: Optional[str] = None,
 ) -> IndexRebuildResponse:
-    """Queue a full index rebuild for a KB."""
+    """Поставить полную пересборку индекса KB."""
     from app.modules.knowledge.url_service import process_index_rebuild
 
     job_id = f"rebuild_{kb_id}_{uuid.uuid4().hex[:8]}"
@@ -1187,7 +1161,7 @@ async def rebuild_kb_index(
     )
 
 def kb_task_status(kb_id: str) -> tuple[str, Optional[str]]:
-    """Derive (status, active job id) for a KB from the task lock."""
+    """Статус KB и id активной job из task lock."""
     is_rebuilding = task_lock.is_task_running(kb_id, TaskType.INDEX_REBUILD)
     is_crawling = task_lock.is_task_running(kb_id, TaskType.URL_CRAWL)
     is_refetching = task_lock.is_task_running(kb_id, TaskType.URL_REFETCH)
@@ -1201,8 +1175,7 @@ def kb_task_status(kb_id: str) -> tuple[str, Optional[str]]:
 
     job_id = None
     for task_id, task_info in task_lock.get_active_tasks(kb_id).items():
-        # `acquire_task` owns the shape; an unexpected one degrades to "no job id"
-        # instead of 500ing the endpoint the KB page polls while indexing runs.
+        # Форму task dict задаёт acquire_task; неожиданный вид → нет job_id, не 500 на poll.
         if not isinstance(task_info, dict):
             continue
         if task_info.get("type") in [
@@ -1217,9 +1190,8 @@ def kb_task_status(kb_id: str) -> tuple[str, Optional[str]]:
 async def build_kb_sources_summary(
     db: AsyncSession, kb_id: str
 ) -> SourcesSummaryResponse:
-    """URL + file counters for one KB (the only scoping key)."""
-    # Every URL row counts towards `total`, whatever its fetch status: a KB whose
-    # only URL failed must still report the failure (pending == 1), not vanish.
+    """Счётчики URL и файлов для одной KB (единственный ключ области)."""
+    # Каждая строка URL в `total` при любом статусе: один failed URL — total=1, не ноль.
     url_total = (
         await db.scalar(
             select(func.count(URLSource.id)).where(URLSource.kb_id == kb_id)
@@ -1240,8 +1212,7 @@ async def build_kb_sources_summary(
         )
     ) or 0
 
-    # Uploaded files only: `files:list` hides URL-derived docs (`url_*.txt`), so the
-    # counters here must use the same filter or the card and the list disagree.
+    # Только загруженные файлы: list скрывает `url_*.txt` — тот же фильтр, иначе карточка ≠ список.
     own_files = (
         KbDocument.kb_id == kb_id,
         ~KbDocument.filename.like(URL_DOC_PREFIX, escape="\\"),
@@ -1295,7 +1266,7 @@ async def list_kb_urls(
     current_user: AdminUser = Depends(require_admin_or_super_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    """List the KB's URL sources. Works with no agent bound."""
+    """URL-источники KB; работает без привязанного агента."""
     await _load_kb_in_workspace(db, kb_id, current_user)
     return await build_kb_url_list(db, kb_id, skip, limit)
 
@@ -1307,7 +1278,7 @@ async def create_kb_urls_endpoint(
     current_user: AdminUser = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    """Add URLs to an unbound KB and queue their first fetch."""
+    """Добавить URL в непривязанную KB и поставить первый fetch."""
     require_super_admin(current_user)
     await _load_kb_in_workspace(db, kb_id, current_user)
     return await create_kb_urls(db, kb_id, payload, background_tasks)
@@ -1339,7 +1310,7 @@ async def repair_kb_url_indexed_status(
     current_user: AdminUser = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    """Set is_indexed from the matching KbDocument when a fetch succeeded but the flag stayed false."""
+    """Выставить is_indexed по KbDocument, если fetch успешен, а флаг остался false."""
     from app.modules.knowledge.url_service import repair_url_indexed_status
 
     require_super_admin(current_user)
@@ -1414,9 +1385,9 @@ async def upload_kb_files_endpoint(
     current_user: AdminUser = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    """Upload files into an unbound KB and queue their processing.
+    """Загрузка файлов в непривязанную KB и очередь обработки.
 
-    #47: the heavy work is picked up by the scheduler, never awaited here.
+    #47: тяжёлую работу забирает планировщик, здесь не await.
     """
     require_super_admin(current_user)
     kb = await _load_kb_in_workspace(db, kb_id, current_user)

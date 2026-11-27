@@ -33,20 +33,16 @@ const providerLabelKey: Record<EmbeddingProvider, string> = {
 };
 
 /**
- * Workspace knowledge-base list.
+ * Список баз знаний воркспейса.
  *
- * Mirrors the agent list (§16): every KB is one `list-row`, and the row's name
- * is the only navigation affordance — it opens `/knowledge-bases/:kbId`, the
- * source-management page. There is deliberately no inline detail panel and no
- * "manage sources" action.
+ * Как список агентов (§16): одна БЗ — одна `list-row`, имя ведёт на
+ * `/knowledge-bases/:kbId`. Без inline-детали и отдельного «manage sources».
  *
- * Unbinding is available from *both* lists since #27: the bound-agent cell
- * carries an icon button that clears the binding (`bind_agent_knowledge_base`
- * with `null`), alongside the agent list's own unbind control. Both paths call
- * the same agent-scoped endpoint, so a KB and its documents survive either.
+ * Unbind с обеих сторон (#27): кнопка в ячейке агента и в списке агентов —
+ * тот же `bind_agent_knowledge_base` с `null`; БЗ и документы остаются.
  *
- * The KB lifecycle is decoupled from agents: this view is the only place that
- * creates, resets, deletes and binds KBs. Mutations are super_admin only.
+ * Жизненный цикл БЗ отдельно от агентов: create/reset/delete/bind только здесь;
+ * мутации — super_admin.
  */
 export default function KnowledgeBases() {
 	const { t } = useTranslation("common");
@@ -62,15 +58,13 @@ export default function KnowledgeBases() {
 	const [error, setError] = useState<string | null>(null);
 	const [actionError, setActionError] = useState<string | null>(null);
 	const [busyId, setBusyId] = useState<string | null>(null);
-	// Row mutations are collapsed into one overflow menu per row (§16 mirrors the
-	// agent list's row treatment).
+	// Мутации строки — одно overflow-меню (§16, как у списка агентов).
 	const [openMenuKbId, setOpenMenuKbId] = useState<string | null>(null);
 	const [reloadToken, setReloadToken] = useState(0);
 	const [agents, setAgents] = useState<Agent[]>([]);
 
 	const [createOpen, setCreateOpen] = useState(false);
-	// The `+` in `page-actions`; focus returns to it when the sheet closes, same
-	// contract as the agents list.
+	// «+» в `page-actions`; при закрытии sheet фокус сюда (a11y, как у агентов).
 	const createTriggerRef = useRef<HTMLButtonElement | null>(null);
 	const [resetTarget, setResetTarget] = useState<KnowledgeBaseDetail | null>(
 		null,
@@ -78,9 +72,8 @@ export default function KnowledgeBases() {
 	const [bindTarget, setBindTarget] = useState<KnowledgeBaseDetail | null>(null);
 	const [bindAgentId, setBindAgentId] = useState("");
 
-	// Agent-initiated bind: the agent page sends `?bindAgent=<id>` for an agent
-	// with no KB. In that direction the agent is fixed and the operator picks
-	// which KB to bind, so the modal swaps its select around.
+	// Bind со стороны агента: `?bindAgent=<id>` при агенте без БЗ; агент фикс,
+	// оператор выбирает БЗ — модалка меняет раскладку селектов.
 	const [searchParams, setSearchParams] = useSearchParams();
 	const bindAgentFromQuery = searchParams.get("bindAgent");
 	const [bindAgentForKb, setBindAgentForKb] = useState<string | null>(null);
@@ -101,13 +94,12 @@ export default function KnowledgeBases() {
 		}
 	};
 
-	// Load once on mount; the reload counter drives retry and post-mutation
-	// reloads (§18: no manual refresh button, the page loads itself).
+	// Загрузка при mount; `reloadToken` — retry и refresh после мутаций (§18).
 	useEffect(() => {
 		void load();
 	}, [reloadToken]);
 
-	// `?bindAgent=` opens the bind modal for that agent once agents are loaded.
+	// `?bindAgent=` открывает модалку bind после загрузки агентов.
 	useEffect(() => {
 		if (!bindAgentFromQuery) return;
 		let cancelled = false;
@@ -216,8 +208,7 @@ export default function KnowledgeBases() {
 		);
 	};
 
-	// #27: unbind from the KB side. The KB, its documents and its chunks are kept
-	// — only `agents.kb_id` is cleared — so this is a confirm plus one PATCH.
+	// #27: unbind со стороны БЗ — сбрасывается только `agents.kb_id`; confirm + PATCH.
 	const handleUnbindAgent = async (kb: KnowledgeBaseDetail) => {
 		const agent = kb.bound_agent;
 		if (!agent) return;
@@ -406,9 +397,9 @@ export default function KnowledgeBases() {
 						</p>
 						{isSuperAdmin && (
 							<div className="empty-actions">
-								{/* The primary action keeps its words (#65): 创建 is one of the
-								 * labels the issue says stays text, and this is the same
-								 * action as the header's. */}
+								{/* Primary action оставляет слова (#65): «Создать» — одна
+								 * из меток, которые остаются текстом; то же действие, что
+								 * в шапке. */}
 								<button
 									type="button"
 									className="btn btn-primary"
@@ -460,16 +451,14 @@ export default function KnowledgeBases() {
 								data-testid={`kb-row-${kb.id}`}
 								style={rowStyle}
 								onClick={(event) => {
-									// The whole row is a way in; the menu trigger and the name keep
-									// their own click (the name is the keyboard tab stop).
+									// Клик по строке — переход; меню и имя со своими обработчиками
+									// (имя — tab stop с клавиатуры).
 									if (isRowControl(event.target)) return;
 									navigate(`/knowledge-bases/${kb.id}`);
 								}}
 							>
-								{/* Column 1 — name. The NAME is the affordance, not the row: the link
-								 * (with its chevron) is the only navigation target, so the row can
-								 * still host the menu button. The description stacks under the name
-								 * inside this same cell. */}
+								{/* Колонка 1 — имя. Навигация через ссылку+chevron; строка держит
+								 * кнопку меню. Описание под именем в той же ячейке. */}
 								<div className="list-cell list-row-main">
 									<span className="list-row-name">
 										<Link
@@ -501,8 +490,8 @@ export default function KnowledgeBases() {
 										{kb.embedding_model}
 									</span>
 								</div>
-								{/* Column 2 — documents. The value only: the column header names it,
-								 * so repeating 文档 here would duplicate the header (R2). */}
+								{/* Колонка 2 — документы. Только значение: заголовок колонки
+								 * уже называет поле, повтор «Документы» в ячейке — дубль (R2). */}
 								<div
 									className="list-cell list-cell--documents is-numeric"
 									data-testid={`kb-documents-${kb.id}`}

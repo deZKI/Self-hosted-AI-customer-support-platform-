@@ -1,9 +1,6 @@
-"""`GET /api/v1/agent:kb-status` contract.
-
-The endpoint is now *derived*: `kb_setup_completed` is true only when the agent has a
-bound KB whose status is `active`. The legacy `Agent.kb_setup_completed` column is no
-longer read anywhere, so an inconsistent flag can never influence the answer.
+"""`agent:kb-status` выводится из binding + active KB.
 """
+
 
 import pytest
 from sqlalchemy import select
@@ -126,7 +123,7 @@ async def test_deleting_kb_clears_the_agent_pointer(default_agent_id):
 
 @pytest.mark.asyncio
 async def test_kb_setup_endpoints_are_gone(client, default_agent_id):
-    """The old setup/reset/jina routes must not exist any more."""
+    """Старые setup/reset/jina роуты больше не существуют."""
     for path in (
         "/api/v1/agent:kb-setup",
         "/api/v1/agent:kb-reset",

@@ -1,13 +1,13 @@
-"""Issue #42 — answer quality: the ≥15-char rule, confidence, fallback detection.
+"""Задача #42 — качество ответа: правило ≥15 символов, confidence, fallback.
 
-The assertions are on persisted rows and API bodies, not on helper return
-values, except the unit block at the top which pins the rule itself (acceptance
-criterion 2 asks for the rule to be *unit*-tested).
+Assert'ы на сохранённых строках и телах API, не на return хелперов,
+кроме верхнего unit-блока, который пинит правило (критерий 2 — *unit*-тест правила).
 
 The SiteGPT rule, restated because every test below depends on it:
 
     unanswered = is_real_question(question) AND
                  (nothing was retrieved OR the answer is the fallback sentence)
+
 """
 
 import json
@@ -34,10 +34,10 @@ REAL_QUESTION = "你们的退款窗口是多长时间？可以开专票吗？"
 REAL_ANSWER = "退款窗口为收货后 30 天，可以开具增值税专用发票。"
 KB_CHUNK = "退款政策：收货后 30 天内可无理由退款，支持开具增值税专用发票。"
 
-# --------------------------------------------------------------- the rule
+# --------------------------------------------------------------- правило
 
 def test_short_greetings_are_never_real_questions():
-    """Assertion 1: 'hi' / '你好' / 'thanks' are chatter, not a question."""
+    """Проверка 1: 'hi' / приветствие на CJK / 'thanks' — small talk, не вопрос."""
     assert UNANSWERED_MIN_QUESTION_CHARS == 15
     assert is_real_question("hi") is False
     assert is_real_question("你好") is False  # 2 characters
@@ -46,7 +46,7 @@ def test_short_greetings_are_never_real_questions():
     assert is_real_question(None) is False
 
 def test_fifteen_character_question_is_real():
-    """Assertion 1: exactly 15 characters is enough, 14 is not."""
+    """Проверка 1: ровно 15 символов достаточно, 14 — нет."""
     assert is_real_question("a" * 14) is False
     assert is_real_question("a" * 15) is True
     assert is_real_question("退款窗口是多长时间呢") is False  # 10 characters
@@ -54,7 +54,7 @@ def test_fifteen_character_question_is_real():
     assert is_real_question(REAL_QUESTION) is True
 
 def test_whitespace_does_not_count_toward_the_length():
-    """Assertion 1: padding with spaces must not promote a short message."""
+    """Проверка 1: пробелы не должны превращать короткое сообщение в «длинное»."""
     padded = "  hi        there        "  # 9 non-whitespace characters
     assert len(padded) >= 15
     assert is_real_question(padded) is False
@@ -62,13 +62,13 @@ def test_whitespace_does_not_count_toward_the_length():
     assert is_real_question("a" * 8 + " " * 30 + "b" * 7) is True
 
 def test_confidence_is_the_best_signal_and_none_without_retrieval():
-    """`None` means "no signal"; it is never 0.0."""
+    """`None` — «нет сигнала», никогда не 0.0."""
     assert compute_confidence(kb_scores=[], qa_scores=[]) is None
     assert compute_confidence(kb_scores=[0.42, 0.31], qa_scores=[]) == 0.42
-    # A curated hit is a stronger signal than a chunk: it wins outright.
+    # Попадание в курируемый Q&A сильнее чанка — побеждает сразу.
     assert compute_confidence(kb_scores=[0.9], qa_scores=[0.81]) == 0.81
     assert compute_confidence(kb_scores=[], qa_scores=[0.77, 0.8]) == 0.8
-    # Garbage entries are ignored rather than crashing the chat path.
+    # Мусорные записи игнорируются, путь чата не падает.
     assert compute_confidence(kb_scores=[None, "x"], qa_scores=[]) is None
 
 def test_fallback_detection_covers_configured_and_builtin_replies():
@@ -81,7 +81,7 @@ def test_fallback_detection_covers_configured_and_builtin_replies():
     assert looks_like_fallback(REAL_ANSWER, "custom reply") is False
     assert answer_quality.DEFAULT_RESTRICTED_REPLY == DEFAULT_RESTRICTED_REPLY
 
-# ------------------------------------------------------------- chat paths
+# ------------------------------------------------------------- пути чата
 
 class _ScriptedLLM:
     """Provider stub: yields the scripted text, word by word."""
@@ -181,7 +181,7 @@ async def _last_assistant_message(session_public_id: str) -> ChatMessage:
 async def test_fallback_answer_is_flagged_without_operator_action(
     public_client, default_agent_id, fake_qa_index, monkeypatch
 ):
-    """Assertion 2: the agent's own `restricted_reply` marks the row unanswered."""
+    """Проверка 2: собственный `restricted_reply` агента помечает строку unanswered."""
     await _ready_agent(default_agent_id)
     await _set_restricted_reply(default_agent_id, "这个问题我暂时无法回答，请联系人工。")
     _install_llm(monkeypatch, "这个问题我暂时无法回答，请联系人工。")
@@ -193,15 +193,14 @@ async def test_fallback_answer_is_flagged_without_operator_action(
 
     message = await _last_assistant_message(done["session_id"])
     assert message.is_unanswered is True, "the fallback reply is never a real answer"
-    # Retrieval did happen, so the score is still recorded — the flag is about
-    # the answer, not about the retrieval.
+    # Retrieval был — счёт записан; флаг про ответ, не про retrieval.
     assert message.confidence == pytest.approx(0.82)
 
 @pytest.mark.asyncio
 async def test_real_answer_keeps_the_retrieval_score_as_confidence(
     public_client, default_agent_id, fake_qa_index, monkeypatch
 ):
-    """Assertion 3: confidence equals the retrieval score; not unanswered."""
+    """Проверка 3: confidence = score retrieval; не unanswered."""
     await _ready_agent(default_agent_id)
     _install_llm(monkeypatch, REAL_ANSWER)
     _install_kb_chunks(monkeypatch, [(KB_CHUNK, 0.73)])
@@ -218,7 +217,7 @@ async def test_real_answer_keeps_the_retrieval_score_as_confidence(
 async def test_zero_retrieval_marks_a_real_question_unanswered(
     public_client, default_agent_id, fake_qa_index, monkeypatch
 ):
-    """Assertion 4: nothing retrieved + a real answer is still unanswered."""
+    """Проверка 4: пустой retrieval + нормальный ответ — всё равно unanswered."""
     await _ready_agent(default_agent_id)
     _install_llm(monkeypatch, REAL_ANSWER)
     _install_kb_chunks(monkeypatch, [])
@@ -234,7 +233,7 @@ async def test_zero_retrieval_marks_a_real_question_unanswered(
 async def test_short_greeting_is_not_unanswered(
     public_client, default_agent_id, fake_qa_index, monkeypatch
 ):
-    """Assertion 5: 'hi' with zero retrieval is chatter, never a queue row."""
+    """Проверка 5: «hi» без retrieval — болтовня, не очередь."""
     await _ready_agent(default_agent_id)
     _install_llm(monkeypatch, "你好！有什么可以帮你的吗？")
     _install_kb_chunks(monkeypatch, [])
@@ -246,7 +245,7 @@ async def test_short_greeting_is_not_unanswered(
     assert message.is_unanswered is False
     assert message.confidence is None
 
-# ---------------------------------------------------------- the admin queue
+# ---------------------------------------------------------- очередь админа
 
 async def _seed_unanswered(
     agent_id: str, public_session_id: str, question: str, answer: str
@@ -278,7 +277,7 @@ async def _seed_unanswered(
 async def test_unanswered_queue_counts_occurrences_in_sql(
     client, default_agent_id, fake_qa_index
 ):
-    """Assertion 6: the same question asked twice reports occurrences == 2."""
+    """Проверка 6: один вопрос дважды → occurrences == 2."""
     question = "你们的发票是怎么开的？可以开增值税专用发票吗？"
     first = await _seed_unanswered(
         default_agent_id, "sess_unans_a", question, DEFAULT_EMPTY_ANSWER_REPLY
@@ -312,7 +311,7 @@ async def test_unanswered_queue_counts_occurrences_in_sql(
 async def test_since_window_defaults_to_30_days_and_rejects_garbage(
     client, default_agent_id, fake_qa_index
 ):
-    """`since` is ISO-8601; the default window is 30 days; bad input is a 400."""
+    """`since` — ISO-8601; окно по умолчанию 30 дней; мусор — 400."""
     from datetime import datetime, timedelta, timezone
     from urllib.parse import quote
 
@@ -372,7 +371,7 @@ async def test_since_window_defaults_to_30_days_and_rejects_garbage(
     assert raw.status_code == 200, raw.text
     assert recent in [row["message_id"] for row in raw.json()["items"]]
 
-    # Garbage is a 400, never a 500.
+    # Мусор — 400, не 500.
     bad = await client.get("/api/v1/admin/sessions/unanswered?since=not-a-date")
     assert bad.status_code == 400, bad.text
 
@@ -380,7 +379,7 @@ async def test_since_window_defaults_to_30_days_and_rejects_garbage(
 async def test_unanswered_row_without_a_user_message_still_lists(
     client, default_agent_id, fake_qa_index
 ):
-    """A flagged assistant message with no preceding question is not dropped."""
+    """Помеченный ответ без вопроса не отбрасывается."""
     async with database.AsyncSessionLocal() as session:
         session_row = ChatSession(
             agent_id=default_agent_id, session_id="sess_orphan", status="active"
@@ -411,7 +410,7 @@ async def test_unanswered_row_without_a_user_message_still_lists(
 async def test_dismiss_removes_the_row_but_keeps_the_message(
     client, default_agent_id, fake_qa_index
 ):
-    """Assertion 7: dismiss takes the row out of the queue, deletes nothing."""
+    """Проверка 7: dismiss убирает из очереди, сообщения не удаляет."""
     message_id = await _seed_unanswered(
         default_agent_id,
         "sess_unans_dismiss",
@@ -442,7 +441,7 @@ async def test_dismiss_removes_the_row_but_keeps_the_message(
 async def test_low_confidence_filter_selects_sessions_not_messages(
     client, default_agent_id, fake_qa_index
 ):
-    """Assertion 8: `low_confidence=true` narrows the list; unfiltered is intact."""
+    """Проверка 8: `low_confidence=true` сужает список; без фильтра без изменений."""
     await _seed_unanswered(
         default_agent_id,
         "sess_conf_weak",
@@ -494,7 +493,7 @@ async def test_low_confidence_filter_selects_sessions_not_messages(
     assert "sess_conf_strong" not in weak_ids
     assert weak_ids <= all_ids
 
-    # The unfiltered result is unchanged by having asked the filtered question.
+    # Нефильтрованный результат не меняется от отфильтрованного вопроса.
     again = await client.get("/api/v1/admin/sessions?limit=50")
     assert {item["session_id"] for item in again.json()["items"]} == all_ids
     assert again.json()["total"] == unfiltered.json()["total"]
@@ -508,7 +507,7 @@ async def test_low_confidence_filter_selects_sessions_not_messages(
 async def test_unanswered_queue_404s_for_another_workspace(
     client, default_agent_id, fake_qa_index
 ):
-    """Assertion 9: a foreign session/message is a 404, never a 403 leak."""
+    """Проверка 9: чужая session/message — 404, не утечка 403."""
     from app.modules.workspaces.models import Workspace
 
     async with database.AsyncSessionLocal() as session:
@@ -563,7 +562,7 @@ async def test_unanswered_queue_404s_for_another_workspace(
 async def test_from_message_rejects_a_non_assistant_message(
     client, default_agent_id, fake_qa_index, recording_embeddings
 ):
-    """Assertion 9: a user message is not an answer, so it is a 400."""
+    """Проверка 9: user message — не ответ → 400."""
     async with database.AsyncSessionLocal() as session:
         session_row = ChatSession(
             agent_id=default_agent_id, session_id="sess_role_guard", status="active"

@@ -1,23 +1,20 @@
-"""Issue #45 acceptance box 1 — every tile states its number, its delta, its window.
+"""Задача #45, acceptance box 1 — у каждой плитки: число, дельта, окно.
 
-The contract, restated because every assertion hangs off it:
+Контракт (все assert'ы от него):
 
-    every tile = (value, previous, delta, delta_pct, delta_kind, window_label)
+    плитка = (value, previous, delta, delta_pct, delta_kind, window_label)
 
-`window_label` is part of the tile builder's return value, not a render-time
-detail, so a tile cannot be produced without the words that say what `previous`
-means. The zero-baseline rule is explicit:
+`window_label` возвращает билдер плитки, не UI — без подписи, что значит
+`previous`, плитку не собрать. Нулевой baseline:
 
-    previous 0, current 0   -> no delta        (`delta_pct=None`, `delta_kind="none"`)
-    previous 0, current > 0 -> "new"           (`delta_pct=None`, `delta_kind="new"`)
-    previous > 0            -> a percentage    (`delta_pct` a number)
+    previous 0, current 0   -> без дельты (`delta_pct=None`, `delta_kind="none"`)
+    previous 0, current > 0 -> «new»       (`delta_pct=None`, `delta_kind="new"`)
+    previous > 0            -> процент    (`delta_pct` число)
 
-`None` — never `NaN`, never `Infinity`: neither survives JSON, and
-`+Infinity%` is worse than no delta at all.
+Только `None`, не NaN/Infinity — в JSON не живут, `+Infinity%` хуже пустоты.
 
-The integration half drives the real `GET /admin/stats/overview` against seeded
-rows and asserts on the response body, so "the tile is right" is proven on the
-artefact the console actually consumes.
+Интеграция бьёт в реальный `GET /admin/stats/overview` с сидом и проверяет
+тело — так консоль реально видит «плитка верна».
 """
 
 from datetime import datetime, timedelta, timezone
@@ -43,10 +40,10 @@ C4_METRICS = (
     "widget_opens",
 )
 
-# ------------------------------------------------------------ the rule itself
+# ------------------------------------------------------------ само правило
 
 def test_zero_previous_and_zero_current_is_no_delta():
-    """Previous 0 and current 0: no percentage, no NaN, no infinity."""
+    """previous 0 и current 0: без процента, без NaN и Infinity."""
     tile = build_tile(0, 0, "vs previous 7 days")
 
     assert tile["value"] == 0
@@ -57,7 +54,7 @@ def test_zero_previous_and_zero_current_is_no_delta():
     assert tile["window_label"] == "vs previous 7 days"
 
 def test_zero_previous_with_new_value_says_new_not_infinite():
-    """Previous 0 and current > 0: 'new', never a percentage."""
+    """previous 0 и current > 0: «new», не процент."""
     tile = build_tile(5, 0, "за пред. 7 дн.")
 
     assert tile["value"] == 5
@@ -67,7 +64,7 @@ def test_zero_previous_with_new_value_says_new_not_infinite():
     assert tile["window_label"] == "за пред. 7 дн."
 
 def test_previous_window_produces_a_percentage_without_the_label():
-    """A real baseline is the only case that yields a percentage."""
+    """Процент только при ненулевом baseline."""
     growth = build_tile(150, 100, "vs previous 7 days")
     assert growth["delta_pct"] == 50.0
     assert growth["delta_kind"] == "pct"
@@ -79,16 +76,15 @@ def test_previous_window_produces_a_percentage_without_the_label():
     assert decline["delta"] == -50
 
 def test_no_tile_can_ever_be_built_without_its_window_in_words():
-    """The label is a required argument, so it is never forgotten."""
+    """Подпись окна — обязательный аргумент, её нельзя забыть."""
     tile = build_tile(1, 2, "vs previous 30 days")
     assert tile["window_label"] == "vs previous 30 days"
 
-    # An empty label is a caller bug, but the key still exists rather than the
-    # tile silently losing the field the console renders beside every number.
+    # Пустая подпись — баг вызывающего, но ключ есть, UI не теряет поле рядом с числом.
     assert "window_label" in build_tile(1, 2, "")
 
 def test_tile_builder_is_total_over_garbage_inputs():
-    """A missing column or a text value degrades to 0, never to NaN."""
+    """Нет колонки или текст → 0, никогда NaN."""
     for current, previous in [(None, None), ("x", "y"), (None, 4), (4, None)]:
         tile = build_tile(current, previous, "vs previous 7 days")
         for key in ("value", "previous", "delta", "delta_pct", "delta_kind"):
@@ -98,20 +94,21 @@ def test_tile_builder_is_total_over_garbage_inputs():
         assert tile["delta_pct"] is None or tile["delta_pct"] == tile["delta_pct"]
 
 def test_frozen_metric_keeps_exactly_the_c4_keys():
+    """frozen_metric оставляет ровно четыре ключа контракта C4."""
     tile = build_tile(3, 1, "vs previous 7 days")
     assert set(frozen_metric(tile)) == {"value", "previous", "delta", "delta_pct"}
 
-# ---------------------------------------------------------- window resolution
+# ---------------------------------------------------------- разбор окна
 
 def test_window_label_is_localised_and_matches_its_length():
     from app.modules.analytics.service import window_label
 
     assert window_label(7, "ru-RU") == "за пред. 7 дн."
     assert window_label(7, "en-US") == "vs previous 7 days"
-    # A one-day window is prose, so it must read "1 day", not "1 days".
+    # Окно в 1 день — в единственном числе («1 day», не «1 days»).
     assert window_label(1, "en-US") == "vs previous 1 day"
     assert window_label(1, "ru-RU") == "за пред. 1 дн."
-    # Legacy zh and missing locale fall back to the Russian default.
+    # Устаревший zh и пустая locale — русский дефолт.
     assert window_label(7, "zh-CN") == "за пред. 7 дн."
     assert window_label(7, None) == "за пред. 7 дн."
 
@@ -124,7 +121,7 @@ def test_previous_window_is_exactly_as_long_as_the_current_one():
     assert (window.previous_end - window.previous_start) == timedelta(days=7)
     assert window.previous_end == window.start
 
-# ----------------------------------------------------------- seeded scenario
+# ----------------------------------------------------------- сценарий с сидом
 
 async def _insert_session(
     agent_id: str, public_id: str, when: datetime, **kwargs
@@ -177,7 +174,7 @@ async def _insert_lead(agent_id: str, when: datetime, **kwargs) -> str:
 async def test_every_tile_on_the_wire_carries_its_comparison_window(
     client, default_agent_id
 ):
-    """Acceptance box 1: no tile reaches the console as a naked number."""
+    """Acceptance box 1: в консоль не уходит «голое» число без окна."""
     response = await client.get("/api/v1/admin/stats/overview?range=7d")
     assert response.status_code == 200, response.text
     body = response.json()
@@ -211,7 +208,7 @@ async def test_every_tile_on_the_wire_carries_its_comparison_window(
 async def test_tiles_count_the_current_and_previous_windows_from_real_rows(
     client, default_agent_id
 ):
-    """The numbers come from `chat_sessions` / `chat_messages` / `leads`."""
+    """Числа из `chat_sessions` / `chat_messages` / `leads`."""
     now = datetime.now(timezone.utc)
     current_day = now - timedelta(days=1)
     second_current_day = now - timedelta(days=2)
@@ -228,8 +225,7 @@ async def test_tiles_count_the_current_and_previous_windows_from_real_rows(
         default_agent_id, "sess_old_a", too_old, visitor_id="visitor_d"
     )
 
-    # Session A: a good answer and a thumbs-up on the visitor turn. (#62: the
-    # `degraded` flag is retired — no message carries it any more.)
+    # Сессия A: нормальный ответ и лайк. (#62: флаг `degraded` снят.)
     await _insert_message(
         first, "user", current_day, content="你们的退款窗口是多长时间？", rating=1
     )
@@ -241,7 +237,7 @@ async def test_tiles_count_the_current_and_previous_windows_from_real_rows(
         confidence=0.8,
         is_unanswered=False,
     )
-    # Session B: a thumbs-down and an answer flagged unanswered.
+    # Сессия B: дизлайк и ответ с is_unanswered.
     await _insert_message(
         second, "user", second_current_day, content="发票怎么开？", rating=-1
     )
@@ -253,7 +249,7 @@ async def test_tiles_count_the_current_and_previous_windows_from_real_rows(
         confidence=0.4,
         is_unanswered=True,
     )
-    # The previous window has one session and one message pair of its own.
+    # В предыдущем окне — своя сессия и пара сообщений.
     previous_session = await _insert_session(
         default_agent_id, "sess_prev_b", previous_day - timedelta(hours=1)
     )
@@ -273,7 +269,7 @@ async def test_tiles_count_the_current_and_previous_windows_from_real_rows(
     assert response.status_code == 200, response.text
     tiles = response.json()["tiles"]
 
-    # Current window: 2 sessions, 4 messages, 2 distinct visitors, 1 lead.
+    # Текущее окно: 2 сессии, 4 сообщения, 2 посетителя, 1 lead.
     assert tiles["sessions"]["value"] == 2
     assert tiles["sessions"]["previous"] == 1
     assert tiles["sessions"]["delta"] == 1
@@ -283,19 +279,19 @@ async def test_tiles_count_the_current_and_previous_windows_from_real_rows(
     assert tiles["visitors"]["value"] == 2
     assert tiles["leads"]["value"] == 1
     assert tiles["unanswered"]["value"] == 1
-    # #62 / D6: the `degraded` tile is retired and absent from the payload.
+    # #62 / D6: плитка `degraded` снята, в payload её нет.
     assert "degraded" not in tiles
     assert tiles["negative_feedback"]["value"] == 1
-    # One up, one down: the positive share of the rated turns is exactly half.
+    # Один лайк, один дизлайк — доля положительных ровно 50%.
     assert tiles["positive_feedback_rate"]["value"] == 0.5
-    # Two assistant replies in the current window (human replies do not count).
+    # Два ответа ассистента в окне (ответы оператора не считаются).
     assert tiles["ai_replies"]["value"] == 2
 
 @pytest.mark.asyncio
 async def test_a_range_with_no_baseline_reports_new_instead_of_a_percentage(
     client, default_agent_id
 ):
-    """previous 0 / current > 0 -> `new`, asserted on the HTTP body."""
+    """previous 0 / current > 0 → `new`, проверка на теле HTTP."""
     now = datetime.now(timezone.utc)
     await _insert_session(default_agent_id, "sess_only_current", now - timedelta(days=1))
 
@@ -307,13 +303,13 @@ async def test_a_range_with_no_baseline_reports_new_instead_of_a_percentage(
     assert sessions["previous"] == 0
     assert sessions["delta_pct"] is None
     assert sessions["delta_kind"] == "new"
-    # The wire format must be plain JSON: no NaN, no Infinity.
+    # Wire format — чистый JSON: без NaN и Infinity.
     assert "NaN" not in response.text
     assert "Infinity" not in response.text
 
 @pytest.mark.asyncio
 async def test_a_fresh_install_renders_zeroes_not_nan(client):
-    """Nothing has happened yet: every tile is 0 with a 'none' delta."""
+    """Свежая установка: все плитки 0, delta_kind «none»."""
     response = await client.get("/api/v1/admin/stats/overview?range=7d")
     assert response.status_code == 200, response.text
     body = response.json()
@@ -343,6 +339,7 @@ async def test_a_fresh_install_renders_zeroes_not_nan(client):
 async def test_explicit_from_to_derives_an_equal_length_previous_window(
     client, default_agent_id
 ):
+    """from/to задаёт current-окно; previous того же размера."""
     now = datetime.now(timezone.utc)
     start = (now - timedelta(days=10)).replace(microsecond=0)
     end = (now - timedelta(days=3)).replace(microsecond=0)
@@ -364,7 +361,7 @@ async def test_explicit_from_to_derives_an_equal_length_previous_window(
     assert datetime.fromisoformat(window["previous_to"]) == start
     assert window["days"] == 7
     assert window["label"] == "за пред. 7 дн."
-    # Only the in-bounds session counts; the older one is the "previous" window.
+    # Считается сессия внутри bounds; более старая — «previous» окно.
     assert body["tiles"]["sessions"]["value"] == 1
     assert body["tiles"]["sessions"]["previous"] == 1
 
@@ -372,7 +369,7 @@ async def test_explicit_from_to_derives_an_equal_length_previous_window(
 async def test_outcome_split_and_top_unanswered_ride_along_with_the_tiles(
     client, default_agent_id
 ):
-    """The 'what to do next' block is one request away from the tiles."""
+    """Блок «что делать дальше» приезжает в том же запросе, что и плитки."""
     now = datetime.now(timezone.utc)
     resolved = await _insert_session(
         default_agent_id,
@@ -402,7 +399,7 @@ async def test_outcome_split_and_top_unanswered_ride_along_with_the_tiles(
         content="抱歉，我无法回答。",
         is_unanswered=True,
     )
-    # An active session is never classifiable and never finished.
+    # Активная сессия не классифицируется и не «завершена».
     await _insert_session(default_agent_id, "sess_active", now - timedelta(days=1))
 
     response = await client.get(
@@ -426,7 +423,9 @@ async def test_outcome_split_and_top_unanswered_ride_along_with_the_tiles(
 
 @pytest.mark.asyncio
 async def test_analytics_endpoint_keeps_the_frozen_c4_dictionary(client):
-    """Contract C4: exactly nine metrics, each with the four frozen keys."""
+    """
+Контракт C4: ровно девять метрик, у каждой четыре зафиксированных ключа.
+    """
     response = await client.get("/api/v1/admin/analytics?range=7d")
     assert response.status_code == 200, response.text
     body = response.json()
@@ -454,7 +453,7 @@ async def test_an_unknown_range_is_rejected_on_both_routes(client):
 
 @pytest.mark.asyncio
 async def test_a_foreign_agent_is_refused_before_any_row_is_read(client):
-    """Wrong owner -> 403, the same rule the session list applies."""
+    """Чужой владелец → 403, как в списке сессий."""
     async with database.AsyncSessionLocal() as session:
         other_workspace = Workspace(
             name="Other Workspace", owner_email="other@example.com"

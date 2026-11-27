@@ -12,13 +12,13 @@ import { resolveAppLocale } from './resolveLocale';
 
 export { resolveAppLocale } from './resolveLocale';
 
-// Keep translation resources from being tree-shaken away.
+// JSON.parse(JSON.stringify(...)) — чтобы бандлер не выкинул JSON при tree-shake.
 const ruRUCommonData = JSON.parse(JSON.stringify(ruRUCommon));
 const ruRUAuthData = JSON.parse(JSON.stringify(ruRUAuth));
 const enUSCommonData = JSON.parse(JSON.stringify(enUSCommon));
 const enUSAuthData = JSON.parse(JSON.stringify(enUSAuth));
 
-// Keep localStorage key `basjoo_locale` for compatibility with existing installs.
+// Ключ localStorage `basjoo_locale` не меняем — совместимость со старыми установками.
 const getInitialLanguage = (): string => {
   if (typeof window !== 'undefined') {
     return resolveAppLocale(localStorage.getItem('basjoo_locale'));

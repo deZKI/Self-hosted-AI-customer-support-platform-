@@ -13,17 +13,11 @@ interface State {
 }
 
 /**
- * Top-level crash barrier.
+ * Верхний барьер падений.
  *
- * Mounted ABOVE I18nextProvider in `AppProviders.tsx`, so this file must never
- * call `useTranslation()` (there is no i18n context yet when it renders). The
- * copy below is therefore a fixed English fallback by design, not an i18n
- * omission.
- *
- * Restyle (spec §20): the Tailwind-ish utility classes are gone; the fallback
- * is built from the design-system primitives (`page` / `empty` / `card` /
- * `btn btn-primary`). Behaviour (getDerivedStateFromError, componentDidCatch,
- * handleReset) is untouched.
+ * Выше I18nextProvider — без `useTranslation()` (i18n ещё нет). Текст ниже —
+ * намеренный EN fallback UI, не пропуск i18n.
+ * Рестайл (§20): примитивы DS. Поведение error boundary без изменений.
  */
 export class ErrorBoundary extends Component<Props, State> {
   constructor(props: Props) {

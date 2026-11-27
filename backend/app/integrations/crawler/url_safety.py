@@ -1,4 +1,4 @@
-"""URL safety validation.
+"""Валидация безопасности URL.
 
 SSRF protection is OFF by default: an installation behind a proxy resolver
 (sing-box / clash fake-ip, corporate split-horizon DNS) hands out addresses in
@@ -25,15 +25,14 @@ _ALLOWED_SCHEMES = frozenset({"http", "https"})
 
 
 def _is_unsafe_ip(host: str) -> bool:
-    """Check if a resolved IP or literal IP falls in unsafe ranges."""
+    """Проверить, попадает ли IP (resolved или literal) в небезопасные диапазоны."""
     try:
         addr = ipaddress.ip_address(host)
     except ValueError:
         return False
 
-    # 198.18.0.0/15 is IANA benchmarking range (RFC 2544).
-    # Some hosting providers assign real public websites from this range,
-    # and Python's ipaddress classifies it as is_private incorrectly.
+    # 198.18.0.0/15 — IANA benchmarking (RFC 2544); у хостеров бывают публичные сайты;
+    # ipaddress ошибочно считает диапазон is_private.
     if addr in ipaddress.ip_network("198.18.0.0/15"):
         return False
 
@@ -46,7 +45,7 @@ def _is_unsafe_ip(host: str) -> bool:
 
 @lru_cache(maxsize=512)
 def _resolve_and_check(hostname: str) -> tuple[bool, str]:
-    """Resolve hostname and check all resolved IPs for safety."""
+    """Резолв hostname и проверка всех IP на безопасность."""
     try:
         infos = socket.getaddrinfo(hostname, None)
     except OSError as e:
@@ -64,13 +63,12 @@ def _resolve_and_check(hostname: str) -> tuple[bool, str]:
 
 
 def validate_url_safe(url: str) -> tuple[bool, str]:
-    """Validate that a URL is safe to fetch.
+    """Проверить, что URL безопасен для fetch.
 
-    Returns (is_safe, reason). Scheme, credential, empty-host, `localhost` and
-    direct-IP-literal checks always run. With SSRF protection enabled the
-    validator also resolves the hostname and rejects private/special-use IPs
-    (loopback, RFC1918, link-local, cloud metadata); with it disabled only the
-    no-DNS checks apply.
+    Returns:
+        (is_safe, reason). Всегда: scheme, credentials, пустой host, localhost, IP-literal.
+        При SSRF — резолв hostname и отказ private/special (loopback, RFC1918, metadata);
+        без SSRF — только проверки без DNS.
     """
     if not url:
         return False, "URL is empty"
@@ -96,19 +94,17 @@ def validate_url_safe(url: str) -> tuple[bool, str]:
     if hostname_lower == "localhost":
         return False, "localhost is not allowed"
 
-    # Reject direct IP literals
+    # Прямые IP-literal запрещены
     try:
         ipaddress.ip_address(hostname_lower)
         return False, "Direct IP literals are not allowed"
     except ValueError:
         pass
 
-    # Only the DNS-range half is gated: it is the check that misfires behind a
-    # fake-ip / ULA resolver. The literal checks above need no lookup, so they
-    # stay on and keep `scrapling-service` (which enforces the same pair
-    # unconditionally) from accepting URLs the backend would have rejected.
+    # DNS-range отключается с SSRF: ложные срабатывания за fake-ip resolver.
+    # Literal-проверки без lookup остаются — scrapling-service не примет то, что backend отверг бы.
     if not settings.ssrf_protection_enabled:
         return True, ""
 
-    # Resolve hostname and check resolved IPs
+    # Резолв hostname и проверка IP
     return _resolve_and_check(hostname_lower)

@@ -1,13 +1,6 @@
-"""KB-scoped knowledge-source routes (issue #16 / #17 / #18, plan §4).
-
-The canonical surface is `/api/v1/knowledge-bases/{kb_id}/urls:*`, `files:*`,
-`index:*` and `sources:summary`. A knowledge base is the only scoping key: an
-unbound KB (no agent) must be able to ingest URLs and files, which is exactly
-what these tests pin down.
-
-The suite is hermetic: the fetch/embed seams and the scrapling HTTP layer are
-stubbed, so nothing here touches a socket.
+"""KB-scoped urls/files/index/summary; hermetic stubs.
 """
+
 
 from io import BytesIO
 
@@ -121,7 +114,7 @@ async def _agent_bound_to(kb_id: str) -> Agent | None:
 
 
 async def test_unbound_kb_can_ingest_a_url(client, unbound_kb_id):
-    """POST .../urls:create works with no agent bound and stores `kb_id`."""
+    """POST urls:create без агента, пишет `kb_id`."""
     assert await _agent_bound_to(unbound_kb_id) is None, "fixture must be unbound"
 
     response = await client.post(
@@ -145,7 +138,7 @@ async def test_unbound_kb_can_ingest_a_url(client, unbound_kb_id):
 
 
 async def test_unbound_kb_can_upload_a_file(client, unbound_kb_id):
-    """POST .../files:upload works with no agent bound."""
+    """POST .../files:upload работает без привязанного агента."""
     response = await client.post(
         f"/api/v1/knowledge-bases/{unbound_kb_id}/files:upload",
         files={
@@ -391,7 +384,7 @@ async def test_kb_index_status_survives_a_running_task(
         assert body["job_id"] == job_id
 
         active = task_lock.get_active_tasks(bound_kb_id)
-        # The contract `kb_task_status` relies on.
+        # Контракт, на котором держится `kb_task_status`.
         assert active[job_id]["type"] == TaskType.INDEX_REBUILD.value
         assert "started_at" in active[job_id]
         # Legacy `.keys()` callers (api/v1/endpoints.py tasks:status) still work.

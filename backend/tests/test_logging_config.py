@@ -1,4 +1,6 @@
-"""Centralized logging: formats, levels, request_id, redaction, Alembic safety."""
+"""
+Централизованное логирование: форматы, уровни, request_id, редактирование секретов, безопасность Alembic.
+"""
 
 from __future__ import annotations
 
@@ -116,7 +118,9 @@ def test_safe_error_message_redacts_connection_string():
 
 
 def test_ensure_logging_after_alembic_restores_app_handler():
-    """Simulate Alembic fileConfig replacing root handlers, then restore."""
+    """
+Имитация: fileConfig Alembic подменяет root handlers, затем восстановление.
+    """
     from app.core.logging import JsonFormatter, TextFormatter
 
     root = logging.getLogger()

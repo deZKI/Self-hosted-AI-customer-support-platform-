@@ -16,10 +16,10 @@ import {
 
 test.describe("Knowledge Source Flow", () => {
 	test("API shape: files:list and sources:summary", async ({ request }) => {
-		// 1. Login via API to get token
+		// 1. Логин через API для получения токена
 		const token = await loginByApi(request);
 
-		// 2. Get default agent
+		// 2. Получить дефолтного агента
 		const agent = await getDefaultAgent(request, token);
 		const kbId = await ensureBoundKb(request, agent.id);
 
@@ -67,22 +67,22 @@ test.describe("Knowledge Source Flow", () => {
 		page,
 		request,
 	}) => {
-		// 1. Resolve agent context
+		// 1. Получить контекст агента
 		const context = await resolveAgentContext(request);
 
-		// 2. Ensure a KB is created and bound (FileUploadManagement needs content)
+		// 2. Убедиться, что БЗ создана и привязана (FileUploadManagement needs content)
 		await ensureBoundKb(request, context.agentId);
 
-		// 3. Login via UI using shared helper
+		// 3. Логин через UI общий хелпер
 		await adminLogin(page);
 
-		// 4. Navigate to agent files page — a legacy bookmark that redirects to the
-		//    bound KB's source-management page (`KnowledgeBaseSetup`).
+		// 4. Открыть legacy страницу файлов агента — a legacy-закладка с редиректом на
+		//    страницу источников привязанной БЗ (`KnowledgeBaseSetup`).
 		const filesRoute = agentRoute(context.agentId, "files");
 		await page.goto(filesRoute);
 		await page.waitForLoadState("domcontentloaded", { timeout: 15_000 });
 
-		// 5. Assert the redirect landed on the KB detail page with both panels
+		// 5. Assert: редирект на detail БЗ with both panels
 		await expect(page).toHaveURL(/\/knowledge-bases\/[0-9a-f-]{36}/, {
 			timeout: 15_000,
 		});
@@ -96,20 +96,20 @@ test.describe("Knowledge Source Flow", () => {
 		});
 		await expect(uploadSectionHeading.first()).toBeVisible({ timeout: 10_000 });
 
-		// 7. Assert file list section heading (File List / 文件列表) — an `h3`
+		// 7. Assert заголовка списка файлов (File List / 文件列表) — `h3`
 		//    card title inside the KB detail page.
 		const fileListHeading = page.locator("h3").filter({
 			hasText: /File List|文件列表/i,
 		});
 		await expect(fileListHeading.first()).toBeVisible({ timeout: 10_000 });
 
-		// 8. Assert dropzone text (drag and drop / 拖放文件)
+		// 8. Assert текста dropzone (drag and drop / 拖放文件)
 		const dropzoneText = page.locator("p").filter({
 			hasText: /drag and drop|拖放文件/i,
 		});
 		await expect(dropzoneText.first()).toBeVisible({ timeout: 10_000 });
 
-		// 9. Assert supported formats hint (PDF, TXT, etc.)
+		// 9. Assert подсказки форматов (PDF, TXT и т.д.)
 		const formatsHint = page.locator("p").filter({
 			hasText: /PDF|TXT|MD|DOCX/i,
 		});
@@ -119,15 +119,15 @@ test.describe("Knowledge Source Flow", () => {
 	test("agent with KB bound can receive chat responses", async ({
 		request,
 	}) => {
-		// Verify the full integration: KB setup -> chat endpoint works
+		// Полная интеграция: настройка БЗ → chat endpoint
 		const token = await loginByApi(request);
 		const agent = await getDefaultAgent(request, token);
 
-		// 1. Ensure a KB exists and is bound to the agent
+		// 1. Убедиться, что БЗ есть и привязана к агенту
 		const boundKbId = await ensureBoundKb(request, agent.id);
 		expect(boundKbId).toBeTruthy();
 
-		// 2. Verify the derived status endpoint reports the binding
+		// 2. Проверить derived status endpoint о привязке
 		const statusRes = await request.get(
 			`${API_BASE}/api/v1/agent:kb-status?agent_id=${agent.id}`,
 			{ headers: { Authorization: `Bearer ${token}` } },

@@ -1,18 +1,7 @@
 /**
- * #62 — the widget has NO degraded / fallback-model notice any more.
- *
- * This file used to pin the #44 behaviour: the SSE `done` event carried
- * `degraded: true` (plus the fallback model's name) and the widget rendered a
- * "Quota reached — answering with the fallback model" line under the answer.
- * The daily quota and the #44 fallback model were both deleted, so the reverse
- * is now the contract:
- *
- *   - a `done` payload that still carries `degraded` / `model` is ignored;
- *   - no notice element of any kind is rendered over a normal model answer;
- *   - the retired copy never reaches the visitor, in either locale.
- *
- * The #60 scripted notice (`BasjooWidget.scripted.test.tsx`) is a different
- * feature and stays exactly as it was.
+ * #62 — notice про degraded/fallback больше нет (#44 снят).
+ * `degraded`/`model` в `done` игнорируются; retired-копия не показывается.
+ * Notice #60 (scripted) — отдельно, без изменений.
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
@@ -34,7 +23,7 @@ const CONFIG = {
   online: true,
 };
 
-/** Every class the widget ever used for an informational answer notice. */
+/** Селекторы когда-либо использовавшихся notice под ответ. */
 const NOTICE_SELECTORS = ['.basjoo-degraded', '.basjoo-scripted'];
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -46,7 +35,7 @@ function jsonResponse(body: unknown, status = 200): Response {
   } as unknown as Response;
 }
 
-/** A canned SSE body: sources → content → done (carrying the retired flags). */
+/** Канонический SSE: sources → content → done (с устаревшими флагами). */
 function sseResponse(events: string[]): Response {
   const body = events.map((event) => `${event}\n\n`).join('');
   const encoder = new TextEncoder();
@@ -98,7 +87,7 @@ async function sendOne(widget: WidgetLike) {
   input.value = 'what is the refund window?';
   const sendBtn = document.querySelector('.basjoo-send') as HTMLButtonElement;
   sendBtn.click();
-  // Let the streamed turn settle.
+  // Дождаться завершения стрима.
   await new Promise((resolve) => setTimeout(resolve, 50));
 }
 
@@ -133,12 +122,12 @@ describe('BasjooWidget has no degraded notice (#62 removed #44)', () => {
     await sendOne(widget);
 
     expectNoNotice();
-    // The answer itself is still rendered — the flag is simply dead.
+    // Ответ рендерится; флаги degraded игнорируются.
     const transcript = document.querySelector('.basjoo-messages')?.textContent || '';
     expect(transcript).toContain('Here is your answer.');
     expect(transcript).not.toContain('Quota reached');
     expect(transcript).not.toContain('fallback model');
-    // The retired model name is not echoed anywhere either.
+    // Имя fallback-модели нигде не светим.
     expect(transcript).not.toContain('cheap-fallback-model');
 
     widget.destroy();
@@ -185,7 +174,7 @@ describe('BasjooWidget has no degraded notice (#62 removed #44)', () => {
     const styles = document.querySelector('#basjoo-widget-styles')?.textContent || '';
     expect(styles).not.toBe('');
     expect(styles).not.toContain('.basjoo-degraded');
-    // The #60 notice is a separate feature and keeps its own (renamed) style.
+    // Notice #60 (scripted) — отдельная фича, свой класс.
     expect(styles).toContain('.basjoo-scripted');
 
     widget.destroy();

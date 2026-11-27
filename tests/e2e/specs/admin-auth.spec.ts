@@ -1,5 +1,5 @@
 /**
- * E2E smoke test: Admin login, token persistence, and token expiration.
+ * E2E smoke: логин админа, сохранение токена и истечение срока.
  *
  * @smoke
  */
@@ -10,7 +10,7 @@ const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'testpassword123';
 
 test.describe('Admin Authentication', () => {
   test.beforeEach(async ({ page }) => {
-    // Clear localStorage to start fresh
+    // Очистить localStorage для чистого старта
     await page.context().clearCookies();
     await page.context().clearPermissions();
   });
@@ -21,20 +21,20 @@ test.describe('Admin Authentication', () => {
     });
     await page.goto('/login');
 
-    // Login form inputs have no name attribute; use label text to find them
+    // У полей логина нет name — искать по тексту label
     await page.locator('input').first().fill(ADMIN_EMAIL);
     await page.locator('input').nth(1).fill(ADMIN_PASSWORD);
     await page.getByRole('button', { name: /login|登录|submit|提交/i }).click();
 
-    // Should leave the login page after successful login
+    // После успешного логина уйти со страницы входа
     await page.waitForLoadState('domcontentloaded');
     await expect(page).not.toHaveURL(/\/login/, { timeout: 15_000 });
 
-    // Token should be stored in localStorage
+    // Токен должен лежать в localStorage
     const token = await page.evaluate(() => localStorage.getItem('token'));
     expect(token).toBeTruthy();
 
-    // Admin info should be stored
+    // Данные админа должны сохраниться
     const admin = await page.evaluate(() => localStorage.getItem('admin'));
     expect(admin).toBeTruthy();
   });
@@ -43,7 +43,7 @@ test.describe('Admin Authentication', () => {
     await page.route('**/api/admin/login', async (route) => {
       await route.continue({ headers: { ...route.request().headers(), 'X-Forwarded-For': '203.0.113.12' } });
     });
-    // Login first
+    // Сначала залогиниться
     await page.goto('/login');
     await page.locator('input').first().fill(ADMIN_EMAIL);
     await page.locator('input').nth(1).fill(ADMIN_PASSWORD);
@@ -51,11 +51,11 @@ test.describe('Admin Authentication', () => {
     await page.waitForLoadState('domcontentloaded');
     await expect(page).not.toHaveURL(/\/login/, { timeout: 15_000 });
 
-    // Refresh the page
+    // Обновить страницу
     await page.reload();
     await page.waitForLoadState('domcontentloaded');
 
-    // Should still be logged in (not redirected to /login)
+    // Остаться залогиненным (без редиректа на /login)
     await expect(page).not.toHaveURL(/\/login$/, { timeout: 15_000 });
     const token = await page.evaluate(() => localStorage.getItem('token'));
     expect(token).toBeTruthy();
@@ -70,37 +70,37 @@ test.describe('Admin Authentication', () => {
     await page.locator('input').nth(1).fill('wrongpassword');
     await page.getByRole('button', { name: /login|登录|submit|提交/i }).click();
 
-    // Should show error message. The backend speaks one generic sentence for
-    // both "no such account" and "wrong password" (`邮箱或密码不正确` /
+    // Должно показаться сообщение об ошибке. Backend даёт одну общую фразу для
+    // «нет аккаунта» и «неверный пароль» (`邮箱或密码不正确` /
     // `Invalid email or password`), so the pattern must not look for the old
-    // enumerate-the-account copy.
+    // текста, раскрывающего аккаунт.
     await expect(
       page.getByText(/登录失败|不正確|不正确|invalid|incorrect|failed/i)
     ).toBeVisible({ timeout: 5_000 });
   });
 
   test('expired token triggers auto-logout', async ({ page }) => {
-    // Create an expired JWT token (exp in the past)
+    // Собрать просроченный JWT (exp в прошлом)
     const expiredPayload = { sub: '1', exp: Math.floor(Date.now() / 1000) - 100 };
     const header = Buffer.from('{"alg":"HS256","typ":"JWT"}').toString('base64url');
     const payload = Buffer.from(JSON.stringify(expiredPayload)).toString('base64url');
     const expiredToken = `${header}.${payload}.fakesignature`;
 
-    // Set expired token in localStorage
+    // Записать просроченный токен в localStorage
     await page.goto('/');
     await page.evaluate(({ token, admin }) => {
       localStorage.setItem('token', token);
       localStorage.setItem('admin', JSON.stringify(admin));
     }, { token: expiredToken, admin: { id: 1, email: ADMIN_EMAIL, name: 'Test' } });
 
-    // Reload page - AuthContext should detect expired token and logout
+    // Перезагрузка — AuthContext видит протухший токен и разлогинивает
     await page.reload();
     await page.waitForLoadState('domcontentloaded');
 
-    // Should be redirected to login
+    // Должен редиректнуть на login
     await expect(page).toHaveURL(/\/login/, { timeout: 5_000 });
 
-    // localStorage should be cleared
+    // localStorage должен очиститься
     const token = await page.evaluate(() => localStorage.getItem('token'));
     expect(token).toBeFalsy();
   });

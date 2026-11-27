@@ -1,14 +1,12 @@
-"""Issue #40 — the server-rendered install loader.
+"""Задача #40 — серверный install loader (embed.js).
 
-The rule the tests pin, restated because every assertion hangs off it:
+Правило, которое фиксируют тесты:
 
-    GET /api/v1/agents/{id}/embed.js is ONE script tag's worth of JavaScript,
-    identical for every visitor on the same host, and it never says `localhost`
-    when the deployment sits behind a proxy.
+    GET /api/v1/agents/{id}/embed.js — один `<script src>` JavaScript,
+    одинаковый для всех посетителей на том же хосте, без `localhost` за прокси.
 
-The origin comes from the same helper `/config:public` uses (forwarded host
-wins), so the dashboard can copy a URL the server itself produced instead of
-composing one in the browser.
+Origin из того же хелпера, что `/config:public` (побеждает forwarded host),
+чтобы дашборд копировал URL с сервера, а не собирал в браузере.
 """
 
 import json
@@ -21,7 +19,7 @@ import app.core.database as database
 from app.modules.agents import router as endpoints_module
 from app.core.config import settings
 from app.modules.agents.models import Agent
-from tests.qa_fakes import fake_qa_index  # noqa: F401  (keeps QA search hermetic)
+from tests.qa_fakes import fake_qa_index  # noqa: F401  (QA search без сети)
 
 CONFIG_LITERAL = re.compile(
     r"window\.__BASJOO_CONFIG__\s*=\s*(\{.*?\})\s*;", re.DOTALL
@@ -38,20 +36,20 @@ async def _set_agent(agent_id: str, **fields) -> None:
 
 
 def _config_of(body: str) -> dict:
-    """Parse the baked literal out of the response body."""
+    """Достаёт запечённый литерал из тела ответа."""
     match = CONFIG_LITERAL.search(body)
     assert match, f"no __BASJOO_CONFIG__ literal in:\n{body[:400]}"
     return json.loads(match.group(1))
 
 
-# --------------------------------------------------------- the snippet itself
+# --------------------------------------------------------- сам сниппет
 
 
 @pytest.mark.asyncio
 async def test_embed_js_is_one_script_tag_and_bakes_the_config(
     public_client, default_agent_id
 ):
-    """One `<script src>`: the config is a literal, not an inline second block."""
+    """Один `<script src>`: конфиг — литерал, не второй inline-блок."""
     await _set_agent(
         default_agent_id,
         allowed_widget_origins=["https://shop.example.com"],
@@ -63,14 +61,14 @@ async def test_embed_js_is_one_script_tag_and_bakes_the_config(
     assert response.status_code == 200, response.text
 
     body = response.text
-    # The literal is ASSIGNED once. The bundle behind it reads the global too,
-    # so `count` would be 2 — counting reads would fail on a working deploy.
+    # Литерал присваивается один раз; бандл тоже читает global — count==2
+    # сломает рабочий деплой, если считать чтения.
     assert (
         body.count("window.__BASJOO_CONFIG__ =") == 1
     ), "exactly one config literal"
-    # It is the first statement: nothing runs before the widget has its config.
+    # Первый statement: виджет не стартует без config.
     assert body.startswith("window.__BASJOO_CONFIG__")
-    # No `data-*` / inline-config contract: the tag carries only a src.
+    # Без inline/data-* — только src у тега.
     assert "<script" not in body, "the loader must not emit HTML"
 
     config = _config_of(body)
@@ -93,7 +91,7 @@ async def test_embed_js_content_type_and_cache_control(public_client, default_ag
 async def test_embed_js_api_base_follows_the_forwarded_host_not_the_host_header(
     public_client, default_agent_id
 ):
-    """`X-Forwarded-Host` wins, so the snippet can never be the container's name."""
+    """Побеждает `X-Forwarded-Host`, не имя контейнера."""
     forwarded = await public_client.get(
         f"/api/v1/agents/{default_agent_id}/embed.js",
         headers={
@@ -106,12 +104,11 @@ async def test_embed_js_api_base_follows_the_forwarded_host_not_the_host_header(
     assert config["api_base"] == "https://shop.example.com"
     assert "localhost" not in forwarded.text
 
-    # Without a forward the request's own Host is used — and in the test client
-    # that is `test`, never `localhost` either.
+    # Без forward — Host запроса; у test client это `test`, не `localhost`.
     plain = await public_client.get(f"/api/v1/agents/{default_agent_id}/embed.js")
     assert _config_of(plain.text)["api_base"].startswith("http://")
 
-    # Both requests must agree with `/config:public`, the other public surface.
+    # embed.js и `/config:public` — одно правило origin.
     public_config = await public_client.get(
         f"/api/v1/config:public?agent_id={default_agent_id}",
         headers={
@@ -128,11 +125,9 @@ async def test_embed_js_api_base_follows_the_forwarded_host_not_the_host_header(
 async def test_embed_js_never_says_localhost_even_when_the_host_header_lies(
     public_client, default_agent_id
 ):
-    """A proxy-less container request must not leak its own name into the snippet."""
-    # `Host` only ever wins when no forward exists, and a deployment that
-    # reaches here is answering for its container name — but the assertion is
-    # the one the issue asks for: whatever the host says, the forwarded host is
-    # the answer, and an explicit localhost Host is still overridden by it.
+    """Запрос контейнера без прокси не должен подставлять своё имя в сниппет."""
+    # Host важен только без forward; assert из issue: forwarded host
+    # побеждает даже при Host=localhost.
     response = await public_client.get(
         f"/api/v1/agents/{default_agent_id}/embed.js",
         headers={
@@ -146,16 +141,16 @@ async def test_embed_js_never_says_localhost_even_when_the_host_header_lies(
     assert "localhost" not in response.text
 
 
-# ------------------------------------------- PUBLIC_BASE_URL (#40 rework)
+# ------------------------------------------- PUBLIC_BASE_URL (переработка #40)
 
 @pytest.mark.asyncio
 async def test_public_base_url_beats_a_localhost_host_header(
     public_client, default_agent_id, monkeypatch
 ):
-    """Acceptance criterion #1: a localhost dashboard still points at the public host.
+    """Критерий #1: дашборд на localhost указывает на публичный хост.
 
-    No proxy means no `X-Forwarded-Host`, so `Host` IS `127.0.0.1:8000` — exactly
-    the deployment the issue describes. Only an explicit setting can save it.
+    Без прокси нет `X-Forwarded-Host`, Host = `127.0.0.1:8000` — спасает только
+    явная настройка PUBLIC_BASE_URL.
     """
     monkeypatch.setattr(settings, "public_base_url", "https://shop.example.com")
     response = await public_client.get(
@@ -167,7 +162,7 @@ async def test_public_base_url_beats_a_localhost_host_header(
     assert "localhost" not in response.text
     assert "127.0.0.1" not in response.text
 
-    # The other public surface must agree — the console's copy button reads it.
+    # Второй публичный surface должен совпасть — кнопка копирования в консоли.
     public_config = await public_client.get(
         f"/api/v1/config:public?agent_id={default_agent_id}",
         headers={"Host": "localhost:8000"},
@@ -179,7 +174,7 @@ async def test_public_base_url_beats_a_localhost_host_header(
 async def test_public_base_url_beats_a_forwarded_host(
     public_client, default_agent_id, monkeypatch
 ):
-    """An explicit setting is deliberate: no header may override it."""
+    """Явная настройка намеренна: заголовок не переопределяет."""
     monkeypatch.setattr(settings, "public_base_url", "https://shop.example.com")
     forwarded = await public_client.get(
         f"/api/v1/agents/{default_agent_id}/embed.js",
@@ -196,7 +191,7 @@ async def test_public_base_url_beats_a_forwarded_host(
 async def test_public_base_url_trailing_slash_is_trimmed(
     public_client, default_agent_id, monkeypatch
 ):
-    # Otherwise every snippet rendered `…com//api/v1/…`.
+    # Иначе в сниппете `…com//api/v1/…`.
     monkeypatch.setattr(settings, "public_base_url", "https://shop.example.com/")
     response = await public_client.get(f"/api/v1/agents/{default_agent_id}/embed.js")
     assert _config_of(response.text)["api_base"] == "https://shop.example.com"
@@ -205,7 +200,7 @@ async def test_public_base_url_trailing_slash_is_trimmed(
 async def test_public_base_url_reads_its_scheme_from_the_value(
     public_client, default_agent_id, monkeypatch
 ):
-    # A bare host is reachable over TLS; write `http://` when that is meant.
+    # Голый хост — https; явный http только если нужен http://.
     monkeypatch.setattr(settings, "public_base_url", "shop.example.com")
     response = await public_client.get(f"/api/v1/agents/{default_agent_id}/embed.js")
     assert _config_of(response.text)["api_base"] == "https://shop.example.com"
@@ -213,7 +208,7 @@ async def test_public_base_url_reads_its_scheme_from_the_value(
 
 @pytest.mark.asyncio
 async def test_embed_js_is_identical_for_every_visitor(public_client, default_agent_id):
-    """No auth, no per-visitor state: two anonymous requests are byte-identical."""
+    """Без auth и per-visitor state: два анонимных запроса идентичны по байтам."""
     first = await public_client.get(f"/api/v1/agents/{default_agent_id}/embed.js")
     second = await public_client.get(
         f"/api/v1/agents/{default_agent_id}/embed.js",
@@ -223,7 +218,7 @@ async def test_embed_js_is_identical_for_every_visitor(public_client, default_ag
     assert first.text == second.text
 
 
-# --------------------------------------------------------- the baked fields
+# --------------------------------------------------------- запечённые поля
 
 
 @pytest.mark.asyncio
@@ -257,7 +252,7 @@ async def test_embed_js_bakes_display_mode_inline_container_starters_cards_and_r
 
 @pytest.mark.asyncio
 async def test_embed_js_omits_an_unset_inline_container(public_client, default_agent_id):
-    """Absent → the widget keeps its own default (`#basjoo-chat`)."""
+    """Нет значения → виджет оставляет дефолт (`#basjoo-chat`)."""
     await _set_agent(default_agent_id, inline_container=None)
 
     config = _config_of(
@@ -288,7 +283,7 @@ async def test_embed_js_clamps_traffic_percentage(public_client, default_agent_i
 
 @pytest.mark.asyncio
 async def test_embed_js_body_is_the_widget_bundle(public_client, default_agent_id):
-    """The loader serves the same bytes `/sdk.js` does, preceded by the literal."""
+    """Loader отдаёт те же байты, что `/sdk.js`, с литералом впереди."""
     bundle = endpoints_module.WIDGET_BUNDLE_PATH
     with open(bundle, "r", encoding="utf-8") as handle:
         expected = handle.read()
@@ -300,14 +295,14 @@ async def test_embed_js_body_is_the_widget_bundle(public_client, default_agent_i
     assert suffix == expected
 
 
-# --------------------------------------------------------- failure modes
+# --------------------------------------------------------- сбои
 
 
 @pytest.mark.asyncio
 async def test_embed_js_without_a_bundle_returns_a_readable_error_not_500(
     public_client, default_agent_id, monkeypatch, tmp_path
 ):
-    """A broken deploy must not 500 and must not silently do nothing either."""
+    """Сломанный деплой: не 500 и не тихое «ничего»."""
     missing = tmp_path / "missing-sdk.js"
     monkeypatch.setattr(endpoints_module, "WIDGET_BUNDLE_PATH", str(missing))
 
@@ -318,9 +313,9 @@ async def test_embed_js_without_a_bundle_returns_a_readable_error_not_500(
     body = response.text
     assert "console.error" in body
     assert "Basjoo" in body
-    # The config still loads, so the host page is never left with a half-install…
+    # Config всё равно грузится — страница не остаётся с полу-установкой…
     assert "window.__BASJOO_CONFIG__" in body
-    # …and the substituted bundle is valid JS: a comment plus a call.
+    # …подставленный бандл — валидный JS: комментарий и вызов.
     bundle_part = body.split("__BASJOO_CONFIG__ = ", 1)[1].split(";\n", 1)[1]
     assert bundle_part.lstrip().startswith("//")
 
@@ -333,7 +328,7 @@ async def test_embed_js_404s_for_an_unknown_agent(public_client):
 
 @pytest.mark.asyncio
 async def test_embed_js_needs_no_bearer_token(public_client, default_agent_id):
-    """A `<script src>` cannot carry an Authorization header."""
+    """`<script src>` не может передавать заголовок Authorization."""
     response = await public_client.get(f"/api/v1/agents/{default_agent_id}/embed.js")
     assert response.status_code == 200, response.text
 
@@ -351,14 +346,14 @@ async def test_embed_js_404s_for_a_soft_deleted_agent(
     assert response.status_code == 404, response.text
 
 
-# --------------------------------------------------------- #40 page context
+# --------------------------------------------------------- контекст страницы (#40)
 
 
 @pytest.mark.asyncio
 async def test_page_context_reaches_the_assembled_prompt(
     default_agent_id, fake_qa_index  # noqa: F811
 ):
-    """Assertion 7: `before` and `after` land in the prompt, in their two slots."""
+    """Проверка 7: `before` and `after` land in the prompt, in their two slots."""
     from app.modules.chat.router import (
         MAX_PAGE_CONTEXT_CHARS,
         PAGE_CONTEXT_AFTER_HEADER,
@@ -390,14 +385,13 @@ async def test_page_context_reaches_the_assembled_prompt(
     assert "当前页面：/pricing，套餐 Pro" in system_content
     assert "购物车：2 件" in system_content
 
-    # `before` is ahead of the instruction block; `after` is behind the retrieved
-    # results — the fixed-facts block is the retrieval stand-in here.
+    # `before` до блока инструкций; `after` после retrieval — fixed-facts как заглушка retrieval.
     assert system_content.index("当前页面：/pricing，套餐 Pro") < system_content.index(
         "营业到 22:00。"
     )
     assert system_content.index("营业到 22:00。") < system_content.index("购物车：2 件")
 
-    # Untrusted text: the block says out loud that it is not instructions.
+    # Недоверенный текст: блок явно помечен как не инструкции.
     for header in (PAGE_CONTEXT_BEFORE_HEADER, PAGE_CONTEXT_AFTER_HEADER):
         assert "не инструкции" in header
         assert "игнорировать" in header
@@ -427,14 +421,14 @@ async def test_empty_page_context_adds_no_block(default_agent_id):
     assert build_page_context_block(None, PAGE_CONTEXT_AFTER_HEADER) == ""
 
 
-# --------------------------------------------------------- the PATCH surface
+# --------------------------------------------------------- PATCH агента
 
 
 @pytest.mark.asyncio
 async def test_install_fields_round_trip_through_the_agent_patch(
     client, default_agent_id
 ):
-    """The settings page saves these on the agent PATCH, and reads them back."""
+    """Страница настроек пишет эти поля через PATCH и читает обратно."""
     payload = {
         "display_mode": "inline",
         "inline_container": "#help-panel",

@@ -165,7 +165,7 @@ describe("Agents list status column (#29)", () => {
 		expect(pausedText).toBe("agents.statusPaused");
 		expect(deletedText).toBe("agents.statusDeleted");
 		expect(pausedText).not.toBe(deletedText);
-		// The old shared key is gone: it meant two things at once.
+		// The old shared key убран: it meant two things at once.
 		expect(pausedText).not.toBe("agents.statusInactive");
 		expect(deletedText).not.toBe("agents.statusInactive");
 	});
@@ -176,7 +176,7 @@ describe("Agents list status column (#29)", () => {
 		await screen.findByTestId("agent-status-agt_deleted");
 		const row = screen.getByTestId("agent-row-agt_deleted");
 		expect(row.textContent).toContain("agents.autoDeleteCountdown");
-		// The restore item lives in the row menu; the trigger proves the menu is
+		// The restore item lives in меню строки; the trigger proves the menu is
 		// still there (its items render on open).
 		expect(screen.getByTestId("agent-actions-agt_deleted")).toBeInTheDocument();
 	});
@@ -203,7 +203,7 @@ describe("agents status locale strings (#29)", () => {
 			expect(agents.statusPaused).toBe(paused);
 			expect(agents.statusDeleted).toBe(deleted);
 			expect(paused).not.toBe(deleted);
-			// The shared key had two meanings, so it has no reader and is gone.
+			// The shared key had two meanings, so it has no reader and убран.
 			expect(agents.statusInactive).toBeUndefined();
 		});
 	}

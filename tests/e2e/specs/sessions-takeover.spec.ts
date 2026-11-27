@@ -19,11 +19,11 @@ import {
 test.describe('Admin Sessions Takeover', () => {
   test('full takeover chain via API', async ({ request }) => {
     test.setTimeout(120_000);
-    // 1. Login as admin using shared helper
+    // 1. Login as admin общий хелпер
     const token = await loginByApi(request);
     const authHeaders = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
 
-    // 2. Get default agent using shared helper
+    // 2. Получить дефолтного агента общий хелпер
     const agent = await getDefaultAgent(request, token);
 
     await request.put(`${API_BASE}/api/v1/agent?agent_id=${agent.id}`, {
@@ -31,7 +31,7 @@ test.describe('Admin Sessions Takeover', () => {
       data: { allowed_widget_origins: [] },
     });
 
-    // 3. Simulate a visitor chat (creates a session). The stream endpoint is the
+    // 3. Симулировать чат посетителя (creates a session). The stream endpoint is the
     //    only one that survives a slow first token; a client cannot predict the
     //    server-minted session id, so read it from the SSE `done` event.
     const chatRes = await request.post(`${API_BASE}/api/v1/chat/stream`, {
@@ -51,7 +51,7 @@ test.describe('Admin Sessions Takeover', () => {
     const sessionId = done!.session_id as string;
     expect(sessionId).toBeTruthy();
 
-    // 4. Admin views sessions list. The endpoint sorts oldest first, so use a
+    // 4. Админ смотрит список сессий. The endpoint sorts oldest first, so use a
     // wider limit to find this freshly-created session in reused E2E databases.
     const sessionsRes = await request.get(
       `${API_BASE}/api/v1/admin/sessions?skip=0&limit=100&agent_id=${agent.id}`,
@@ -65,7 +65,7 @@ test.describe('Admin Sessions Takeover', () => {
     const session = sessionsData.items.find((s: any) => s.session_id === sessionId);
     expect(session).toBeTruthy();
 
-    // 5. Admin takes over the session
+    // 5. Админ перехватывает сессию
     const takeoverRes = await request.post(
       `${API_BASE}/api/v1/admin/sessions/${session.id}/takeover`,
       { headers: authHeaders },
@@ -79,7 +79,7 @@ test.describe('Admin Sessions Takeover', () => {
     expect(takeover.session?.status).toBe('taken_over');
     expect(takeover.session?.mode).toBe('human');
 
-    // 6. Admin sends human reply
+    // 6. Админ шлёт ответ человека
     const sendRes = await request.post(`${API_BASE}/api/v1/admin/sessions/send`, {
       headers: authHeaders,
       data: {
@@ -89,7 +89,7 @@ test.describe('Admin Sessions Takeover', () => {
     });
     expect([200, 201]).toContain(sendRes.status());
 
-    // 7. Visitor (public client) polls for assistant messages. The endpoint
+    // 7. Посетитель poll'ит сообщения ассистента. The endpoint
     //    requires the session's own visitor id, exactly like the widget does.
     const messagesRes = await request.get(
       `${API_BASE}/api/v1/chat/messages?session_id=${sessionId}&visitor_id=e2e-visitor&role=assistant`,
@@ -97,7 +97,7 @@ test.describe('Admin Sessions Takeover', () => {
     const messages = await messagesRes.json();
     expect(Array.isArray(messages)).toBe(true);
 
-    // Should contain the human reply, authored by the operator (not the AI).
+    // Должен содержать ответ оператора, authored by the operator (not the AI).
     const hasHumanReply = messages.some((m: any) =>
       m.content?.includes('human agent') && m.sender_type === 'human',
     );
@@ -108,11 +108,11 @@ test.describe('Admin Sessions Takeover', () => {
     // A live provider's first token can take ~60 s; the stream endpoint keeps the
     // socket alive, the blocking one trips the 30 s per-test timeout.
     test.setTimeout(120_000);
-    // 1. Create a visitor session via API first using shared helpers
+    // 1. Сначала создать сессию посетителя через API общий хелперs
     const token = await loginByApi(request);
     const authHeaders = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
 
-    // Get default agent using shared helper
+    // Get default agent общий хелпер
     const agent = await getDefaultAgent(request, token);
 
     await request.put(`${API_BASE}/api/v1/agent?agent_id=${agent.id}`, {
@@ -139,15 +139,15 @@ test.describe('Admin Sessions Takeover', () => {
     const sessionId = done!.session_id as string;
     expect(sessionId).toBeTruthy();
 
-    // 2. Login to admin dashboard using shared helper
+    // 2. Login to admin dashboard общий хелпер
     await adminLogin(page);
 
-    // 3. Navigate to agent-scoped sessions page
+    // 3. Открыть agent-scoped sessions
     await page.goto(agentRoute(agent.id, 'sessions'));
     await page.waitForLoadState('domcontentloaded');
     await expect(page).toHaveURL(`/agents/${agent.id}/sessions`);
 
-    // 4. Verify session appears in the admin list by checking via API
+    // 4. Проверить сессию в списке админки by checking via API
     const sessionsRes = await request.get(
       `${API_BASE}/api/v1/admin/sessions?skip=0&limit=100&agent_id=${agent.id}`,
       { headers: authHeaders },
@@ -157,7 +157,7 @@ test.describe('Admin Sessions Takeover', () => {
     expect(sessionsData.items.length).toBeGreaterThanOrEqual(1);
     expect(sessionsData.items.some((s) => s.session_id === sessionId)).toBe(true);
 
-    // 5. Verify sessions page renders content with bilingual assertions
+    // 5. Проверить рендер sessions с двуязычными assert'ами
     await expect(page.getByRole('heading', { name: /会话中心|Sessions Center/i })).toBeVisible({ timeout: 10_000 });
     await expect(page.getByText(new RegExp(`会话 #${sessionId}|Session #${sessionId}`))).toBeVisible({ timeout: 10_000 });
   });

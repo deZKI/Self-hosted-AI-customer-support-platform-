@@ -1,18 +1,6 @@
 /**
- * #71/#75 — an attachment upload must not outlive the conversation it started in.
- *
- * Defect: an upload POST is async. If the visitor resets the conversation
- * (New chat / End chat / identity change) while the POST is outstanding, the
- * late response used to be applied to whatever conversation existed when it
- * landed — adopting the closed session (the request carried it) or pushing a
- * chip into the fresh one. The stale turn then referenced ids that belong to a
- * different session, or resurrected a session the operator closed.
- *
- * Fix: every upload batch captures the conversation epoch when it is picked;
- * a reset bumps the epoch, so a late response is discarded (success OR
- * failure) instead of adopting or contaminating the new conversation.
- *
- * `fetch` is stubbed: what is pinned here is the widget's own client contract.
+ * #71/#75 — upload не переживает сброс диалога (New/End chat, смена identity).
+ * Эпоха диалога при pick; reset увеличивает эпоху — поздний ответ отбрасывается.
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
@@ -77,12 +65,7 @@ function sseResponse(events: string[]): Response {
 	} as unknown as Response;
 }
 
-/**
- * Stub fetch. The attachment POST echoes the `session_id` it was given (the
- * widget always sends the current one when it has a session) and returns it in
- * the payload — exactly the shape that used to be adopted after a reset.
- * `uploadDelayMs` keeps the POST outstanding so a reset can overlap it.
- */
+/** Заглушка fetch: эхо `session_id`; `uploadDelayMs` — reset поверх in-flight POST. */
 function installFetch(options: { uploadDelayMs?: number; uploadStatus?: number; uploadDetail?: string; jsonDelayMs?: number; hangFirstUpload?: boolean; stallBodyUntilAbort?: boolean } = {}) {
 	const calls: Call[] = [];
 	const { uploadDelayMs = 0, uploadStatus = 200, uploadDetail = 'rejected', jsonDelayMs = 0, hangFirstUpload = false, stallBodyUntilAbort = false } = options;
@@ -103,9 +86,7 @@ function installFetch(options: { uploadDelayMs?: number; uploadStatus?: number; 
 		if (url.includes('/api/v1/config:public')) return jsonResponse(CONFIG);
 		if (url.includes('/api/v1/chat/attachments')) {
 			uploadHits += 1;
-			// The first upload resolves its headers immediately but never settles
-			// its body on its own; only aborting the request rejects `json()`,
-			// exactly like a real fetch body cancelled after the response head.
+			// Заголовки пришли, `json()` завис — отмена только через abort (как у fetch).
 			if (stallBodyUntilAbort && uploadHits === 1) {
 				return {
 					ok: true,
@@ -122,8 +103,7 @@ function installFetch(options: { uploadDelayMs?: number; uploadStatus?: number; 
 					text: async () => '',
 				} as unknown as Response;
 			}
-			// The first upload never settles on its own; it only rejects when
-			// aborted, mirroring real fetch under an AbortSignal.
+			// Первый upload не завершается сам — только reject по AbortSignal.
 			if (hangFirstUpload && uploadHits === 1) {
 				return await new Promise<Response>((_resolve, reject) => {
 					init?.signal?.addEventListener('abort', () => {
@@ -251,14 +231,14 @@ describe('BasjooWidget stale uploads across a conversation reset (#71/#75)', () 
 		expect(widget.sessionId).toBeNull();
 		expect(window.localStorage.getItem('basjoo_session_agent-1')).toBeNull();
 
-		// Let the stale upload settle against the now-reset conversation.
+		// Дождаться «запоздалого» upload после reset.
 		await new Promise((resolve) => setTimeout(resolve, 150));
 
 		expect(widget.sessionId, 'the old session must never be adopted again').toBeNull();
 		expect(window.localStorage.getItem('basjoo_session_agent-1')).toBeNull();
 		expect(chips(), 'no chip may contaminate the new conversation').toHaveLength(0);
 
-		// A fresh turn is a fresh session and carries no stale attachment id.
+		// Новый ход — новая session, без чужих attachment_ids.
 		await sendOne('second turn');
 		const streams = streamCalls(calls);
 		expect(streams).toHaveLength(2);
@@ -297,8 +277,7 @@ describe('BasjooWidget stale uploads across a conversation reset (#71/#75)', () 
 		await widget.init();
 		await sendOne('first turn');
 
-		// Two overlapping batches; the chain serializes them. The reset must
-		// invalidate the queued one too, not only the in-flight one.
+		// Reset отменяет и queued batch, не только in-flight.
 		pick([makeFile('a.txt')]);
 		pick([makeFile('b.txt')]);
 		await new Promise((resolve) => setTimeout(resolve, 5));
@@ -315,9 +294,7 @@ describe('BasjooWidget stale uploads across a conversation reset (#71/#75)', () 
 	});
 
 	it('silently discards a failed stale upload after a reset', async () => {
-		// The route refuses the upload, but it is refused *after* the visitor
-		// reset: the rejection belongs to the old conversation, so it must not
-		// surface an error banner on the new one.
+		// 403 пришёл после reset — баннер на новом диалоге не показываем.
 		installFetch({ uploadDelayMs: 60, uploadStatus: 413 });
 		const widget = makeWidget('en-US');
 		await widget.init();
@@ -356,9 +333,7 @@ describe('BasjooWidget stale uploads across a conversation reset (#71/#75)', () 
 	});
 
 	it('does not surface a stale 403 identity_mismatch that lands after a reset', async () => {
-		// The 403 was answered against the old conversation, and the visitor has
-		// already left it. Its identity sentence must not appear on the new chat,
-		// nor fall through to the generic "upload failed" banner.
+		// Текст 403 старого диалога не должен всплыть на новом (ни generic upload failed).
 		installFetch({ uploadDelayMs: 60, uploadStatus: 403, uploadDetail: 'identity_mismatch' });
 		const widget = makeWidget('en-US');
 		await widget.init();
@@ -379,16 +354,14 @@ describe('BasjooWidget stale uploads across a conversation reset (#71/#75)', () 
 	});
 
 	it('does not surface a 403 identity_mismatch that is still parsing when the reset happens', async () => {
-		// The fetch has resolved but `response.json()` has not. A reset inside
-		// that window must beat the identity sentence, or it lands on the new
-		// chat even though the check already ran once before parsing began.
+		// Между headers и `json()` — reset должен выиграть у разбора ошибки.
 		installFetch({ uploadStatus: 403, uploadDetail: 'identity_mismatch', jsonDelayMs: 60 });
 		const widget = makeWidget('en-US');
 		await widget.init();
 		await sendOne('first turn');
 
 		pick([makeFile('stale.txt')]);
-		// The rejection is being parsed now; reset in the middle of it.
+		// Reset посреди парсинга тела ответа.
 		await new Promise((resolve) => setTimeout(resolve, 10));
 
 		menuToggle().click();
@@ -403,9 +376,7 @@ describe('BasjooWidget stale uploads across a conversation reset (#71/#75)', () 
 	});
 
 	it('unblocks a new upload after a reset instead of waiting on the stale request', async () => {
-		// The old upload never settles on its own. Without aborting it, the
-		// serialized chain waits forever, so the fresh conversation's pick never
-		// uploads and the attach button stays disabled. The reset must cancel it.
+		// Без abort цепочка upload зависает — reset обязан отменить старый запрос.
 		installFetch({ hangFirstUpload: true });
 		const widget = makeWidget('en-US');
 		await widget.init();
@@ -430,18 +401,15 @@ describe('BasjooWidget stale uploads across a conversation reset (#71/#75)', () 
 	});
 
 	it('aborts an upload body stalled after its headers, so the next upload and send run', async () => {
-		// `fetch` resolves (headers are in) but `response.json()` never settles
-		// unless the request is aborted. The old code cleared the abort controller
-		// at the header boundary, so a reset could not cancel the body: the
-		// serialized chain never drained, `uploadsInFlight` stayed positive, and
-		// the composer stayed disabled for the rest of the conversation.
+		// Регрессия: abort сбрасывали на границе headers — reset не гасил body,
+		// цепочка и composer оставались заблокированы.
 		const calls = installFetch({ stallBodyUntilAbort: true });
 		const widget = makeWidget('en-US');
 		await widget.init();
 		await sendOne('first turn');
 
 		pick([makeFile('stale.txt')]);
-		// Let the headers resolve; the body is now stalled in response.json().
+		// Заголовки есть, тело застряло в `response.json()`.
 		await new Promise((resolve) => setTimeout(resolve, 20));
 
 		menuToggle().click();

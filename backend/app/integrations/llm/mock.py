@@ -1,4 +1,4 @@
-"""Mock LLM provider for automated tests and demos."""
+"""Mock LLM-провайдер для автотестов и демо."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ logger = logging.getLogger(__name__)
 
 
 class MockProvider(BaseLLMService):
-    """Deterministic responses — never used as a silent production fallback."""
+    """Детерминированные ответы — не тихий prod fallback."""
 
     def __init__(self, model: str = "mock-model"):
         super().__init__(model=model)

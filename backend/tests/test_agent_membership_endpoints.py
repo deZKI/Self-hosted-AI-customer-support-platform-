@@ -20,7 +20,7 @@ async def test_support_denied_on_agent_endpoints(support_client, default_agent_i
 
 @pytest.mark.asyncio
 async def test_role_downgrade_deletes_all_agent_members(client, setup_test_db):
-    """When super_admin is downgraded to admin, ALL AgentMember records should be deleted."""
+    """При понижении super_admin до admin удаляются ВСЕ AgentMember."""
     from app.modules.users.models import AdminUser
     from app.modules.agents.models import Agent, AgentMember
     from app.modules.workspaces.models import Workspace, WorkspaceQuota
@@ -129,7 +129,7 @@ async def test_role_downgrade_deletes_all_agent_members(client, setup_test_db):
 
 @pytest.mark.asyncio
 async def test_super_admin_create_agent_no_membership(client, setup_test_db):
-    """Super admin creating an agent should NOT automatically create AgentMember."""
+    """super_admin при создании агента НЕ должен автоматически создавать AgentMember."""
     from app.modules.users.models import AdminUser
     from app.modules.agents.models import Agent, AgentMember
     import app.core.database as database

@@ -22,7 +22,7 @@ import {
 } from "../fixtures/e2e-context";
 import { readFileSync } from "fs";
 
-// ── helpers ──────────────────────────────────────────────────────────
+// ── хелперы ──────────────────────────────────────────────────────────
 
 
 interface FileItem {
@@ -73,7 +73,7 @@ function makePdf(text: string): Buffer {
 
 /** Minimal valid DOCX (ZIP with required XML parts) */
 function makeDocx(text: string): Buffer {
-	// Build a minimal DOCX ZIP in memory
+	// Собираем минимальный DOCX ZIP в памяти
 	const encoder = new TextEncoder();
 
 	const contentTypeXml =
@@ -131,7 +131,7 @@ function buildZip(files: [string, Uint8Array][]): Buffer {
 
 	for (const [name, data] of files) {
 		const nameBytes = encoder.encode(name);
-		// Local file header
+		// Local file header ZIP ZIP ZIP ZIP
 		const localHeader = Buffer.alloc(30 + nameBytes.length);
 		localHeader.writeUInt32LE(0x04034b50, 0); // signature
 		localHeader.writeUInt16LE(20, 4); // version needed
@@ -149,7 +149,7 @@ function buildZip(files: [string, Uint8Array][]): Buffer {
 		chunks.push(Buffer.from(nameBytes));
 		chunks.push(Buffer.from(data));
 
-		// Central directory entry
+		// Запись central directory
 		const dirEntry = Buffer.alloc(46 + nameBytes.length);
 		dirEntry.writeUInt32LE(0x02014b50, 0); // signature
 		dirEntry.writeUInt16LE(20, 4); // version made by
@@ -197,7 +197,7 @@ function makeFile(filename: string, content: Buffer, mime: string) {
 }
 
 async function kbSetup(request: any, agentId: string, token: string) {
-	// KB lifecycle is decoupled: create (or reuse) a KB and bind it explicitly.
+	// Жизненный цикл БЗ отвязан: create (or reuse) a KB and bind it explicitly.
 	const kbId = await ensureBoundKb(request, agentId);
 	if (!kbId) throw new Error("KB setup failed: no kb_id");
 }
@@ -263,8 +263,8 @@ async function uploadFiles(
 		return { httpStatus, data };
 	}
 
-	// Multiple files — construct raw multipart/form-data body
-	// (Playwright's multipart option doesn't support arrays for the same field name)
+	// Несколько файлов — сырой multipart/form-data body
+	// (Playwright's multipart option не поддерживает массивы для одного имени поля)
 	const boundary = `----FormBoundary${Date.now()}${Math.random().toString(36).slice(2, 8)}`;
 	const CRLF = "\r\n";
 	const parts: Buffer[] = [];
@@ -315,8 +315,8 @@ async function waitForStatus(
 		: [expectedStatus];
 	let lastFile: FileItem | undefined;
 
-	// Poll until file reaches any of the expected statuses.
-	// Return the status string when matched (truthy), or "" when not (falsy).
+	// Poll, пока файл не достигнет any of the expected statuses.
+	// Возвращаем строку статуса при совпадении (truthy), or "" when not (falsy).
 	await expect
 		.poll(
 			async () => {
@@ -332,7 +332,7 @@ async function waitForStatus(
 	return lastFile!;
 }
 
-// ── tests ────────────────────────────────────────────────────────────
+// ── тесты ────────────────────────────────────────────────────────────
 
 test.describe("File Upload — Format Coverage", () => {
 	let agentId: string;
@@ -504,7 +504,7 @@ test.describe("File Upload — Batch Upload", () => {
 		expect(res.data.uploaded).toBe(5);
 		expect(res.data.failed).toBe(0);
 
-		// Wait for all to reach ready
+		// Дождаться ready у всех
 		for (const f of files) {
 			const file = await waitForStatus(request, agentId, token, f.name);
 			expect(file.status).toBe("ready");
@@ -523,7 +523,7 @@ test.describe("File Upload — Batch Upload", () => {
 		);
 
 		const res = await uploadFiles(request, agentId, token, files);
-		// May be rejected outright or only 5 accepted
+		// Могут отклонить или принять только 5
 		if (res.httpStatus === 200) {
 			expect(res.data.uploaded).toBeLessThanOrEqual(5);
 			expect(res.data.failed).toBeGreaterThanOrEqual(0);
@@ -591,8 +591,8 @@ test.describe("File Upload — Edge Cases", () => {
 			makeFile(name, Buffer.alloc(0), "text/plain"),
 		]);
 		expect(res.httpStatus).toBe(200);
-		// Empty file may be accepted but may fail processing, or be rejected
-		// Either outcome is acceptable; we just need no crash/500
+		// Пустой файл могут принять but may fail processing, or be rejected
+		// Любой исход допустим; главное — без падения/500
 		if (res.data.uploaded > 0) {
 			// If accepted, wait and check state
 			await new Promise((r) => setTimeout(r, 5000));
@@ -604,7 +604,7 @@ test.describe("File Upload — Edge Cases", () => {
 		const res = await uploadFiles(request, agentId, token, [
 			makeFile(name, Buffer.from("no extension file"), "text/plain"),
 		]);
-		// Should be rejected since no extension to validate
+		// Должны отклонить без расширения to validate
 		if (res.httpStatus === 200) {
 			expect(res.data.failed).toBe(1);
 		}
@@ -641,7 +641,7 @@ test.describe("File Upload — Edge Cases", () => {
 		test.setTimeout(120_000);
 		const name = `dup-${Date.now()}.txt`;
 
-		// First upload
+		// Первая загрузка
 		const res1 = await uploadFiles(request, agentId, token, [
 			makeFile(name, Buffer.from("first upload"), "text/plain"),
 		]);
@@ -650,19 +650,19 @@ test.describe("File Upload — Edge Cases", () => {
 
 		await waitForStatus(request, agentId, token, name);
 
-		// Second upload with same name
+		// Вторая загрузка с тем же именем
 		const res2 = await uploadFiles(request, agentId, token, [
 			makeFile(name, Buffer.from("second upload"), "text/plain"),
 		]);
 		// May be accepted (overwrites/replaces) or rejected (duplicate)
-		// Either is acceptable; we just need no crash
+		// Either is acceptable; главное — без падения
 		expect([200, 400, 409]).toContain(res2.httpStatus);
 	});
 
 	test("oversized file (>20 MB) — rejected", async ({ request }) => {
 		test.setTimeout(30_000);
 		const name = uniqueName("oversized", "txt");
-		// Create buffer slightly over 20 MB
+		// Буфер чуть больше 20 МБ
 		const size = 21 * 1024 * 1024;
 		const buf = Buffer.alloc(size, 65); // Fill with 'A'
 		buf.write("START", 0);
@@ -676,8 +676,8 @@ test.describe("File Upload — Edge Cases", () => {
 			},
 		);
 
-		// Expect rejection — 413 (Payload Too Large) or 400 or 422
-		// nginx may reject before backend, or backend handles it
+		// Ожидаем отказ — 413 (Payload Too Large) or 400 or 422
+		// nginx может отрезать до backend, or backend handles it
 		if (res.status() === 200) {
 			const data: UploadResult = await res.json();
 			expect(data.failed).toBe(1);
@@ -798,7 +798,7 @@ test.describe("File Upload — API Operations", () => {
 			makeFile(names[2], Buffer.from("<p>clear3</p>"), "text/html"),
 		]);
 
-		// Wait for all ready
+		// Дождаться ready
 		for (const n of names) {
 			await waitForStatus(request, agentId, token, n);
 		}
@@ -806,7 +806,7 @@ test.describe("File Upload — API Operations", () => {
 		const before = await listFiles(request, agentId, token);
 		expect(before.length).toBeGreaterThanOrEqual(3);
 
-		// Clear all
+		// Очистить всё
 		const kbId = await resolveKbId(request, agentId, token);
 		const clearRes = await request.post(
 			`${API_BASE}/api/v1/knowledge-bases/${kbId}/files:clear_all`,
@@ -866,7 +866,7 @@ test.describe("File Upload — UI Tests", () => {
 			timeout: 30_000,
 		});
 
-		// Check for any file-upload-related UI element — be lenient since the
+		// Проверить любой UI загрузки файлов — be lenient since the
 		// KB setup guard, loading states, or component variations may render
 		// different text than expected
 		const hasUploadUI = await Promise.race([
@@ -877,7 +877,7 @@ test.describe("File Upload — UI Tests", () => {
 				.catch(() => false),
 			page.waitForTimeout(3000).then(() => "timeout"),
 		]);
-		// Pass if either file input is visible or page loaded without crashing
+		// OK, если виден file input or page loaded without crashing
 		expect(hasUploadUI === true || hasUploadUI === "timeout").toBeTruthy();
 	});
 
@@ -888,7 +888,7 @@ test.describe("File Upload — UI Tests", () => {
 		await page.goto(agentRoute(agentId, "files"));
 		await page.waitForLoadState("domcontentloaded", { timeout: 30_000 });
 
-		// Check for file input
+		// Проверить наличие file input
 		const fileInput = page.locator('input[type="file"]');
 		const acceptAttr = await fileInput.getAttribute("accept");
 		if (acceptAttr) {
@@ -903,10 +903,10 @@ test.describe("File Upload — UI Tests", () => {
 		await page.goto(agentRoute(agentId, "files"));
 		await page.waitForLoadState("domcontentloaded", { timeout: 30_000 });
 
-		// Wait for KB setup guard to pass
+		// Дождаться прохождения guard настройки БЗ
 		await page.waitForTimeout(3000);
 
-		// Check if file input is available
+		// Проверить, доступен ли file input
 		const fileInput = page.locator('input[type="file"]');
 
 		// If file input exists, upload via file chooser
@@ -932,7 +932,7 @@ test.describe("File Upload — UI Tests", () => {
 	test("delete button removes file from UI", async ({ page, request }) => {
 		test.setTimeout(120_000);
 
-		// First upload a file via API
+		// Сначала загрузить файл через API
 		const token = await loginByApi(request);
 		await clearAllFiles(request, agentId, token);
 		const name = uniqueName("ui-del", "txt");
@@ -947,17 +947,17 @@ test.describe("File Upload — UI Tests", () => {
 		await page.waitForLoadState("domcontentloaded", { timeout: 30_000 });
 		await page.waitForTimeout(3000);
 
-		// Look for the uploaded file in the list
+		// Найти файл в списке
 		const fileRow = page.getByText(name);
 		if (await fileRow.isVisible({ timeout: 10_000 }).catch(() => false)) {
-			// Find and click delete button near this file
+			// Найти и нажать удаление near this file
 			const deleteBtn = page
 				.locator("button")
 				.filter({ hasText: /delete|删除|trash|清除/i })
 				.first();
 			if (await deleteBtn.isVisible().catch(() => false)) {
 				await deleteBtn.click();
-				// May need to confirm
+				// Может понадобиться confirm
 				const confirmBtn = page
 					.locator("button")
 					.filter({ hasText: /confirm|确认|delete|yes/i })
@@ -966,7 +966,7 @@ test.describe("File Upload — UI Tests", () => {
 					await confirmBtn.click();
 				}
 				await page.waitForTimeout(2000);
-				// File should be gone from list
+				// Файла не должно быть в списке
 				await expect(fileRow).not.toBeVisible({ timeout: 10_000 });
 			}
 		}

@@ -5,13 +5,13 @@ import { useTranslation } from 'react-i18next';
 import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 
-// Helper functions for role checking
+// Проверки ролей
 function isWorkspaceSuperAdmin(admin: { role: string } | null): boolean {
     return admin?.role === 'super_admin';
 }
 
 function isAgentScopedUser(admin: { role: string } | null): boolean {
-    // admin and support roles are agent-scoped (require AgentMember for access)
+    // admin и support — в scope агента (нужен AgentMember)
     return admin?.role === 'admin' || admin?.role === 'support';
 }
 
@@ -19,9 +19,9 @@ function isSupportRole(admin: { role: string } | null): boolean {
     return admin?.role === 'support';
 }
 
-// Path pattern matching for agent-specific routes
+// Маршруты под `/agents/{id}/…`
 function isAgentScopedPath(pathname: string): boolean {
-    // Matches /agents/{agentId}/... pattern
+    // Паттерн `/agents/{agentId}/…`
     const agentPathMatch = /^\/agents\/[^\/]+/.exec(pathname);
     return agentPathMatch !== null;
 }
@@ -31,7 +31,7 @@ function extractAgentIdFromPath(pathname: string): string | null {
     return match ? match[1] : null;
 }
 
-// Root management routes that only workspace super admins can access
+// Корневые маршруты только для super_admin воркспейса
 const SUPER_ADMIN_ONLY_ROOT_PATHS = [
     '/',
     '/agents',
@@ -47,7 +47,7 @@ function isSuperAdminOnlyRootPath(pathname: string): boolean {
     return SUPER_ADMIN_ONLY_ROOT_PATHS.some(p => pathname === p || pathname.startsWith(p + '/'));
 }
 
-// Routes that support (customer service) users can access within agent context
+// Маршруты support внутри контекста агента
 const SUPPORT_ALLOWED_AGENT_PATHS = [
     '/sessions',
     '/chat',
@@ -87,27 +87,27 @@ export const RequireAuth = ({ children }: { children: React.ReactNode }) => {
         return <Navigate to="/login" replace />;
     }
 
-    // Workspace super admins can access everything
+    // super_admin воркспейса — полный доступ
     if (isWorkspaceSuperAdmin(admin)) {
         return <>{children}</>;
     }
 
-    // Agent-scoped users (admin or support)
+    // Пользователи в scope агента (admin или support)
     if (isAgentScopedUser(admin)) {
-        // Allow the agent-selector page itself (avoid self-redirect)
+        // Страница выбора агента — без саморедиректа
         if (location.pathname === '/agent-selector') {
             return <>{children}</>;
         }
 
-        // Cannot access root management routes
+        // Корневое управление недоступно
         if (isSuperAdminOnlyRootPath(location.pathname) && !isAgentScopedPath(location.pathname)) {
-            // Redirect to agent discovery - will be handled by AgentPanel or a selector
+            // К выбору агента
             return <Navigate to="/agent-selector" replace />;
         }
 
-        // Can access agent-specific routes, but need membership check (handled by backend)
+        // Маршруты агента — membership проверяет бэкенд
         if (isAgentScopedPath(location.pathname)) {
-            // Support users are further restricted to sessions/chat within agent context
+            // support только sessions/chat в контексте агента
             if (isSupportRole(admin) && !isSupportAllowedAgentPath(location.pathname)) {
                 const agentId = extractAgentIdFromPath(location.pathname);
                 if (agentId) {
@@ -118,15 +118,15 @@ export const RequireAuth = ({ children }: { children: React.ReactNode }) => {
             return <>{children}</>;
         }
 
-        // For root-level sessions/chat, redirect to agent selector
+        // Корневые sessions/chat → выбор агента
         if (location.pathname === '/sessions' || location.pathname === '/chat') {
             return <Navigate to="/agent-selector" replace />;
         }
 
-        // Unknown path - redirect to agent selector
+        // Неизвестный путь → выбор агента
         return <Navigate to="/agent-selector" replace />;
     }
 
-    // Unknown / legacy roles - deny access
+    // Неизвестная/legacy-роль — отказ
     return <Navigate to="/login" replace />;
 };

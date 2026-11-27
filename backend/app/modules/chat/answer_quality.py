@@ -1,19 +1,18 @@
-"""Answer-quality signals (#42): "was this question really answered?".
+"""Сигналы качества ответа (#42): «был ли вопрос реально закрыт?».
 
-One module owns the whole rule so the chat pipeline, the admin queue and the
-tests cannot drift apart:
+Один модуль владеет всем правилом, чтобы конвейер чата, очередь админки и тесты
+не расходились:
 
-* `is_real_question` — the ≥15-character gate. "hi" and "thanks" are chatter,
-  never an unanswered question an operator should triage.
-* `compute_confidence` — the best retrieval signal we actually had, 0..1, or
-  `None` when nothing was retrieved. `None` means "no signal" and the UI shows
-  an em dash; it is deliberately *not* `0.0`, which would read as "confident
-  that nothing matched" and would rank above a genuinely weak 0.02 chunk.
-* `looks_like_fallback` — the model replied with the configured restricted
-  reply (or one of the built-in sentences), i.e. it did not really answer.
+* `is_real_question` — порог ≥15 символов. «привет» и «спасибо» — болтовня,
+  не unanswered для триажа оператором.
+* `compute_confidence` — лучший доступный сигнал retrieval, 0..1, или
+  `None`, если ничего не извлекли. `None` — «нет сигнала», UI показывает тире;
+  намеренно *не* `0.0` (иначе «уверен, что не матчилось» выше слабого чанка 0.02).
+* `looks_like_fallback` — модель ответила `restricted_reply` или одной из
+  встроенных фраз, т.е. по сути не ответила.
 
-The built-in sentences live here, once. `api/v1/endpoints.py` imports them
-instead of restating the literals at each fallback site.
+Встроенные фразы живут здесь один раз. `api/v1/endpoints.py` импортирует их,
+не дублируя литералы в каждой точке fallback.
 """
 
 from __future__ import annotations
@@ -22,33 +21,31 @@ import math
 import re
 from typing import Iterable, Optional
 
-#: A question needs this many non-whitespace characters to be triaged. Below
-#: it the visitor sent a greeting, an emoji or a one-word "thanks".
+#: Вопросу нужно столько непробельных символов для триажа. Ниже — приветствие,
+#: эмодзи или однословное «спасибо».
 UNANSWERED_MIN_QUESTION_CHARS = 15
 
-#: Below this a message counts as low confidence for the session-list filter
-#: and the transcript badge. Shared so the backend filter and the SPA badge
-#: cannot disagree about which rows are "weak".
+#: Ниже этого — низкая уверенность для фильтра списка сессий и бейджа транскрипта.
+#: Общая константа, чтобы бэкенд и SPA не спорили о «слабых» строках.
 LOW_CONFIDENCE_THRESHOLD = 0.5
 
-#: The agent has no `restricted_reply` configured and the provider failed.
+#: У агента нет `restricted_reply`, провайдер упал.
 DEFAULT_RESTRICTED_REPLY = (
     "Извините, сервис временно недоступен. Попробуйте позже."
 )
 
-#: The provider returned nothing at all.
+#: Провайдер не вернул ничего.
 DEFAULT_EMPTY_ANSWER_REPLY = (
     "Извините, сейчас не могу ответить на этот вопрос. Попробуйте переформулировать."
 )
 
-#: The per-minute rate limiter answered instead of the model.
+#: Вместо модели сработал лимит сообщений в минуту.
 DEFAULT_RATE_LIMIT_REPLY = (
     "Извините, сервис временно ограничен. Попробуйте позже."
 )
 
-#: Every built-in "the model did not answer" sentence. `looks_like_fallback`
-#: compares against all of them, so a tenant that leaves `restricted_reply`
-#: empty still gets its empty/busy replies flagged.
+#: Все встроенные фразы «модель не ответила». `looks_like_fallback` сравнивает
+#: со всеми, включая пустой `restricted_reply` у тенанта.
 BUILTIN_FALLBACK_REPLIES: tuple[str, ...] = (
     DEFAULT_RESTRICTED_REPLY,
     DEFAULT_EMPTY_ANSWER_REPLY,
@@ -59,26 +56,26 @@ _WHITESPACE = re.compile(r"\s+")
 
 
 def normalize_text(text: Optional[str]) -> str:
-    """Trim, collapse every whitespace run to one space, lowercase."""
+    """Обрезка, схлопывание пробелов, lowercase."""
     if not text:
         return ""
     return _WHITESPACE.sub(" ", text).strip().lower()
 
 
 def non_whitespace_length(text: Optional[str]) -> int:
-    """Characters that are not whitespace — what the 15-character rule counts."""
+    """Символы без пробелов — что считает правило 15 символов."""
     if not text:
         return 0
     return len("".join(text.split()))
 
 
 def is_real_question(text: Optional[str]) -> bool:
-    """>= 15 non-whitespace characters. 'hi' / 'thanks' are never logged."""
+    """>= 15 непробельных. «hi» / «thanks» в unanswered не попадают."""
     return non_whitespace_length(text) >= UNANSWERED_MIN_QUESTION_CHARS
 
 
 def _clean_scores(scores: Iterable[object]) -> list[float]:
-    """Finite floats only; a missing/garbage score is not a signal."""
+    """Только конечные float; отсутствующий/мусорный score не сигнал."""
     cleaned: list[float] = []
     for score in scores or []:
         try:
@@ -95,10 +92,10 @@ def compute_confidence(
     kb_scores: Iterable[object],
     qa_scores: Iterable[object],
 ) -> Optional[float]:
-    """Best available retrieval signal, 0..1, or None when nothing was retrieved.
+    """Лучший сигнал retrieval, 0..1, или None, если ничего не извлекли.
 
-    A curated Q&A hit is a stronger signal than a chunk — it is the operator's
-    own answer to that exact question — so it wins outright when present.
+    Попадание в курируемый Q&A сильнее чанка — ответ оператора на тот же вопрос;
+    при наличии Q&A он побеждает.
     """
     qa = _clean_scores(qa_scores)
     if qa:
@@ -112,10 +109,10 @@ def compute_confidence(
 def looks_like_fallback(
     answer: Optional[str], restricted_reply: Optional[str]
 ) -> bool:
-    """True when the answer is a fallback sentence, i.e. the model did not answer.
+    """True, если ответ — fallback-фраза, т.е. модель по сути не ответила.
 
-    Compares against the agent's own `restricted_reply` *and* the built-in
-    sentences. An empty/None answer counts as a fallback.
+    Сравнение с `restricted_reply` агента и встроенными фразами.
+    Пустой/None ответ считается fallback.
     """
     normalized = normalize_text(answer)
     if not normalized:

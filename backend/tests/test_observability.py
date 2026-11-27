@@ -1,6 +1,6 @@
 """
-System Observability and Monitoring Tests
-This suite tests system observability, logging, and monitoring capabilities
+Наблюдаемость и мониторинг.
+Проверка логирования, метрик и возможностей мониторинга.
 """
 
 import pytest
@@ -8,11 +8,11 @@ import asyncio
 
 
 class TestSystemObservability:
-    """Test suite for system observability and monitoring"""
+    """Набор тестов наблюдаемости и мониторинга."""
 
     @pytest.mark.asyncio
     async def test_health_endpoint_responsive(self, client):
-        """Test health check endpoint responds quickly"""
+        """Health-check отвечает быстро."""
         import time
 
         start_time = time.time()
@@ -25,13 +25,13 @@ class TestSystemObservability:
 
     @pytest.mark.asyncio
     async def test_api_docs_accessible(self, client):
-        """Test API documentation is accessible"""
+        """Документация API доступна."""
         response = await client.get("/docs")
         assert response.status_code == 200
 
     @pytest.mark.asyncio
     async def test_openapi_schema(self, client):
-        """Test OpenAPI schema is available"""
+        """Схема OpenAPI доступна."""
         response = await client.get("/openapi.json")
         assert response.status_code == 200
         schema = response.json()
@@ -41,7 +41,7 @@ class TestSystemObservability:
 
     @pytest.mark.asyncio
     async def test_root_endpoint_info(self, client):
-        """Test root endpoint provides system info"""
+        """Корневой эндпоинт отдаёт сведения о системе."""
         response = await client.get("/")
         assert response.status_code == 200
         data = response.json()
@@ -51,7 +51,7 @@ class TestSystemObservability:
 
     @pytest.mark.asyncio
     async def test_quota_endpoint_informative(self, client):
-        """Test quota endpoint provides detailed information"""
+        """Эндпоинт квоты отдаёт детальную информацию."""
         response = await client.get("/api/v1/agent:default")
         agent_id = response.json()["id"]
 
@@ -77,7 +77,7 @@ class TestSystemObservability:
             assert retired not in quota, f"Retired quota field resurfaced: {retired}"
     @pytest.mark.asyncio
     async def test_agent_config_complete(self, client):
-        """Test agent config endpoint provides complete information"""
+        """Эндпоинт конфигурации агента отдаёт полную информацию."""
         response = await client.get("/api/v1/agent:default")
         assert response.status_code == 200
         agent = response.json()
@@ -92,7 +92,7 @@ class TestSystemObservability:
             assert field in agent, f"Missing agent field: {field}"
     @pytest.mark.asyncio
     async def test_error_responses_structured(self, client):
-        """Test error responses have proper structure"""
+        """Ответы об ошибках имеют ожидаемую структуру."""
         # Test 404 error
         response = await client.get("/api/v1/quota?agent_id=nonexistent")
         assert response.status_code == 404
@@ -102,7 +102,7 @@ class TestSystemObservability:
         # Test 422 error (validation)
         response = await client.post(
             "/api/v1/chat",
-            json={"agent_id": "some_agent"}  # Missing message
+            json={"agent_id": "some_agent"}  # Нет сообщения
         )
         assert response.status_code == 422
         error = response.json()
@@ -110,7 +110,7 @@ class TestSystemObservability:
 
     @pytest.mark.asyncio
     async def test_session_consistency(self, client):
-        """Test session data remains consistent across operations"""
+        """Данные сессии согласованы между операциями."""
         response = await client.get("/api/v1/agent:default")
         agent_id = response.json()["id"]
 
@@ -136,7 +136,7 @@ class TestSystemObservability:
 
     @pytest.mark.asyncio
     async def test_concurrent_sessions_independent(self, client):
-        """Test concurrent sessions remain independent"""
+        """Параллельные сессии остаются независимыми."""
         response = await client.get("/api/v1/agent:default")
         agent_id = response.json()["id"]
 
@@ -160,7 +160,7 @@ class TestSystemObservability:
         assert sum(results) == 10
     @pytest.mark.asyncio
     async def test_response_size_reasonable(self, client):
-        """Test API responses are reasonably sized"""
+        """Размер ответов API в разумных пределах."""
         response = await client.get("/api/v1/agent:default")
         agent_id = response.json()["id"]
 
@@ -172,7 +172,7 @@ class TestSystemObservability:
         content_length = len(response.content)
         assert content_length < 10000, f"Response too large: {content_length} bytes"
 
-        # Get quota info
+        # Получить информацию о квоте
         response = await client.get(f"/api/v1/quota?agent_id={agent_id}")
         assert response.status_code == 200
         content_length = len(response.content)
@@ -180,7 +180,7 @@ class TestSystemObservability:
 
     @pytest.mark.asyncio
     async def test_api_idempotency(self, client):
-        """Test certain operations are idempotent"""
+        """Некоторые операции идемпотентны."""
         response = await client.get("/api/v1/agent:default")
         agent_id = response.json()["id"]
 
@@ -198,7 +198,7 @@ class TestSystemObservability:
 
     @pytest.mark.asyncio
     async def test_resource_cleanup_efficiency(self, client):
-        """Test that cleanup operations are efficient"""
+        """Операции очистки выполняются эффективно."""
         import time
 
         # Get agent
@@ -219,7 +219,7 @@ class TestSystemObservability:
 
     @pytest.mark.asyncio
     async def test_concurrent_read_operations(self, client):
-        """Test system handles concurrent read operations efficiently"""
+        """Параллельные чтения обрабатываются эффективно."""
         response = await client.get("/api/v1/agent:default")
         agent_id = response.json()["id"]
 
@@ -230,11 +230,11 @@ class TestSystemObservability:
         tasks = [concurrent_read() for _ in range(20)]
         results = await asyncio.gather(*tasks)
 
-        # All should succeed
+        # Все должны завершиться успешно
         successful = sum(1 for r in results if r.status_code == 200)
         assert successful == 20
 
-        # All should return consistent data
+        # Все должны вернуть согласованные данные
         quotas = [r.json() for r in results]
         first_quota = quotas[0]
         for quota in quotas[1:]:
@@ -242,7 +242,7 @@ class TestSystemObservability:
 
     @pytest.mark.asyncio
     async def test_system_stability_under_load(self, client):
-        """Test system remains stable under sustained load"""
+        """Стабильность при длительной нагрузке."""
         response = await client.get("/api/v1/agent:default")
         agent_id = response.json()["id"]
 

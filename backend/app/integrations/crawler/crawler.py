@@ -1,4 +1,4 @@
-"""全站抓取服务 - 使用 URLScraper"""
+"""Crawl сайта через URLScraper"""
 
 import logging
 
@@ -14,7 +14,7 @@ logger = logging.getLogger(__name__)
 
 @dataclass
 class CrawlPageResult:
-    """单个页面爬取结果"""
+    """Результат crawl одной страницы"""
     url: str
     title: str
     content: str
@@ -26,7 +26,7 @@ class CrawlPageResult:
 
 
 class SiteCrawler:
-    """全站爬取器 - 使用 URLScraper 发现并抓取页面"""
+    """Crawl сайта через URLScraper"""
 
     def __init__(
         self,
@@ -68,19 +68,18 @@ class SiteCrawler:
         include_external: bool = False,
         should_cancel: Optional[Callable[[], bool]] = None,
     ) -> List[CrawlPageResult]:
-        """
-        全站爬取，返回所有页面内容
+        """Crawl сайта; вернуть содержимое всех страниц.
 
         Args:
-            url: 起始URL
-            max_depth: 最大爬取深度
-            max_pages: 最大页面数量（包含起始URL）
-            include_external: 是否包含外部链接（当前未启用）
-            should_cancel: Optional callback to check if crawl should be cancelled.
-                Returns True if the crawl should stop immediately.
+            url: стартовый URL
+            max_depth: макс. глубина crawl
+            max_pages: макс. число страниц (включая стартовый URL)
+            include_external: включать внешние ссылки (сейчас не используется)
+            should_cancel: опциональный callback отмены crawl.
+                True — остановить crawl сразу.
 
         Returns:
-            爬取结果列表
+            список результатов crawl
         """
         logger.info(
             "[SiteCrawler] вызов crawl_site: url=%s, depth=%s, pages=%s",
@@ -93,7 +92,7 @@ class SiteCrawler:
         if include_external:
             logger.info("[SiteCrawler] include_external игнорируется crawler на базе URLScraper")
 
-        # Check cancellation before starting
+        # Отмена до старта
         if should_cancel and should_cancel():
             logger.info("[SiteCrawler] Обход отменён до старта")
             return []
@@ -102,7 +101,7 @@ class SiteCrawler:
 
         if max_depth > 0 and max_pages > 1:
             try:
-                # Check cancellation before discovery
+                # Отмена до discovery
                 if should_cancel and should_cancel():
                     logger.info("[SiteCrawler] Обход отменён до discovery")
                     return []
@@ -112,8 +111,7 @@ class SiteCrawler:
                     max_depth=max_depth,
                     max_pages=max_pages,
                 )
-                # Use normalized URLs for deduplication to prevent fetching
-                # the same page twice under different URL variants (e.g., www vs non-www)
+                # Dedupe по normalized URL — не тянуть www и non-www дважды
                 existing_urls = {normalize_url(candidate_url) for candidate_url, _ in candidate_urls}
                 for discovered_url, discovered_depth in discovered_urls:
                     norm = normalize_url(discovered_url)
@@ -128,7 +126,7 @@ class SiteCrawler:
         results: List[CrawlPageResult] = []
 
         for page_url, page_depth in candidate_urls[:max_pages]:
-            # Check cancellation before each page fetch
+            # Отмена перед fetch каждой страницы
             if should_cancel and should_cancel():
                 logger.info("[SiteCrawler] Обход отменён после %s страниц", len(results))
                 break
@@ -159,14 +157,13 @@ class SiteCrawler:
         return results
 
     async def crawl_single_page(self, url: str) -> CrawlPageResult:
-        """
-        爬取单个页面
+        """Crawl одной страницы.
 
         Args:
-            url: 要爬取的URL
+            url: URL страницы
 
         Returns:
-            页面爬取结果
+            результат crawl страницы
         """
         fetch_result = await self.scraper.fetch(url)
         return self._build_page_result(url, fetch_result, depth=0)

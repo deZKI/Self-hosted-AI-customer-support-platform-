@@ -1,20 +1,6 @@
-"""Refetching an unchanged page performs zero embedding calls (#47).
-
-The acceptance sentence is "Refetching an unchanged page performs zero embedding
-calls (assert call count)". `mock.call_count` is therefore the assertion — not a
-helper's return value, not a log line.
-
-The test runs the REAL ``process_url_refetch`` twice against the same mocked
-page. Only the three outer-world seams are faked (crawler HTTP, embedding
-provider, Qdrant), so the pass that decides "unchanged" is the production one:
-``compute_item_hash`` over the normalised text, compared with the ``item_hash``
-the first pass stamped on the ``kb_documents`` row.
-
-The stored key is a hash of the **normalised** text (collapsed whitespace runs,
-trailing newline ignored) because the same page served twice rarely has identical
-bytes: a CMS footer counter, a trailing newline, a re-wrapped paragraph. Those
-differences must not re-embed a 300-page site.
+"""Unchanged refetch = 0 embed (#47); real `process_url_refetch`.
 """
+
 
 from unittest.mock import AsyncMock, MagicMock
 
@@ -218,7 +204,7 @@ async def test_unchanged_page_skips_embedding_entirely(
 
 @pytest.mark.asyncio
 async def test_changed_page_re_embeds(bound_kb_id, hermetic_refetch_seams):
-    """The diff must not swallow real changes: new text → a new embedding call."""
+    """Diff не глотает изменения: новый текст → новый embed."""
     embedder = hermetic_refetch_seams["embedder"]
     url_id = await _add_url(bound_kb_id, "https://example.com/changing-page")
 
@@ -250,7 +236,7 @@ async def test_changed_page_re_embeds(bound_kb_id, hermetic_refetch_seams):
 async def test_force_refetch_still_re_embeds_even_when_unchanged(
     bound_kb_id, hermetic_refetch_seams
 ):
-    """"Refetch now" is an operator instruction, not a diff opportunity."""
+    """"Refetch now" — инструкция оператора, а не повод для diff."""
     embedder = hermetic_refetch_seams["embedder"]
     url_id = await _add_url(bound_kb_id, "https://example.com/forced-page")
 
@@ -276,7 +262,7 @@ async def test_force_refetch_still_re_embeds_even_when_unchanged(
 
 
 def test_item_hash_ignores_whitespace_noise_but_not_content():
-    """The key is conservative: layout noise is equal, real text is not."""
+    """Ключ консервативен: шум вёрстки равен, текст — нет."""
     base = "Alpha beta gamma.\nDelta epsilon zeta."
     assert compute_item_hash(base) == compute_item_hash(
         "Alpha   beta\ngamma.\n\n  Delta epsilon zeta.\n"
@@ -295,7 +281,7 @@ def test_item_hash_ignores_whitespace_noise_but_not_content():
 async def test_scheduler_reports_unchanged_page(
     bound_kb_id, default_agent_id, hermetic_refetch_seams, monkeypatch
 ):
-    """`URLFetchScheduler.report_unchanged_urls` names the skipped rows."""
+    """`URLFetchScheduler.report_unchanged_urls` называет пропуски."""
     from app.modules.knowledge.scheduler import URLFetchScheduler
 
     monkeypatch.setattr(

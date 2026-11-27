@@ -1,29 +1,28 @@
 """
-Shared application constants.
+Общие константы приложения.
 
-Centralised limits and configuration values used across the backend.
-Keep this module importable without side effects.
+Централизованные лимиты и значения конфигурации для backend.
+Модуль импортируется без побочных эффектов.
 """
 
-# --- Body size limits ---
-DEFAULT_BODY_SIZE_LIMIT = 10 * 1024 * 1024  # 10 MiB — global default for non-upload routes
-MAX_FILE_SIZE = 20 * 1024 * 1024  # 20 MiB — per-file limit for uploads
-MAX_FILES_PER_UPLOAD = 5  # max files per single upload request
-MULTIPART_OVERHEAD = 5 * 1024 * 1024  # 5 MiB — buffer for multipart metadata overhead
+# --- Лимиты размера тела ---
+DEFAULT_BODY_SIZE_LIMIT = 10 * 1024 * 1024  # 10 MiB — глобально для маршрутов без upload
+MAX_FILE_SIZE = 20 * 1024 * 1024  # 20 MiB — лимит на один файл при загрузке
+MAX_FILES_PER_UPLOAD = 5  # макс. файлов в одном upload-запросе
+MULTIPART_OVERHEAD = 5 * 1024 * 1024  # 5 MiB — запас на multipart-метаданные
 FILE_UPLOAD_BODY_LIMIT = (
     MAX_FILES_PER_UPLOAD * MAX_FILE_SIZE + MULTIPART_OVERHEAD
-)  # 105 MiB — total body limit for file upload route
+)  # 105 MiB — лимит тела для маршрута upload файлов
 
-# --- Widget ---
-# The console accent — `hsl(48 96% 49%)`, the logo's yellow — declared once for
-# the backend. The single source of truth for the value is
-# `frontend/src/index.css` (`--color-accent-primary`); this constant, the
-# `Agent.widget_color` default, the widget's `DEFAULT_ACCENT` and the settings
-# page's `DEFAULT_WIDGET_COLOR` must all agree (spec contract C1,
-# `backend/tests/test_widget_palette.py` asserts it).
+# --- Виджет ---
+# Акцент консоли — `hsl(48 96% 49%)`, жёлтый логотипа — объявлен один раз на backend.
+# Единый источник значения: `frontend/src/index.css` (`--color-accent-primary`);
+# эта константа, дефолт `Agent.widget_color`, `DEFAULT_ACCENT` виджета и
+# `DEFAULT_WIDGET_COLOR` в настройках должны совпадать (контракт C1,
+# `backend/tests/test_widget_palette.py` это проверяет).
 DEFAULT_WIDGET_COLOR = "#F9CA02"
 
-# --- File upload ---
+# --- Загрузка файлов ---
 ALLOWED_EXTENSIONS = frozenset({"txt", "md", "html", "pdf", "docx", "xlsx"})
 
 EXT_TO_MIME = {
@@ -34,12 +33,3 @@ EXT_TO_MIME = {
     "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
 }
-
-# --- Widget ---
-# The console accent, and therefore the default widget colour. One value, three
-# consumers that must agree (asserted by tests/test_widget_palette.py):
-#   backend/models.py:Agent.widget_color
-#   widget/src/theme.ts:ACCENT
-#   frontend/src/views/AgentSettings.tsx:DEFAULT_WIDGET_COLOR
-# hsl(48 96% 49%) — frontend/src/index.css --color-accent-primary.
-DEFAULT_WIDGET_COLOR = "#F9CA02"

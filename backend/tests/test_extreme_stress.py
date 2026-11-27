@@ -1,6 +1,6 @@
 """
-Extreme Stress Tests for Production Readiness
-This suite tests the system under extreme conditions to verify production readiness
+Экстремальные стресс-тесты готовности к production.
+Проверка системы в жёстких условиях.
 """
 
 import pytest
@@ -9,11 +9,11 @@ import time
 
 
 class TestExtremeStress:
-    """Test suite for extreme stress conditions"""
+    """Набор экстремальных стресс-тестов."""
 
     @pytest.mark.asyncio
     async def test_extreme_concurrent_chats(self, client):
-        """Test system with 100 concurrent chat requests"""
+        """Система при 100 одновременных chat-запросах"""
         response = await client.get("/api/v1/agent:default")
         agent_id = response.json()["id"]
 
@@ -42,7 +42,7 @@ class TestExtremeStress:
 
     @pytest.mark.asyncio
     async def test_rapid_sequential_chats(self, client):
-        """Test system with 50 rapid sequential chat requests"""
+        """Система при 50 быстрых последовательных chat-запросах"""
         response = await client.get("/api/v1/agent:default")
         agent_id = response.json()["id"]
 
@@ -66,7 +66,7 @@ class TestExtremeStress:
         assert elapsed < 60, f"Too slow: {elapsed:.2f}s for 50 sequential requests"
     @pytest.mark.asyncio
     async def test_sustained_load(self, client):
-        """Test system under sustained load over time"""
+        """Система под длительной нагрузкой"""
         response = await client.get("/api/v1/agent:default")
         agent_id = response.json()["id"]
 
@@ -104,7 +104,7 @@ class TestExtremeStress:
 
     @pytest.mark.asyncio
     async def test_session_isolation_under_load(self, client):
-        """Test session isolation remains correct under load"""
+        """Изоляция сессий сохраняется под нагрузкой"""
         response = await client.get("/api/v1/agent:default")
         agent_id = response.json()["id"]
 
@@ -157,7 +157,7 @@ class TestExtremeStress:
 
     @pytest.mark.asyncio
     async def test_error_recovery_under_stress(self, client):
-        """Test system recovers gracefully from errors under stress"""
+        """Корректное восстановление после ошибок под стрессом"""
         response = await client.get("/api/v1/agent:default")
         agent_id = response.json()["id"]
 

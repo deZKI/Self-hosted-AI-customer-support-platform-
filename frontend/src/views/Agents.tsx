@@ -37,9 +37,8 @@ function formatPurgeCountdown(
 }
 
 /**
- * `updated_at` is optional on the API payload; fall back to `created_at` and
- * return null when neither parses so the meta line can be dropped entirely
- * rather than rendering "Invalid Date".
+ * `updated_at` в API опционален; fallback на `created_at`, иначе null —
+ * чтобы meta-строку можно было спрятать, а не рисовать "Invalid Date".
  */
 function formatAgentUpdatedAt(
 	agent: Agent,
@@ -49,8 +48,8 @@ function formatAgentUpdatedAt(
 }
 
 /**
- * Only a soft-deleted row is inert. A paused agent still opens: the operator
- * has to reach its dashboard to resume it or to fix its configuration.
+ * Инертна только soft-deleted строка. Пауза не блокирует открытие: оператору
+ * нужен дашборд, чтобы resume или починить конфиг.
  */
 function isOpenableAgent(agent: Agent | null) {
 	return Boolean(agent && !agent.deleted_at);
@@ -72,22 +71,21 @@ export default function Agents() {
 		description: "",
 	});
 
-	// The create form lives in a sheet (§15): nothing inline in the page body.
-	// `createTriggerRef` is the `+` in `page-actions`; focus returns to it when
-	// the sheet closes so keyboard users never lose their place.
+	// Форма создания — в sheet (§15), не inline. `createTriggerRef` — «+» в
+	// `page-actions`; при закрытии sheet фокус возвращается сюда (a11y).
 	const [createSheetOpen, setCreateSheetOpen] = useState(false);
 	const createTriggerRef = useRef<HTMLButtonElement | null>(null);
 	const nameInputRef = useRef<HTMLInputElement | null>(null);
 
-	// Row actions are collapsed into one overflow menu per row.
+	// Действия строки свёрнуты в один overflow-меню на строку.
 	const [openMenuAgentId, setOpenMenuAgentId] = useState<string | null>(null);
 
-	// The KB column's unbind button is per-row: only its own row goes busy.
+	// Unbind в колонке KB — per-row busy: крутится только своя строка.
 	const [busyKbId, setBusyKbId] = useState<string | null>(null);
 
-	// KB binding chooser: opened after an agent is created. Rebinding lives on
-	// the agent dashboard; the row's KB column unbinds directly (the KB and its
-	// sources are kept). The row menu never toggles the binding.
+	// Чойзер привязки KB после создания агента. Rebind — на дашборде агента;
+	// колонка KB в строке только unbind (KB и источники сохраняются).
+	// Меню строки binding не трогает.
 	const [chooserAgent, setChooserAgent] = useState<Agent | null>(null);
 
 	const agentNameDisplayWidth = getAgentNameDisplayWidth(form.name.trim());
@@ -130,9 +128,8 @@ export default function Agents() {
 		createTriggerRef.current?.focus();
 	};
 
-	// Focus moves into the sheet on open; Escape closes it from anywhere inside
-	// the dialog (the listener is on `document`, not the input, so it also works
-	// while focus sits on the footer buttons).
+	// При открытии фокус в sheet; Escape закрывает из любого места диалога
+	// (слушатель на `document`, не на input — работает и с фокусом на футере).
 	useEffect(() => {
 		if (!createSheetOpen) return;
 		nameInputRef.current?.focus();
@@ -192,8 +189,8 @@ export default function Agents() {
 		}
 	};
 
-	// Soft delete is destructive enough to ask first; the row then shows the
-	// purge countdown until the workspace reaps it.
+	// Soft delete достаточно разрушителен — спрашиваем; дальше строка показывает
+	// countdown до purge, пока workspace не подчистит.
 	const handleRequestDelete = (agent: Agent) => {
 		const confirmed = window.confirm(
 			t("agents.deleteConfirm", { name: agent.name }),
@@ -215,8 +212,8 @@ export default function Agents() {
 		}
 	};
 
-	// Pausing stops the chat API (the widget included) and keeps the KB
-	// binding, so it is worth one confirmation.
+	// Пауза останавливает chat API (и виджет), привязку KB сохраняет —
+	// одно подтверждение оправдано.
 	const handleRequestPause = (agent: Agent) => {
 		const confirmed = window.confirm(
 			t("agents.pauseConfirm", { name: agent.name }),
@@ -238,8 +235,8 @@ export default function Agents() {
 		}
 	};
 
-	// Unbinding keeps the knowledge base and its sources; it only drops the
-	// pointer, so it is offered from the KB column itself.
+	// Unbind сохраняет KB и источники, снимает только указатель —
+	// поэтому действие в колонке KB, а не в меню строки.
 	const handleUnbind = async (agent: Agent) => {
 		const kbName = agent.kb_name;
 		if (!kbName) return;
@@ -436,8 +433,8 @@ export default function Agents() {
 							{t("agents.emptyHint")}
 						</p>
 						<div className="empty-actions">
-							{/* The primary action keeps its words (#65): 创建 stays text, and
-							 * this is the same action as the header's. */}
+							{/* Primary action оставляет слова (#65): «Создать» остаётся
+							 * текстом; это то же действие, что в шапке. */}
 							<button
 								type="button"
 								className="btn btn-primary"
@@ -449,10 +446,10 @@ export default function Agents() {
 					</div>
 				) : (
 					<div className="list-frame">
-						{/* Column-label row: desktop-only plan for R1. It uses the same grid
-						 * contract (`list-grid` + `list-grid--agents`) as the rows below, so
-						 * header cell N sits exactly above data cell N. Sharing `.list-frame`
-						 * with the <ul> keeps exactly one <li> per agent. */}
+						{/* Строка заголовков колонок (desktop, R1). Тот же grid-контракт
+						 * (`list-grid` + `list-grid--agents`), что у строк: ячейка N
+						 * шапки ровно над ячейкой N данных. Общий `.list-frame` с <ul>
+						 * держит ровно один <li> на агента. */}
 						<div
 							className="list-header list-grid list-grid--agents"
 							data-testid="agents-list-header"
@@ -487,14 +484,14 @@ export default function Agents() {
 									data-testid={`agent-row-${agent.id}`}
 									style={rowStyle}
 									onClick={(event) => {
-										// A soft-deleted agent restores or purges first: its row is inert.
+										// Soft-deleted агент сначала restore/purge: строка инертна.
 										if (!isOpenableAgent(agent) || isRowControl(event.target)) return;
 										navigate(`/agents/${agent.id}/dashboard`);
 									}}
 								>
-									{/* Column 1 — name. The name is the keyboard affordance (the row itself is
-									 * not focusable, so it gets no tabIndex); clicking elsewhere in the row
-									 * navigates too, guarded so the menu and the name keep their own click. */}
+									{/* Колонка 1 — имя. Имя — keyboard affordance (строка сама
+									 * не focusable, без tabIndex); клик по остальной строке тоже
+									 * навигирует, с guard чтобы меню и имя сохранили свой click. */}
 									<div className="list-cell list-row-main">
 										<span className="list-row-name">
 											{agent.deleted_at ? (
@@ -544,9 +541,8 @@ export default function Agents() {
 											</span>
 										)}
 									</div>
-									{/* Column 2 — knowledge base. Its own cell, with its own header
-									 * label: the 知识库 text that used to repeat inside the row is gone
-									 * (R2). */}
+									{/* Колонка 2 — база знаний. Своя ячейка и свой header;
+									 * повтор текста «База знаний» внутри строки убран (R2). */}
 									<div
 										className="list-cell list-cell--kb"
 										data-testid={`agent-kb-${agent.id}`}
@@ -566,9 +562,9 @@ export default function Agents() {
 												{agent.kb_name ||
 													t("knowledgeBases.unboundValue")}
 											</span>
-											{/* The row navigates on click, so the button relies on
-											 * `isRowControl` (a <button>) rather than on
-											 * stopPropagation alone. Unbinding keeps the KB. */}
+											{/* Клик по строке навигирует — кнопка опирается на
+											 * `isRowControl` (<button>), а не только на
+											 * stopPropagation. Unbind KB сохраняет. */}
 											{isSuperAdmin && agent.kb_name && (
 												<button
 													type="button"

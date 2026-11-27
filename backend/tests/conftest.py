@@ -103,7 +103,7 @@ def _run_alembic(url: str, action: str, revision: str = "head") -> None:
 
 @pytest.fixture(scope="session")
 def postgres_schema():
-    """Create the test databases and apply Alembic once. Does not touch any other database."""
+    """Создать тестовые БД и один раз прогнать Alembic. Другие БД не затрагиваются."""
     test_url = os.environ["DATABASE_URL"]
     alembic_url = _with_database(test_url, "basjoo_alembic_test")
     asyncio.run(_ensure_database(test_url))
@@ -205,7 +205,7 @@ async def ensure_test_admin_token() -> str:
     from app.modules.auth.service import AuthService
 
     async with database.AsyncSessionLocal() as session:
-        # Ensure workspace exists
+        # Гарантируем наличие workspace
         workspace_result = await session.execute(
             select(Workspace).order_by(Workspace.id).limit(1)
         )
@@ -252,7 +252,7 @@ async def prepare_test_db_dir():
 # deliberately, so clearing before each test hides nothing.
 @pytest.fixture(autouse=True)
 def clear_login_rate_limit():
-    """Drop the login limiter's sliding window before every test."""
+    """Сбросить sliding-window лимитера логина перед каждым тестом."""
     import redis as redis_lib
 
     url = os.environ.get("REDIS_URL", "")
@@ -283,10 +283,10 @@ def make_test_kb(
     embedding_model: str = TEST_KB_EMBEDDING_MODEL,
     embedding_dimension: int = TEST_KB_EMBEDDING_DIMENSION,
 ):
-    """Build an unsaved KnowledgeBase row for fixtures.
+    """Несохранённая строка KnowledgeBase для фикстур.
 
-    Inserted directly (no Qdrant round-trip) so the DB fixtures stay hermetic; the
-    API layer is the only thing under test here, not the vector store.
+    Вставка напрямую (без Qdrant), чтобы DB-фикстуры оставались герметичными;
+    здесь под прицелом API-слой, а не vector store.
     """
     import uuid
 
@@ -351,15 +351,14 @@ async def setup_test_db(prepare_test_db_dir, postgres_schema):
             session.add(agent)
             await session.flush()
 
-        # Issue #19: production chat refuses a keyless agent. Chat-behaviour
-        # tests still mock `get_llm_service` (see `mock_llm_service` above), so
-        # a stored dummy key is enough to pass the gate without hitting a
-        # provider. Tests that want the 400 path create their own keyless agent.
+        # Задача #19: прод-чат отклоняет агента без ключа. Поведенческие тесты
+        # мокают `get_llm_service` (см. `mock_llm_service` выше), поэтому
+        # dummy-ключа в БД хватает пройти гейт без провайдера. Тесты на 400
+        # создают своего keyless-агента.
         if not agent.api_key:
             agent.api_key = encrypt_api_key("test-llm-key")
 
-        # Every test agent starts with an active KB bound; embedding config lives
-        # on the KB now, so no agent-side key is needed.
+        # У каждого тестового агента активная KB; embedding-конфиг на KB, ключ агенту не нужен.
         if not agent.kb_id:
             bound_kb = make_test_kb(workspace.id, "Bound Test KB")
             session.add(bound_kb)
@@ -379,7 +378,7 @@ async def setup_test_db(prepare_test_db_dir, postgres_schema):
 
 @pytest_asyncio.fixture(loop_scope="function")
 async def bound_kb_id(setup_test_db):
-    """The KB bound to the default test agent."""
+    """KB, привязанная к дефолтному тестовому агенту."""
     async with database.AsyncSessionLocal() as session:
         from app.modules.agents.models import Agent
 
@@ -394,7 +393,7 @@ async def bound_kb_id(setup_test_db):
 
 @pytest_asyncio.fixture(loop_scope="function")
 async def unbound_kb_id(setup_test_db):
-    """A second, active KB that no agent is bound to."""
+    """Вторая активная KB, к которой не привязан ни один агент."""
     async with database.AsyncSessionLocal() as session:
         from app.modules.knowledge.models import KnowledgeBase
 
@@ -434,13 +433,13 @@ async def public_client(setup_test_db):
 async def _ensure_test_admin_with_role(
     role: str, workspace_id: int | None = None
 ) -> str:
-    """Create an admin with a specific role and return a valid JWT token."""
+    """Создать админа с заданной ролью и вернуть валидный JWT."""
     from app.modules.users.models import AdminUser
     from app.modules.workspaces.models import Workspace, WorkspaceQuota
     from app.modules.auth.service import AuthService
 
     async with database.AsyncSessionLocal() as session:
-        # Ensure workspace exists if not provided
+        # Гарантируем workspace, если id не передан
         if workspace_id is None:
             workspace_result = await session.execute(
                 select(Workspace).order_by(Workspace.id).limit(1)
@@ -505,7 +504,7 @@ async def support_client(setup_test_db):
 
 @pytest_asyncio.fixture(loop_scope="function")
 async def readonly_client(setup_test_db):
-    """Client using a legacy readonly token — should be denied on protected routes."""
+    """Клиент с legacy readonly-токеном — на защищённых маршрутах ожидаем отказ."""
     from app.main import app
     from app.modules.users.models import AdminUser
     from app.modules.auth.service import AuthService

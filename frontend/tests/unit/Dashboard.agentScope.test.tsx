@@ -79,7 +79,7 @@ describe("Dashboard agent scope", () => {
 
 		render(<RouterProvider router={router} />);
 
-		// The greeting line is gone for good: no `labels.welcome` render at all.
+		// The greeting line убран for good: no `labels.welcome` render at all.
 		await screen.findByTestId("dashboard-identity");
 		expect(screen.queryByText(/欢迎回到/)).toBeNull();
 		expect(screen.queryByText(/labels\.welcome/)).toBeNull();

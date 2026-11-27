@@ -1,10 +1,8 @@
-"""`GET /api/v1/config:public` online · business_hours · away_message.
+"""`GET /api/v1/config:public` — online, business_hours, away_message.
 
-Regression guard restored after #64 rewrote `test_escalation_rules_prompt.py`
-(the projection tests were collateral damage there). Human handoff and business
-hours are untouched features: `online` is still computed on EVERY request from
-the agent's schedule, so a first-time visitor never gets a stale state.
+Регресс после #64; `online` на каждый запрос по расписанию агента — без stale.
 """
+
 
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -29,7 +27,7 @@ async def _set_agent(agent_id: str, **fields) -> None:
 async def test_config_public_reports_online_business_hours_and_away_message(
     public_client, default_agent_id
 ):
-    """`online` is computed per request from the agent's business hours."""
+    """`online` считается на каждый запрос из business_hours агента."""
     await _set_agent(
         default_agent_id,
         business_hours={
@@ -57,7 +55,7 @@ async def test_config_public_reports_online_business_hours_and_away_message(
 async def test_config_public_is_online_without_business_hours(
     public_client, default_agent_id
 ):
-    """No hours configured → always online."""
+    """Часы не настроены → всегда online."""
     await _set_agent(default_agent_id, business_hours=None, away_message=None)
 
     response = await public_client.get(

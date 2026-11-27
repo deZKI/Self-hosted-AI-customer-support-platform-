@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * Spec §12 (lane DS) — the mandatory design-system self-check.
+ * Спека §12 (лейн DS) — the mandatory design-system self-check.
  *
  * `src/index.css` is the single source of truth for the admin design system,
  * so this file asserts the contract by parsing the stylesheet itself rather
@@ -1228,7 +1228,7 @@ describe("design tokens: backward compatibility (spec §12 e)", () => {
 });
 
 /* =============================================================================
- * Polish wave A (lane TYPO) — spec §1 + §3.
+ * Волна polish A (лейн TYPO) — spec §1 + §3.
  *
  * The light theme is the appearance the product actually ships in, and it was
  * the weaker one: the page and the card were a ~1.07:1 value step and the card
@@ -1260,7 +1260,7 @@ describe("design tokens: light ramp, elevation and the section step (polish wave
       "light page -> raised must separate (>= 1.15:1)",
     ).toBeGreaterThanOrEqual(1.15);
 
-    // A light page must be darker than a light card, or the ramp is inverted.
+    // A light page must be darker than a light card, or the ramp is инвертировано.
     const page = luminance(colorOf("light", "--color-bg-primary"));
     const surface = luminance(colorOf("light", "--color-bg-secondary"));
     expect(
@@ -1296,7 +1296,7 @@ describe("design tokens: light ramp, elevation and the section step (polish wave
   });
 
   it("the hairline border reads against the page", () => {
-    // Spec §1 floor: the hairline must be findable at >= 1.4:1 on the page.
+    // Спека §1 floor: the hairline must be findable at >= 1.4:1 on the page.
     expect(
       ratio("light", "--color-border", "--color-bg-primary"),
       "the light hairline must clear the 1.4:1 spec floor against the page",
@@ -1407,7 +1407,7 @@ describe("design tokens: light ramp, elevation and the section step (polish wave
 });
 
 /* =============================================================================
- * Polish rework R4 — the page subtitle and row metadata were the same grey, so
+ * Доработка polish R4 — the page subtitle and row metadata were the same grey, so
  * two hierarchy levels read as one. The subtitle is now the second text role
  * and row metadata the dimmer third one. This asserts the RESOLVED values, not
  * the token names: a rename that still collapses the two greys must fail.
@@ -1496,7 +1496,7 @@ describe("polish R4 — page subtitle and row metadata are two distinct greys", 
 });
 
 /* =============================================================================
- * Craft wave B (lane CRAFT) — spec R6, the interactive layer.
+ * Волна craft B (лейн CRAFT) — spec R6, the interactive layer.
  *
  * The selection surface moved from a solid accent fill to the accent tint
  * (`--color-accent-subtle`, one alias of `--color-surface-selected`), because a

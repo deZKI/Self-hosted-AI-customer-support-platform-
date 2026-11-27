@@ -9,11 +9,10 @@ import { useIsMobile } from "../hooks/useMediaQuery";
 import { Icon } from "../components/Icon";
 
 /**
- * File source panel for one knowledge base.
+ * Панель файловых источников одной БЗ.
  *
- * Embedded by `KnowledgeBaseDetail` on `/knowledge-bases/:kbId`: it takes the KB
- * id from the route and uses only the canonical kb-scoped source routes, so an
- * unbound KB can ingest files with no agent involved.
+ * В `KnowledgeBaseDetail` на `/knowledge-bases/:kbId`: kb-scoped API,
+ * загрузка без привязанного агента.
  */
 export default function FileUploadManagement() {
 	const { t } = useTranslation("common");
@@ -27,7 +26,7 @@ export default function FileUploadManagement() {
 	const [clearing, setClearing] = useState(false);
 	const [showClearConfirm, setShowClearConfirm] = useState(false);
 	const [deletingFileId, setDeletingFileId] = useState<string | null>(null);
-	// Row actions live in one overflow menu per row (§19).
+	// Действия строки — один overflow-menu (§19).
 	const [openMenuFileId, setOpenMenuFileId] = useState<string | null>(null);
 	const [dragActive, setDragActive] = useState(false);
 	const filesPollingIntervalRef = useRef<ReturnType<typeof setInterval> | null>(
@@ -51,7 +50,7 @@ export default function FileUploadManagement() {
 		}
 	}, [kbId, t]);
 
-	// Stable ref so the polling interval always calls the newest loader.
+	// Ref на актуальный loadFiles для interval.
 	const loadFilesRef = useRef(loadFiles);
 	loadFilesRef.current = loadFiles;
 
@@ -61,7 +60,7 @@ export default function FileUploadManagement() {
 		}
 	}, [kbId, loadFiles]);
 
-	// File status polling - auto-refresh while any file is still processing.
+	// Poll статусов файлов, пока есть processing/pending.
 	useEffect(() => {
 		const hasProcessingFiles = files.some(
 			(f) => f.status === "processing" || f.status === "pending",
@@ -69,7 +68,7 @@ export default function FileUploadManagement() {
 
 		if (hasProcessingFiles && !filesPollingIntervalRef.current) {
 			let pollCount = 0;
-			const maxPolls = 100; // Safety limit to prevent infinite polling
+			const maxPolls = 100; // Потолок poll, чтобы не крутиться вечно
 			filesPollingIntervalRef.current = setInterval(() => {
 				pollCount++;
 				if (pollCount > maxPolls) {
@@ -86,10 +85,10 @@ export default function FileUploadManagement() {
 			filesPollingIntervalRef.current = null;
 		}
 
-		// Note: no cleanup here — the interval is managed by the condition above.
+		// Без cleanup здесь — interval снимает условие выше.
 	}, [files]);
 
-	// Cleanup on unmount.
+	// Cleanup при размонтировании.
 	useEffect(() => {
 		return () => {
 			if (filesPollingIntervalRef.current) {

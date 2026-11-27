@@ -1,14 +1,14 @@
-"""Tests for the self-service password change (`POST /api/admin/me/password`).
+"""Тесты смены пароля самообслуживания (`POST /api/admin/me/password`).
 
-Covers the account-settings flow end to end on the API surface:
+Сквозной сценарий в API:
 
-* wrong current password → 400 "Current password is incorrect", hash untouched;
-* new password shorter than 8 → 400 "Password too short", hash untouched;
-* happy path → 204, and the new password really authenticates (old one does not);
-* the endpoint is authenticated (no token → 401).
+* неверный текущий пароль → 400 "Current password is incorrect", хеш без изменений;
+* новый пароль короче 8 → 400 "Password too short", хеш без изменений;
+* успешный путь → 204, новый пароль реально логинит (старый — нет);
+* эндпоинт требует аутентификации (без токена → 401).
 
-The admin-management `PATCH /users/{admin_id}` password path is exercised by the
-pre-existing auth tests and is deliberately not touched here.
+Путь `PATCH /users/{admin_id}` для admin-management покрыт старыми auth-тестами
+и здесь намеренно не трогается.
 """
 
 import pytest
@@ -19,7 +19,7 @@ from app.modules.auth import router as auth_module
 from app.modules.users.models import AdminUser
 from app.modules.auth.service import AuthService
 
-EXISTING_PASSWORD = "testpassword123"  # conftest's test admin
+EXISTING_PASSWORD = "testpassword123"  # тестовый админ из conftest
 NEW_PASSWORD = "brandnew-password-456"
 
 @pytest.fixture(autouse=True)

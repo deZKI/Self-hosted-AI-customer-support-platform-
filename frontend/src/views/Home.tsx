@@ -6,16 +6,14 @@ import { useTranslation } from "react-i18next";
 import AdminLayout from "../components/AdminLayout";
 import { api } from "../services/api";
 
-/** `null` means "not answered yet" — never render a fabricated number. */
+/** `null` — ответа ещё нет; не рисовать выдуманное число. */
 type Count = number | null;
 
 /**
- * Workspace home.
+ * Домашняя воркспейса.
  *
- * One line of orientation and nothing else: how many agents and knowledge bases
- * exist, and whether the API answers. Every figure links to the list that owns
- * it, so the page stays a signpost and never becomes a second dashboard — the
- * agent dashboard already carries the real usage statistics.
+ * Ориентация: сколько агентов и БЗ, жив ли API. Ссылки ведут в списки;
+ * не второй dashboard — метрики на дашборде агента.
  */
 export default function Home() {
 	const { t } = useTranslation("common");
@@ -27,8 +25,7 @@ export default function Home() {
 		let cancelled = false;
 
 		const load = async () => {
-			// allSettled, not all: one failing endpoint must not blank the other
-			// two figures, so each settles on its own.
+			// allSettled: сбой одного API не гасит остальные счётчики.
 			const [agentsResult, kbResult, healthResult] = await Promise.allSettled([
 				api.listAgents(),
 				api.listKnowledgeBases(),
@@ -44,9 +41,7 @@ export default function Home() {
 			}
 			setApiOk(
 				healthResult.status === "fulfilled" &&
-					// The backend answers `{"status":"healthy"}`; anything 2xx
-					// that is not explicitly unhealthy counts as up, because a
-					// failure surfaces as a rejected promise, not as a body.
+					// healthy из бэкенда; любой 2xx кроме unhealthy — «в сети».
 					healthResult.value.status !== "unhealthy",
 			);
 		};

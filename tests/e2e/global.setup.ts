@@ -1,7 +1,7 @@
 /**
- * Global setup for Playwright E2E tests.
- * Creates admin user, ensures default agent exists, and configures test environment.
- * Runs once before all test projects.
+ * Глобальный setup Playwright E2E.
+ * Создаёт админа, гарантирует дефолтного агента, настраивает окружение.
+ * Один раз до всех test projects.
  */
 
 import {
@@ -13,7 +13,7 @@ import {
 
 export default async function globalSetup(): Promise<void> {
   const E2E_JINA_API_KEY = process.env.E2E_JINA_API_KEY || 'test_jina_key_for_e2e';
-  const E2E_API_KEY = process.env.E2E_API_KEY || ''; // LLM API key (e.g., DeepSeek)
+  const E2E_API_KEY = process.env.E2E_API_KEY || ''; // ключ LLM API (например DeepSeek)
 
   // Use consistent IP for the setup run (required for rate limiting)
   const setupHeaders = loginHeaders();
@@ -39,8 +39,8 @@ export default async function globalSetup(): Promise<void> {
     };
   }
 
-  // 1. Attempt admin registration
-  // 200/201 = created, 400 = already exists by email, 403 = admin already configured
+  // 1. Попытка регистрации админа
+  // 200/201 = создан, 400 = email уже есть, 403 = админ уже настроен
   const registerRes = await apiFetch('/api/admin/register', {
     method: 'POST',
     data: { email: ADMIN_EMAIL, password: ADMIN_PASSWORD, name: 'Test Admin' },
@@ -50,7 +50,7 @@ export default async function globalSetup(): Promise<void> {
     throw new Error(`Admin registration failed with unexpected status: ${registerRes.status}`);
   }
 
-  // 2. Login to get auth token
+  // 2. Логин для получения auth-токена
   const loginRes = await apiFetch('/api/admin/login', {
     method: 'POST',
     data: { email: ADMIN_EMAIL, password: ADMIN_PASSWORD },
@@ -67,7 +67,7 @@ export default async function globalSetup(): Promise<void> {
   const token = loginData.access_token;
   const authHeaders = { Authorization: `Bearer ${token}` };
 
-  // 3. Get default agent and validate. Some reused E2E databases can have an
+  // 3. Дефолтный агент и проверка. В переиспользуемых E2E-БД может не быть
   // admin/workspace but no active agent, so seed one instead of aborting.
   let agentRes = await apiFetch('/api/v1/agent:default', { headers: authHeaders });
   if (agentRes.status === 404) {
@@ -92,7 +92,7 @@ export default async function globalSetup(): Promise<void> {
     throw new Error('Default agent has no id');
   }
 
-  // 4. Set the LLM API key if provided and not already set.
+  // 4. Записать ключ LLM API, если передан и ещё не установлен.
   if (E2E_API_KEY && !agent.api_key_set) {
     const setKeyRes = await apiFetch(`/api/v1/agent?agent_id=${agent.id}`, {
       method: 'PUT',
@@ -104,7 +104,7 @@ export default async function globalSetup(): Promise<void> {
     }
   }
 
-  // 5. Add a sample URL to the agent's knowledge base, when one is bound.
+  // 5. Добавить пример URL в БЗ агента при наличии привязки.
   const crawlTarget = process.env.CRAWL_TARGET_URL || '';
   if (crawlTarget && agent.kb_id) {
     const urlRes = await apiFetch(`/api/v1/knowledge-bases/${agent.kb_id}/urls:create`, {

@@ -38,7 +38,7 @@ async def test_large_request_rejection_keeps_cors_headers(public_client):
 
 @pytest.mark.asyncio
 async def test_kb_upload_route_is_not_capped_at_default_body_limit(public_client):
-    """KB uploads allow 5 × 20 MB + overhead, so 10 MB must not be rejected here."""
+    """Upload в KB: 5×20 MB + overhead, 10 MB здесь не отклоняем."""
     response = await public_client.post(
         "/api/v1/knowledge-bases/kb_1/files:upload",
         headers={
@@ -237,7 +237,7 @@ async def test_registration_settings_before_and_after_bootstrap(public_client):
 
 @pytest.mark.asyncio
 async def test_patch_registration_settings_noop(client):
-    # The client fixture already creates a super_admin in isolated DBs.
+    # Фикстура client уже создаёт super_admin в изолированных БД.
     res = await client.patch(
         "/api/admin/registration-settings",
         json={"public_registration_enabled": True},
@@ -249,7 +249,7 @@ async def test_patch_registration_settings_noop(client):
 
 @pytest.mark.asyncio
 async def test_agent_config_reports_bound_kb(client):
-    """Agent config reports the KB binding; embedding config lives on the KB."""
+    """Конфиг агента показывает привязку KB; embedding — на KB."""
     agent_response = await client.get("/api/v1/agent:default")
     agent_id = agent_response.json()["id"]
 
@@ -268,7 +268,7 @@ async def test_agent_config_reports_bound_kb(client):
 
 @pytest.mark.asyncio
 async def test_kb_status_is_derived(client):
-    """`agent:kb-status` derives its answer from the binding, not a stored flag."""
+    """`agent:kb-status` выводит ответ из привязки, не из флага в БД."""
     agent_response = await client.get("/api/v1/agent:default")
     agent_id = agent_response.json()["id"]
 
@@ -283,7 +283,7 @@ async def test_kb_status_is_derived(client):
 
 @pytest.mark.asyncio
 async def test_deleted_embedding_endpoints_are_unrouted(client, default_agent_id):
-    """The superseded per-agent embedding routes are removed, not merely hidden."""
+    """Устаревшие per-agent embedding-роуты удалены, а не спрятаны."""
     for method, path, payload in (
         ("get", "/api/v1/agent:jina-key-status", None),
         ("put", "/api/v1/agent:jina-key", {"jina_api_key": "test"}),
@@ -302,7 +302,7 @@ async def test_deleted_embedding_endpoints_are_unrouted(client, default_agent_id
 
 @pytest.mark.asyncio
 async def test_tenant_scoped_kb_router_is_gone(client, default_agent_id):
-    """The unshipped `/api/tenants/...` document router has been deleted."""
+    """Невыпущенный `/api/tenants/...` document router удалён."""
     response = await client.get(
         f"/api/tenants/t1/knowledge_bases/{default_agent_id}/documents"
     )
@@ -379,6 +379,6 @@ async def test_support_can_access_own_me(support_client):
 async def test_readonly_denied_on_protected_endpoints(
     readonly_client, default_agent_id
 ):
-    """Legacy readonly role should get 403 on protected routes."""
+    """Legacy readonly — 403 на защищённых маршрутах."""
     response = await readonly_client.get(f"/api/v1/agent?agent_id={default_agent_id}")
     assert response.status_code == 403

@@ -1,4 +1,4 @@
-"""URL抓取和内容提取服务 - 使用 Scrapling 微服务"""
+"""Fetch URL и извлечение контента через микросервис Scrapling"""
 
 import hashlib
 from typing import Dict, Any, List, Tuple
@@ -14,14 +14,14 @@ logger = logging.getLogger(__name__)
 
 
 class URLScraper:
-    """URL抓取器 - 通过 Scrapling 微服务抓取"""
+    """URL-скрапер через микросервис Scrapling"""
 
     def __init__(self, timeout: int = 60):
         self.timeout = timeout
         self._scrapling_client = None
 
     def _get_client(self):
-        """延迟获取 Scrapling 客户端"""
+        """Ленивое получение клиента Scrapling"""
         if self._scrapling_client is None:
             self._scrapling_client = get_scrapling_client()
         return self._scrapling_client
@@ -32,16 +32,15 @@ class URLScraper:
         agent_id: str | None = None,
         workspace_id: int | None = None,
     ) -> Dict[str, Any]:
-        """
-        抓取URL并提取主要内容
+        """Скачать URL и извлечь основной контент.
 
         Args:
-            url: 要抓取的URL
+            url: URL для fetch
 
         Returns:
-            包含title, content, content_hash, metadata的字典
+            словарь с title, content, content_hash, metadata
         """
-        # SSRF 安全检查
+        # Проверка SSRF
         safe, reason = validate_url_safe(url)
         if not safe:
             logger.warning("Заблокирована небезопасная загрузка %s: %s", url, reason)
@@ -99,18 +98,17 @@ class URLScraper:
         agent_id: str | None = None,
         workspace_id: int | None = None,
     ) -> List[Tuple[str, int]]:
-        """
-        发现URL的子页面
+        """Найти дочерние страницы URL.
 
         Args:
-            url: 起始URL
-            max_depth: 最大爬取深度
-            max_pages: 最大页面数量
+            url: стартовый URL
+            max_depth: макс. глубина crawl
+            max_pages: макс. число страниц
 
         Returns:
-            发现的子页面URL和深度列表
+            список найденных (url, depth)
         """
-        # SSRF 安全检查
+        # Проверка SSRF
         safe, reason = validate_url_safe(url)
         if not safe:
             logger.warning("Заблокирован небезопасный seed URL %s: %s", url, reason)
@@ -144,18 +142,17 @@ class URLScraper:
 
 
 class URLNormalizer:
-    """URL规范化工具"""
+    """Нормализация URL"""
 
     @staticmethod
     def normalize(url: str) -> str:
-        """
-        规范化URL（用于去重）
+        """Нормализовать URL (для дедупликации).
 
         Args:
-            url: 原始URL
+            url: исходный URL
 
         Returns:
-            规范化后的URL
+            нормализованный URL
         """
         url = url.strip().lower()
 
@@ -197,6 +194,6 @@ class URLNormalizer:
 
 
 def check_content_changed(old_hash: str, new_content: str) -> bool:
-    """检查内容是否发生变化"""
+    """Изменилось ли содержимое"""
     new_hash = hashlib.sha256(new_content.encode("utf-8")).hexdigest()
     return old_hash != new_hash

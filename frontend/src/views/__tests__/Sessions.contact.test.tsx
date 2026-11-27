@@ -1,18 +1,12 @@
 // @vitest-environment jsdom
 /**
- * #72/#73 (console half) — the transcript header names the visitor when the
- * session payload carries a captured contact.
+ * #72/#73 — шапка транскрипта с именем посетителя, если контакт в payload.
  *
- * `chat_sessions.contact_name` / `.contact_email` are the columns the prechat
- * and offline forms write (see `backend/services/lead_service.py`). The view
- * renders both when they arrive and **nothing** when they do not — it never
- * invents a value.
+ * Колонки `contact_name` / `contact_email` из prechat/offline
+ * (`lead_service.py`). UI показывает их или ничего — значения не выдумываем.
  *
- * NOTE (deviation recorded in the Lane C report): the admin session LIST
- * payload (`SessionListItem` in `backend/api/v1/schemas.py`) does not echo those
- * two columns yet, so against today's backend this block renders nothing. The
- * assertion below is written against the payload contract the columns already
- * have, not against an invented field.
+ * Отклонение (Lane C): LIST `SessionListItem` пока не отдаёт колонки — на
+ * текущем бэкенде блок пустой. Assert — по контракту полей, не по выдумке.
  */
 import React from "react";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";

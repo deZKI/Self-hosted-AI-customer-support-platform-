@@ -1,19 +1,12 @@
-"""#71 — visitor attachments: the upload contract and the prompt block.
+"""#71 — вложения: контракт upload и блок в промпте.
 
-Three guarantees are asserted here, all on data rather than on a model call:
-
-* an uploaded document's text reaches the **assembled `messages` array** as a
-  labelled untrusted block, positioned BELOW the retrieved chunks and ABOVE the
-  raw user message — so a document can never be read as the knowledge base or as
-  the question itself;
-* the caps are readable rejections, never a silent drop: a sixth file and a
-  file over 5 MB both answer a 4xx with a sentence;
-* an attachment is prompt material only — it creates no `KbDocument` and no
-  `KbChunk`, so uploading a file to a chat can never pollute the knowledge base.
-
-The read-back route is scoped to the owning session, so a foreign id answers the
-same 404 as a missing one.
+На данных, не на вызове модели:
+* текст файла в `messages` как недоверенный блок под chunks и над user message;
+* 6-й файл и >5 MB — читаемый 4xx, не молчаливый drop;
+* attachment не создаёт KbDocument/KbChunk — не пачкает KB.
+Чтение attachment — только своя session; чужой id = 404 как missing.
 """
+
 
 import pytest
 from sqlalchemy import func, select
@@ -101,7 +94,7 @@ def _system_content(messages) -> str:
 async def test_attachment_text_lands_below_chunks_and_inside_the_untrusted_wrapper(
     public_client, default_agent_id, captured_prompts, kb_chunks
 ):
-    """The core assertion: placement and labelling, on the assembled array."""
+    """Ключевой assert: позиция и разметка в собранном `messages`."""
     uploaded = await _upload(
         public_client,
         default_agent_id,
@@ -113,7 +106,7 @@ async def test_attachment_text_lands_below_chunks_and_inside_the_untrusted_wrapp
     assert body["status"] == "parsed", body
     assert body["kind"] == "document"
     assert body["filename"] == "invoice.txt"
-    # The parsed text is prompt material and never part of the client payload.
+    # Распарсенный текст — материал промпта, не часть payload клиента.
     assert "text_content" not in body
 
     response = await public_client.post(
@@ -155,7 +148,7 @@ async def test_attachment_text_lands_below_chunks_and_inside_the_untrusted_wrapp
 async def test_attachment_injection_is_capped_and_says_so(
     public_client, default_agent_id, captured_prompts, kb_chunks
 ):
-    """Total injected characters are capped, and the block admits the omission."""
+    """Лимит суммарных символов; блок признаёт усечение."""
     oversized = ("A" * 12000) + "TAIL_MARKER_SHOULD_NOT_APPEAR"
     uploaded = await _upload(
         public_client, default_agent_id, name="big.txt", content=oversized.encode("utf-8")
@@ -188,7 +181,9 @@ async def test_attachment_injection_is_capped_and_says_so(
 
 @pytest.mark.asyncio(loop_scope="function")
 async def test_sixth_file_is_rejected_with_a_readable_4xx(public_client, default_agent_id):
-    """Five files land; the sixth answers a sentence, not a silent drop."""
+    """
+Пять файлов принимаются; шестой — предложение об ошибке, не молчаливый отказ.
+    """
     session_id = None
     for index in range(5):
         response = await _upload(
@@ -215,7 +210,7 @@ async def test_sixth_file_is_rejected_with_a_readable_4xx(public_client, default
 
 @pytest.mark.asyncio(loop_scope="function")
 async def test_file_over_five_megabytes_is_rejected(public_client, default_agent_id):
-    """Over-size is a readable 413, and nothing is stored."""
+    """Превышение размера: читаемый 413, ничего не сохраняется."""
     before = await _attachment_count()
     oversized = b"x" * (5 * 1024 * 1024 + 1)
     response = await _upload(
@@ -241,7 +236,7 @@ async def test_traversal_filename_cannot_escape_the_attachments_root(
     assert response.status_code == 200, response.text
     body = response.json()
 
-    # The row and the reply carry the neutralised name, not the raw path.
+    # Строка и ответ несут нейтрализованное имя, не сырой путь.
     assert body["filename"] == ".._.._.._.._escaped.txt"
     assert "/" not in body["filename"] and "\\" not in body["filename"]
 
@@ -249,7 +244,7 @@ async def test_traversal_filename_cannot_escape_the_attachments_root(
     # to `attachments_root.parent`, so that is the directory to guard.
     escaped = attachments_root.parent / "escaped.txt"
     assert not escaped.exists(), f"traversal wrote outside the root: {escaped}"
-    # The bytes still landed, but as ONE flat filename inside the session dir.
+    # Байты записались одним плоским именем в каталоге сессии.
     stored = list(attachments_root.rglob("*escaped.txt"))
     assert len(stored) == 1, stored
     assert stored[0].is_file()
@@ -268,7 +263,7 @@ async def test_disallowed_type_is_rejected(public_client, default_agent_id):
 
 @pytest.mark.asyncio(loop_scope="function")
 async def test_attachment_creates_no_kb_document_or_chunk(public_client, default_agent_id):
-    """An attachment is prompt material, never an ingested document."""
+    """Вложение — материал промпта, не ingested-документ."""
     async with database.AsyncSessionLocal() as db:
         docs_before = int(await db.scalar(select(func.count(KbDocument.id))) or 0)
         chunks_before = int(await db.scalar(select(func.count(KbChunk.id))) or 0)
@@ -290,7 +285,7 @@ async def test_attachment_creates_no_kb_document_or_chunk(public_client, default
 
 @pytest.mark.asyncio(loop_scope="function")
 async def test_attachment_read_back_is_scoped_to_the_owner(public_client, default_agent_id):
-    """The owner reads it; a stranger gets the same 404 as a missing id."""
+    """Владелец читает; чужой получает тот же 404, что и за ghost id."""
     uploaded = await _upload(
         public_client, default_agent_id, name="mine.txt", content=b"mine", visitor_id="visitor-owner"
     )
@@ -313,7 +308,7 @@ async def test_attachment_read_back_is_scoped_to_the_owner(public_client, defaul
     assert missing.status_code == 404, missing.text
     assert foreign.json()["detail"] == missing.json()["detail"]
 
-# ------------------------------------------------------------------ helpers
+# ------------------------------------------------------------------ вспомогательные
 
 async def _attachment_count() -> int:
     async with database.AsyncSessionLocal() as db:
@@ -346,7 +341,7 @@ async def _latest_user_message(session_db_id: str) -> ChatMessage:
 async def test_blocking_chat_binds_attachment_to_its_user_turn(
     public_client, default_agent_id, captured_prompts, kb_chunks
 ):
-    """After a real blocking turn the row points at the user message it rode."""
+    """После блокирующего хода строка ссылается на user-сообщение."""
     uploaded = await _upload(
         public_client, default_agent_id, name="bound.txt", content=b"bound body"
     )
@@ -375,7 +370,7 @@ async def test_blocking_chat_binds_attachment_to_its_user_turn(
 async def test_streaming_chat_binds_attachment_to_its_user_turn(
     public_client, default_agent_id
 ):
-    """The SSE transport persists through the same shared writer, so it binds too."""
+    """SSE пишет через тот же writer — привязка та же."""
     uploaded = await _upload(
         public_client, default_agent_id, name="stream.txt", content=b"stream body", visitor_id="visitor-stream"
     )
@@ -404,7 +399,7 @@ async def test_streaming_chat_binds_attachment_to_its_user_turn(
 async def test_keyless_scripted_turn_binds_attachment(
     public_client, default_agent_id, monkeypatch
 ):
-    """A keyless keyword/restricted turn is a real answered turn: it binds."""
+    """Ход без ключа по keyword/restricted — реальный ответ: привязка есть."""
     monkeypatch.setattr(
         "app.modules.chat.router.get_agent_plaintext_keys", lambda agent: None
     )
@@ -441,7 +436,7 @@ async def test_keyless_scripted_turn_binds_attachment(
 async def test_reusing_an_attachment_keeps_the_first_turn_binding(
     public_client, default_agent_id, captured_prompts, kb_chunks
 ):
-    """Re-sending the same id still injects its text, but the pointer must stay."""
+    """Повтор того же id всё равно вставляет текст, указатель не меняется."""
     uploaded = await _upload(
         public_client, default_agent_id, name="reuse.txt", content=b"reuse body", visitor_id="visitor-reuse"
     )
@@ -482,7 +477,7 @@ async def test_reusing_an_attachment_keeps_the_first_turn_binding(
 async def test_human_takeover_turn_binds_its_attachment(
     public_client, default_agent_id
 ):
-    """A no-answer early return still persists the message, so it binds too."""
+    """Ранний выход без ответа всё равно пишет сообщение — привязка есть."""
     uploaded = await _upload(
         public_client, default_agent_id, name="human.txt", content=b"human body", visitor_id="visitor-human"
     )
@@ -518,7 +513,7 @@ async def test_human_takeover_turn_binds_its_attachment(
 async def test_a_foreign_session_never_binds_the_attachment(
     public_client, default_agent_id
 ):
-    """A stranger cannot stamp their id onto somebody else's attachment row."""
+    """Чужой не может приписать attachment к чужой сессии."""
     owner = await _upload(
         public_client, default_agent_id, name="owner.txt", content=b"owner", visitor_id="visitor-owner-x"
     )

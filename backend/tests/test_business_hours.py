@@ -1,14 +1,12 @@
-"""Issue #43 / contract C6 — business hours resolved with `zoneinfo`.
+"""Задача #43 / C6 — business_hours через `zoneinfo`.
 
-`agent.business_hours` is `{"timezone": IANA, "schedule": [{"day": 0..6,
-"start": minutes, "end": minutes}]}`, day 0 = Monday, `end <= start` wraps past
-midnight. No config / unparsable config = always online (today's behaviour).
+`agent.business_hours`: timezone IANA, schedule day 0..6 (0=понедельник),
+минуты start/end; `end <= start` — через полночь. Нет/битый конфиг = всегда online.
 
-The DST assertion is the interesting one: `Asia/Shanghai` has no DST, so it
-cannot distinguish "zoneinfo" from "a fixed +08:00 offset". The test therefore
-uses `Europe/London` around a real transition and asserts on the *local wall
-clock hour*, which a fixed offset would get wrong by an hour.
+DST: `Asia/Shanghai` не различает zoneinfo и фиксированный offset; тест на
+`Europe/London` у реального перехода, assert по локальным часам стены.
 """
+
 
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
@@ -37,27 +35,27 @@ def at(year, month, day, hour, minute=0, tz="UTC"):
     return datetime(year, month, day, hour, minute, tzinfo=ZoneInfo(tz))
 
 
-# ------------------------------------------------- 7. no timezone → online
+# ------------------------------------------------- 7. без таймзоны → online
 
 
 def test_no_business_hours_is_always_online():
-    """Assertion 7: no config at all keeps today's behaviour."""
+    """Проверка 7: нет конфига — поведение «как сегодня»."""
     assert is_online(make_agent(None)) is True
     assert is_online(make_agent({})) is True
     assert next_transition(make_agent(None)) is None
     assert config_payload(make_agent(None)) is None
 
-    # Any moment of any day is online.
+    # Любой момент любого дня — online.
     for hour in (0, 6, 12, 23):
         moment = at(2024, 3, 4, hour)
         assert is_online(make_agent(None), moment) is True
 
 
 def test_unparsable_config_is_treated_as_always_online(caplog):
-    """Contract C6: anything unparsable = no hours = always online."""
+    """Контракт C6: непарсится = нет часов = всегда online."""
     bad_configs = [
         {"timezone": "Not/AZone", "schedule": [{"day": 0, "start": 0, "end": 60}]},
-        {"schedule": [{"day": 0, "start": 0, "end": 60}]},  # no timezone
+        {"schedule": [{"day": 0, "start": 0, "end": 60}]},  # без таймзоны
         {"timezone": "Asia/Shanghai", "schedule": "not-a-list"},
         {"timezone": "Asia/Shanghai", "schedule": [{"day": 9, "start": 0, "end": 60}]},
         {"timezone": "Asia/Shanghai", "schedule": [{"start": 0, "end": 60}]},
@@ -76,7 +74,7 @@ def test_unparsable_config_is_treated_as_always_online(caplog):
 
 
 def test_crossing_the_closing_time_flips_online_and_next_transition_is_the_boundary():
-    """Assertion 5a: 09:00–18:00 — online before the close, offline after."""
+    """Проверка 5a: 09:00–18:00 — online before the close, offline after."""
     # Monday 2024-03-04. 540 min = 09:00, 1080 min = 18:00 Shanghai time.
     agent = shanghai([{"day": 0, "start": 540, "end": 1080}])
 
@@ -95,7 +93,7 @@ def test_crossing_the_closing_time_flips_online_and_next_transition_is_the_bound
 
 
 def test_a_wrapping_range_covers_both_sides_of_midnight():
-    """Assertion 5b: 22:00→02:00 is online at 23:30 and 01:30, offline at 03:00."""
+    """Проверка 5b: 22:00→02:00 is online at 23:30 and 01:30, offline at 03:00."""
     agent = shanghai([{"day": 0, "start": 22 * 60, "end": 2 * 60}])
 
     # Monday 23:30 — inside the range that opened Monday.
@@ -113,7 +111,7 @@ def test_a_wrapping_range_covers_both_sides_of_midnight():
 
 
 def test_two_ranges_on_one_day_are_both_honoured():
-    """Lunch break: 09:00–12:00 and 13:00–18:00 on Monday."""
+    """Обед: 09:00–12:00 и 13:00–18:00 в понедельник."""
     agent = shanghai(
         [
             {"day": 0, "start": 9 * 60, "end": 12 * 60},
@@ -130,7 +128,7 @@ def test_two_ranges_on_one_day_are_both_honoured():
 
 
 def test_day_zero_is_monday():
-    """`day` 0 must mean Monday (Python `weekday()`), not Sunday."""
+    """`day` 0 = понедельник (Python `weekday()`), не воскресенье."""
     monday_only = shanghai([{"day": 0, "start": 9 * 60, "end": 18 * 60}])
 
     assert at(2024, 3, 4, 12, tz="Asia/Shanghai").weekday() == 0  # a Monday
@@ -140,7 +138,7 @@ def test_day_zero_is_monday():
 
 
 def test_naive_datetimes_are_read_as_utc():
-    """SQLite drops the offset; the codebase's convention is that it was UTC."""
+    """SQLite сбрасывает offset; в коде считали, что это был UTC."""
     agent = shanghai([{"day": 0, "start": 9 * 60, "end": 18 * 60}])
     # 2024-03-04 04:00 UTC == 12:00 Shanghai → inside the range.
     assert is_online(agent, datetime(2024, 3, 4, 4, 0)) is True
@@ -152,7 +150,7 @@ def test_naive_datetimes_are_read_as_utc():
 
 
 def test_dst_transition_uses_the_local_wall_clock_not_a_fixed_offset():
-    """Assertion 6: `Europe/London` around the 2024-03-31 spring forward.
+    """Проверка 6: `Europe/London` around the 2024-03-31 spring forward.
 
     London is UTC+00:00 before the transition and UTC+01:00 after. A schedule of
     09:00–17:00 local therefore has a different *UTC* shape on each side; a fixed
@@ -178,7 +176,7 @@ def test_dst_transition_uses_the_local_wall_clock_not_a_fixed_offset():
     assert after_dst.utcoffset() == timedelta(hours=1)
     assert is_online(london, after_dst) is True
 
-    # The same *UTC* instant that was inside the window on Saturday is outside on
+    # Тот же UTC-момент, что был в окне в субботу, в воскресенье уже вне окна на
     # Sunday: 09:00Z == 10:00 local after the change, which is still inside — so
     # use the closing edge instead: 16:00Z is 17:00 local (closed) on Sunday but
     # 16:00 local (open) on Saturday.
@@ -203,7 +201,7 @@ def test_dst_transition_uses_the_local_wall_clock_not_a_fixed_offset():
 
 
 def test_zoneinfo_is_what_resolves_the_timezone():
-    """Guard: the module resolves names through `zoneinfo`, not a table."""
+    """Модуль резолвит имена через `zoneinfo`, не таблицу."""
     import app.modules.chat.business_hours as module
 
     source = open(module.__file__, encoding="utf-8").read()

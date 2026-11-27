@@ -63,7 +63,7 @@ const agentFixture = {
 } as unknown as Awaited<ReturnType<typeof api.getAgent>>;
 
 // #62: `getQuota` stays in the mock surface on purpose — the daily message
-// allowance is gone, so the dashboard must never ask for it again.
+// allowance убран, so the dashboard must never ask for it again.
 const quotaFixture = {
 	used_urls: 0,
 	max_urls: 100,
@@ -281,7 +281,7 @@ describe("Dashboard statistics", () => {
 		renderDashboard();
 
 		const identity = await screen.findByTestId("dashboard-identity");
-		// The row and its value are gone, not merely empty.
+		// The row and its value убраны, not merely empty.
 		expect(screen.queryByTestId("dashboard-quota-row")).toBeNull();
 		expect(screen.queryByTestId("dashboard-quota")).toBeNull();
 		expect(within(identity).queryByText("labels.quotaInfo")).toBeNull();

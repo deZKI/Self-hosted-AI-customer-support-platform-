@@ -7,11 +7,9 @@ import { useTranslation } from "react-i18next";
 import { API_BASE_URL } from "../lib/env";
 
 /**
- * First-run super-admin registration (spec §20).
+ * Регистрация первого super-admin (§20).
  *
- * Same standalone auth surface as `Login`: one centred `.card`, solid surface,
- * 1px border, soft shadow. The bootstrap gate, the password guards, the
- * register payload and the post-success navigation are unchanged.
+ * Как Login: `.card`. Bootstrap, валидация пароля и навигация после успеха без изменений.
  */
 export const Register = () => {
 	const { t } = useTranslation("auth");

@@ -1,14 +1,8 @@
 /**
- * #75 — the visitor menu in the widget header: "New chat" and "End chat".
- *
- * Both are session-scoped actions, so both are disabled until the session has at
- * least one real turn (the rendered welcome greeting is not a turn and must not
- * unlock them). "New chat" clears ONLY `basjoo_session_<agentId>` — the visitor
- * id survives, because the visitor is the same person. "End chat" closes the
- * session server-side (`POST /chat/session:end`) and only then clears the stored
- * id, so a failed request leaves the visitor on their existing thread.
- *
- * The backend half lives in backend/tests/test_session_end.py.
+ * #75 — меню «Новый диалог» / «Завершить»: активны после реального хода (не greeting).
+ * New chat — только `basjoo_session_<agentId>`, visitor_id сохраняется.
+ * End chat — `POST /chat/session:end`, сброс локального id только после успеха.
+ * Бэкенд: test_session_end.py.
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
@@ -144,7 +138,7 @@ describe('BasjooWidget visitor menu (#75)', () => {
     expect(menuToggle().getAttribute('aria-label')).toBe('Параметры чата');
     expect(newChatBtn().textContent).toBe('Новый диалог');
     expect(endChatBtn().textContent).toBe('Завершить диалог');
-    // It sits in the header, next to the human-handoff button.
+    // В шапке рядом с handoff.
     expect(document.querySelector('.basjoo-header .basjoo-human')).toBeTruthy();
     expect(document.querySelector('.basjoo-header .basjoo-menu-toggle')).toBeTruthy();
     ru.destroy();
@@ -165,7 +159,7 @@ describe('BasjooWidget visitor menu (#75)', () => {
     const widget = makeWidget('en-US');
     await widget.init();
 
-    // The welcome greeting is rendered but is not a turn.
+    // Greeting есть, но это не ход — меню заблокировано.
     expect(document.querySelector('.basjoo-messages')?.textContent).toContain('Hi there');
     expect(newChatBtn().disabled).toBe(true);
     expect(endChatBtn().disabled).toBe(true);
@@ -204,7 +198,7 @@ describe('BasjooWidget visitor menu (#75)', () => {
     await widget.init();
     await sendOne('hello');
 
-    // The stream's session id landed in storage.
+    // session_id из stream попал в storage.
     expect(window.localStorage.getItem('basjoo_session_agent-1')).toBe('sess_1');
     expect(window.localStorage.getItem('basjoo_visitor_id')).toBe('visitor_keep');
 
@@ -214,19 +208,17 @@ describe('BasjooWidget visitor menu (#75)', () => {
 
     const endCall = calls.find((call) => call.url.includes('/api/v1/chat/session:end'));
     expect(endCall, 'End chat must call the route').toBeTruthy();
-    // The backend requires all three: a body without `agent_id` answers
-  // 400 `Missing agent_id, session_id or visitor_id`, so this assertion is the
-  // regression guard for that exact defect.
+    // Регрессия: в body обязательны agent_id, session_id, visitor_id (иначе 400).
   expect(endCall?.body).toEqual({
     agent_id: 'agent-1',
     session_id: 'sess_1',
     visitor_id: 'visitor_keep',
   });
 
-    // The stored session is gone; the visitor identity survives.
+    // session сброшен; visitor_id на месте.
     expect(window.localStorage.getItem('basjoo_session_agent-1')).toBeNull();
     expect(window.localStorage.getItem('basjoo_visitor_id')).toBe('visitor_keep');
-    // The transcript is reset to the greeting, and the menu locks again.
+    // Транскрипт = greeting; меню снова disabled.
     expect(document.querySelectorAll('.basjoo-message')).toHaveLength(1);
     expect(newChatBtn().disabled).toBe(true);
     expect(endChatBtn().disabled).toBe(true);
@@ -245,7 +237,7 @@ describe('BasjooWidget visitor menu (#75)', () => {
     endChatBtn().click();
     await new Promise((resolve) => setTimeout(resolve, 30));
 
-    // The local id is cleared only after the server accepts.
+    // Локальный session_id снимаем только после успеха session:end.
     expect(window.localStorage.getItem('basjoo_session_agent-1')).toBe('sess_1');
     const error = document.querySelector('.basjoo-error') as HTMLElement | null;
     expect(error?.textContent).toBe('Could not end the chat. Please try again.');
@@ -267,9 +259,9 @@ describe('BasjooWidget visitor menu (#75)', () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
 
     expect(window.localStorage.getItem('basjoo_session_agent-1')).toBeNull();
-    // The SAME visitor: clearing this would make them a brand-new arrival.
+    // Тот же visitor — basjoo_visitor_id не трогаем.
     expect(window.localStorage.getItem('basjoo_visitor_id')).toBe('visitor_keep');
-    // Back to a single greeting row.
+    // Снова один greeting в ленте.
     expect(document.querySelectorAll('.basjoo-message')).toHaveLength(1);
     expect(document.querySelector('.basjoo-messages')?.textContent).toContain('Hi there');
 

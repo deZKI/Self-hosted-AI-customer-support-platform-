@@ -96,7 +96,7 @@ const messages = [
 
 /**
  * A row that still carries the retired #44 `degraded` / `model` pair. The
- * backend no longer writes it (#62), and the transcript must ignore it.
+ * backend больше не writes it (#62), and the transcript must игнорировать it.
  */
 const messagesWithLegacyDegradedFlag = [
 	...messages,
@@ -201,7 +201,7 @@ describe("Sessions — scripted answer notice (#60)", () => {
 	});
 
 	it("never renders the retired #44 degraded marker (#62)", async () => {
-		// #62 inverted the old assertion: the backend has no `degraded` field
+		// #62 инвертировано the old assertion: the backend has no `degraded` field
 		// left, so the transcript renders no degraded note at all — not even on
 		// a legacy row that still carries the flag.
 		const user = userEvent.setup();
@@ -261,7 +261,7 @@ describe("Sessions — scripted answer notice (#60)", () => {
 	it("keeps the FAQ note and drops the retired degraded flag on one row", async () => {
 		// A row carrying both the #60 marker and the retired #44 flag renders
 		// exactly one note: `matched_by` still decides the FAQ label, and the
-		// degraded marker no longer exists (#62).
+		// degraded marker больше не exists (#62).
 		const user = userEvent.setup();
 		stubFetch([
 			messages[0],

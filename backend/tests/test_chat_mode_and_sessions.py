@@ -1,25 +1,11 @@
-"""Lane C — API semantics the clients depend on (3a, 3b, 3d).
+"""Lane C — семантика API (3a, 3b, 3d). Три зафиксированных лжи:
 
-Three separate lies are pinned here, each measured against a live stack first:
-
-* 3a — a rate-limited turn was reported as `mode="ai"`. `prepare_chat_request`
-  builds `{"mode": "rate_limited", ...}` but the blocking handler dropped it
-  (`ChatResponse.mode` defaulted to `"ai"`) and the SSE handler hardcoded
-  `"mode": "ai"`. Measured: `rate_limit_per_minute=2`, 6 messages in a minute →
-  turn 3+ replies with the rate-limit copy and `mode: "ai"`. A client cannot
-  tell a refusal from an answer, so the widget renders the refusal as a normal
-  bot message. Both transports must carry `rate_limited`.
-
-* 3b — `GET /api/v1/admin/sessions` accepted any int: `limit=-1` → 200 with
-  rows, `limit=0` → 200 with none, and the SPA hardcoded `skip=0&limit=50` with
-  no pager, so with `total=86` the last 36 sessions were unreachable. The
-  params are now bounded (`limit` 1..200, `skip` >= 0) and `total` is what a
-  pager walks.
-
-* 3d — `GET /api/v1/agents/{agent_id}` answered 405 because only the DELETE
-  route matched that path; the working form was `/agent?agent_id=`. One handler
-  now serves both routes, so the two must return the same body.
+* 3a — rate limit без `rate_limited` в обоих транспортах;
+* 3b — paging `limit`/`skip` с total;
+* 3d — `GET /agents/{id}` = тело как `/agent?agent_id=`.
+Измерения на живом стеке до/после фикса.
 """
+
 
 import json
 from typing import Any, Dict, Optional
@@ -108,7 +94,7 @@ async def _chat_stream(
 async def test_blocking_chat_reports_rate_limited_mode(
     client, public_client, default_agent_id
 ) -> None:
-    """Measured before the fix: the third turn carried `mode="ai"`."""
+    """До фикса: третий ход имел `mode="ai"`."""
     await _enable_limit(client, default_agent_id)
 
     turns = [
@@ -130,7 +116,7 @@ async def test_blocking_chat_reports_rate_limited_mode(
 async def test_streaming_chat_reports_rate_limited_mode(
     client, public_client, default_agent_id
 ) -> None:
-    """Measured before the fix: the `done` event hardcoded `"mode": "ai"`."""
+    """До фикса: в `done` было захардкожено `"mode": "ai"`."""
     await _enable_limit(client, default_agent_id)
 
     dones = [
@@ -150,10 +136,10 @@ async def test_streaming_chat_reports_rate_limited_mode(
 async def test_both_transports_agree_on_the_marker(
     client, public_client, default_agent_id
 ) -> None:
-    """The two transports must not drift: one refusal, one spelling."""
+    """Оба транспорта без расхождения: один отказ, одно написание."""
     await _enable_limit(client, default_agent_id, limit=1)
 
-    # The first turn is under the limit; the next two are refusals, one per
+    # Первый ход в лимите; следующие два — отказы, по одному на
     # transport, so the comparison is refusal-vs-refusal.
     warmup = await _chat(public_client, default_agent_id, visitor_id="agree-probe")
     assert warmup["mode"] != "rate_limited", "the warm-up turn is a real answer"
@@ -274,6 +260,6 @@ async def test_agents_path_serves_the_same_agent_as_the_query_form(
 
 @pytest.mark.asyncio
 async def test_agents_path_keeps_the_unknown_id_404(client) -> None:
-    """The alias must not turn a missing agent into a 200 or a 405."""
+    """Алиас не превращает отсутствующего агента в 200 или 405."""
     response = await client.get("/api/v1/agents/agt_does_not_exist")
     assert response.status_code == 404, response.text

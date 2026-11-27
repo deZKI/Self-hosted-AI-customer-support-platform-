@@ -22,22 +22,22 @@ test.describe("URL Bug Fixes", () => {
 		page,
 		request,
 	}) => {
-		// 1. Resolve agent context and login
+		// 1. Получить контекст агента и залогиниться
 		const context = await resolveAgentContext(request);
 
-		// 2. Ensure a KB is created and bound (URL management requires a binding)
+		// 2. Убедиться, что БЗ создана и привязана (URL management requires a binding)
 		await ensureBoundKb(request, context.agentId);
 
-		// 3. Login via UI
+		// 3. Логин через UI
 		await adminLogin(page);
 
-		// 4. Navigate to agent URLs page — a legacy bookmark that redirects to the
-		//    bound KB's source-management page (`KnowledgeBaseSetup`).
+		// 4. Открыть legacy URL страницы агента — a legacy-закладка с редиректом на
+		//    страницу источников привязанной БЗ (`KnowledgeBaseSetup`).
 		const urlsRoute = agentRoute(context.agentId, "urls");
 		await page.goto(urlsRoute);
 		await page.waitForLoadState("domcontentloaded", { timeout: 15_000 });
 
-		// 5. Assert the redirect landed on the KB detail page with its URL panel
+		// 5. Assert: редирект на detail БЗ with its URL panel
 		await expect(page).toHaveURL(/\/knowledge-bases\/[0-9a-f-]{36}/, {
 			timeout: 15_000,
 		});
@@ -45,29 +45,29 @@ test.describe("URL Bug Fixes", () => {
 			timeout: 10_000,
 		});
 
-		// 6. Find and fill the URL input (first input on the page)
+		// 6. Найти и заполнить поле URL (first input on the page)
 		const urlInput = page.locator('input[type="text"]').first();
 		await expect(urlInput).toBeVisible({ timeout: 10_000 });
 		await urlInput.fill(TEST_URL);
 
-		// 7. Click "Add URL" button (single page crawl)
+		// 7. Клик по кнопке «Add URL» (single page crawl)
 		const addButton = page
 			.getByRole("button", { name: /single page|单页抓取/i })
 			.or(page.locator("button").filter({ hasText: /add|添加/i }));
 		await addButton.click();
 
-		// 8. Wait for the URL to be added (alert or URL appears in list)
-		// Wait for the success alert or the URL to appear
+		// 8. Дождаться добавления URL (alert or URL appears in list)
+		// Дождаться alert об успехе или появления URL
 		await page.waitForTimeout(1000);
 
-		// 9. Check if crawling banner appears initially (it may or may not depending on speed)
-		// The banner shows when crawlPolling or taskStatus?.is_crawling is true
+		// 9. Проверить баннер краулинга (может появиться или нет)
+		// Баннер при crawlPolling или taskStatus?.is_crawling
 		const crawlingBanner = page
 			.locator("div")
 			.filter({ hasText: /正在抓取中|Crawling in progress/i });
 
-		// Wait for up to 30 seconds for crawling to complete
-		// The banner should disappear or never appear if crawling completes quickly
+		// До 30 с на завершение краулинга
+		// Баннер исчезает или не появляется, если краулинг быстрый
 		await expect(async () => {
 			const isBannerVisible = await crawlingBanner
 				.isVisible()
@@ -76,7 +76,7 @@ test.describe("URL Bug Fixes", () => {
 			expect(isBannerVisible).toBe(false);
 		}).toPass({ timeout: 35_000 });
 
-		// 10. Verify the URL list shows the added URL
+		// 10. Проверить URL в списке
 		const urlList = page.locator("div").filter({ hasText: TEST_URL });
 		await expect(urlList.first()).toBeVisible({ timeout: 10_000 });
 	});
@@ -85,10 +85,10 @@ test.describe("URL Bug Fixes", () => {
 		page,
 		request,
 	}) => {
-		// 1. Resolve agent context and login
+		// 1. Получить контекст агента и залогиниться
 		const context = await resolveAgentContext(request);
 
-		// 2. Ensure a KB is created and bound
+		// 2. Убедиться, что БЗ создана и привязана
 		const kbId = await ensureBoundKb(request, context.agentId);
 
 		// 3. Add a test URL via API first to ensure we have something to clear
@@ -105,27 +105,27 @@ test.describe("URL Bug Fixes", () => {
 		);
 		expect(addUrlRes.status()).toBe(200);
 
-		// 4. Login via UI
+		// 4. Логин через UI
 		await adminLogin(page);
 
-		// 5. Navigate to agent URLs page
+		// 5. Открыть legacy URL страницы агента
 		const urlsRoute = agentRoute(context.agentId, "urls");
 		await page.goto(urlsRoute);
 		await page.waitForLoadState("domcontentloaded", { timeout: 15_000 });
 
-		// 6. Verify the URL appears in the list
+		// 6. Проверить URL в списке
 		await page.waitForTimeout(2000);
 		const urlListItem = page.locator("div").filter({ hasText: TEST_URL });
 		await expect(urlListItem.first()).toBeVisible({ timeout: 10_000 });
 
-		// 7. Find and click "Clear All" button (text is "清空列表" in zh-CN)
+		// 7. Найти и нажать «Clear All» (text is "清空列表" in zh-CN)
 		const clearAllButton = page
 			.getByRole("button", { name: /清空列表|Clear List/i })
 			.or(page.locator("button").filter({ hasText: /清空列表|Clear List/i }));
 		await expect(clearAllButton).toBeVisible({ timeout: 10_000 });
 		await clearAllButton.click();
 
-		// 8. Wait for confirmation dialog and confirm
+		// 8. Дождаться confirm и подтвердить
 		const confirmButton = page
 			.getByRole("button", { name: /确认|Confirm/i })
 			.or(page.locator("button").filter({ hasText: /确认|Confirm/i }))
@@ -133,14 +133,14 @@ test.describe("URL Bug Fixes", () => {
 		await expect(confirmButton).toBeVisible({ timeout: 5_000 });
 		await confirmButton.click();
 
-		// 9. Wait for success alert (alert dialog) and dismiss it
-		// The alert should show "Successfully cleared X URLs" with the deleted_count
+		// 9. Дождаться alert и закрыть
+		// Alert с числом удалённых URL (deleted_count)
 		const alertMessage = await page.waitForEvent("dialog", { timeout: 10_000 });
 		expect(alertMessage.message()).toMatch(/Successfully cleared|已成功清空/);
 		await alertMessage.accept();
 
-		// 10. Verify URL list is now empty (no URLs message shown)
-		// Wait for list to refresh
+		// 10. Проверить, что список URL пуст (no URLs message shown)
+		// Дождаться обновления списка
 		await page.waitForTimeout(2000);
 
 		// Look for empty state message (text is "暂无 URL" with space)
@@ -149,7 +149,7 @@ test.describe("URL Bug Fixes", () => {
 			.filter({ hasText: /暂无 URL|No URLs|please add|请添加/i });
 		await expect(emptyState.first()).toBeVisible({ timeout: 10_000 });
 
-		// 11. Also test the API directly to ensure POST method works
+		// 11. Дополнительно проверить API напрямую to ensure POST method works
 		// Add another URL via API
 		const addUrlRes2 = await request.post(
 			`${API_BASE}/api/v1/knowledge-bases/${kbId}/urls:create`,
@@ -174,7 +174,7 @@ test.describe("URL Bug Fixes", () => {
 		);
 		expect(clearRes.status()).toBe(200);
 
-		// Verify response has message and deleted_count
+		// Проверить message и deleted_count в ответе
 		const clearData = (await clearRes.json()) as {
 			message: string;
 			deleted_count: number;

@@ -1,7 +1,7 @@
-"""KB document upload processor: save, background process (parse→chunk→embed→Qdrant), delete, progress.
+"""Обработчик загрузок в KB: сохранение, фон (parse→chunk→embed→Qdrant), удаление, прогресс.
 
-The KB owns its embedding config (provider/model/base URL/encrypted key) since the
-KB-decoupling change; nothing here reads agent-side embedding columns.
+Конфиг эмбеддингов (провайдер/модель/base URL/зашифрованный ключ) принадлежит KB;
+после отвязки KB от агента колонки эмбеддинга на стороне агента здесь не читаются.
 """
 
 import asyncio
@@ -26,8 +26,7 @@ from app.modules.webhooks.service import enqueue_webhook_for_agent_id
 
 logger = logging.getLogger(__name__)
 
-# Configurable upload root - defaults to /app/data/kb_uploads in production,
-# can be overridden via environment variable for tests
+# Корень загрузок: по умолчанию /app/data/kb_uploads; для тестов — через env
 UPLOAD_ROOT = Path(os.environ.get("KB_UPLOAD_ROOT", "/app/data/kb_uploads"))
 
 PROCESSING_ERROR_MESSAGE_MAX_LENGTH = 500
@@ -41,13 +40,13 @@ WINDOWS_RESERVED_BASENAMES = frozenset(
 )
 
 def sanitise_upload_filename(name: str) -> str:
-    """Return the one filename that may reach the DB row and the filesystem.
+    """Единственное допустимое имя файла для строки БД и файловой системы.
 
-    Strips control characters (NUL included), neutralises path separators,
-    prefixes Windows device basenames (``CON``, ``COM1``, ...) with ``_``,
-    collapses whitespace, keeps the extension and caps the whole name at
-    ``MAX_UPLOAD_FILENAME_LENGTH``. Returns ``""`` when nothing usable is left,
-    which the upload endpoint turns into a per-file ``errors[]`` entry.
+    Убирает управляющие символы (включая NUL), нейтрализует разделители путей,
+    префиксует Windows device-имена (``CON``, ``COM1``, ...) символом ``_``,
+    схлопывает пробелы, сохраняет расширение и ограничивает длину
+    ``MAX_UPLOAD_FILENAME_LENGTH``. ``""``, если ничего пригодного не осталось —
+    эндпоинт загрузки кладёт это в ``errors[]`` по файлу.
     """
     cleaned = "".join(
         "_" if ch in "/\\" else ch for ch in str(name or "") if ch.isprintable()
@@ -68,7 +67,7 @@ def sanitise_upload_filename(name: str) -> str:
     return f"{stem[: max(MAX_UPLOAD_FILENAME_LENGTH - len(ext), 0)]}{ext}"
 
 def _format_processing_error_message(exc: Exception) -> str:
-    """Return a bounded, non-localized technical cause for persistence."""
+    """Ограниченная техническая причина для сохранения (без локализации)."""
     raw_message = str(exc).strip() or type(exc).__name__
     safe_message = "".join(ch if ch.isprintable() else " " for ch in raw_message)
     safe_message = " ".join(safe_message.split())
@@ -77,11 +76,10 @@ def _format_processing_error_message(exc: Exception) -> str:
     return safe_message[:PROCESSING_ERROR_MESSAGE_MAX_LENGTH]
 
 def get_embedding_api_key(kb: KnowledgeBase | None) -> str | None:
-    """Resolve the decrypted embedding API key from the KB that owns it.
+    """Расшифрованный API-ключ эмбеддинга из KB-владельца.
 
-    This is the only key resolver in the codebase: the key travels with the KB, so
-    there is no provider branching and no agent argument. Agents do not carry
-    embedding credentials any more.
+    Единственный резолвер ключа в кодовой базе: ключ идёт с KB, без ветвления по
+    провайдеру и без аргумента agent. У агентов больше нет embedding-credentials.
     """
     return decrypt_api_key(getattr(kb, "embedding_api_key", None)) or None
 
@@ -105,10 +103,10 @@ class KbDocumentProcessor:
         source_agent_id: str | None,
         db: AsyncSession,
     ) -> KbDocument:
-        """Create pending record (called from endpoint before background).
+        """Создать запись pending (из эндпоинта до фоновой обработки).
 
-        Also tags the row with the ingestion source agent so per-agent scoping
-        (URL clear-all, `files:list?source=own`) stays possible on a shared KB.
+        Помечает источник ingest-агента, чтобы на общей KB работали фильтры
+        по агенту (URL clear-all, `files:list?source=own`).
         """
         if not workspace_id:
             raise ValueError("workspace_id required")
@@ -121,13 +119,12 @@ class KbDocumentProcessor:
         )
         db.add(doc)
         await db.flush()
-        # Transient (non-column) hint so `save_uploaded_file` can build the
-        # workspace-scoped path without another round-trip.
+        # Transient-подсказка (не колонка): путь с workspace без лишнего round-trip
         object.__setattr__(doc, "_workspace_id", workspace_id)
         return doc
 
     def save_uploaded_file(self, doc: KbDocument, content: bytes, ext: str) -> str:
-        """Save bytes to ``UPLOAD_ROOT/<workspace_id>/<kb_id>/<doc_id>/<filename>``."""
+        """Сохранить байты в ``UPLOAD_ROOT/<workspace_id>/<kb_id>/<doc_id>/<filename>``."""
         workspace_id = getattr(doc, "_workspace_id", None)
         if workspace_id is None:
             raise ValueError(
@@ -138,8 +135,7 @@ class KbDocumentProcessor:
         doc_id = str(getattr(doc, "id", ""))
         filename = str(getattr(doc, "filename", ""))
         d = self._ensure_upload_dir(workspace_id, kb_id, doc_id)
-        # One implementation only: the endpoint already sanitised the row, so this
-        # is a defensive re-run for rows created another way.
+        # Эндпоинт уже санитизировал имя; повтор — защита для записей из других путей
         safe_name = sanitise_upload_filename(filename) or "unnamed"
         path = d / safe_name
         with open(path, "wb") as f:
@@ -149,24 +145,20 @@ class KbDocumentProcessor:
     async def save_uploaded_file_async(
         self, doc: KbDocument, content: bytes, ext: str
     ) -> str:
-        """``save_uploaded_file`` off the event loop (#47).
+        """``save_uploaded_file`` вне event loop (#47).
 
-        Writing 20 MB with a blocking ``open()/write()`` holds the loop for the
-        whole transfer, which queues every other request behind the upload — the
-        exact "uploads occupy the API worker" complaint. The blocking variant
-        stays for the background paths (URL refetch, tests); the request path
-        must use this one.
+        Блокирующая запись 20 MB держит loop на всё время — все запросы встают
+        за upload («uploads занимают API worker»). Синхронный вариант остаётся для
+        фона (URL refetch, тесты); путь HTTP-запроса обязан вызывать этот метод.
         """
         return await asyncio.to_thread(self.save_uploaded_file, doc, content, ext)
 
     async def process_document(self, doc_id: str, kb_id: str):
-        """Background task entrypoint. Updates status, parses, chunks, embeds, upserts.
+        """Точка входа фоновой задачи: статус, parse, chunk, embed, upsert.
 
-        Never runs on the upload request path (#47): `upload_kb_files` persists
-        the bytes and the row, then the scheduler picks the row up. A second
-        caller may legitimately re-run a row that is already `processing` (the
-        scheduler retries an interrupted pass), which is why `pending` is not the
-        only accepted status — but a `ready` row is never re-embedded here.
+        Не на пути upload-запроса (#47): `upload_kb_files` сохраняет байты и строку,
+        дальше — планировщик. Повтор для `processing` допустим (прерванный проход);
+        не только `pending`, но `ready` здесь не переиндексируется.
         """
         async with database.AsyncSessionLocal() as session:
             stmt = select(KbDocument).where(
@@ -184,14 +176,14 @@ class KbDocumentProcessor:
             await session.commit()
 
             try:
-                # The KB owns everything we need: chunking and embedding config.
+                # Chunking и embedding — только из KB
                 kb = await session.scalar(
                     select(KnowledgeBase).where(KnowledgeBase.id == kb_id)
                 )
                 if not kb:
                     raise ValueError("KB not found")
 
-                # parse (with retry)
+                # parse (с retry)
                 storage_path = str(getattr(doc, "storage_path", ""))
                 file_type = str(getattr(doc, "file_type", "") or "")
                 text = self.parser.parse_with_retry(storage_path, file_type)
@@ -201,7 +193,7 @@ class KbDocumentProcessor:
                 object.__setattr__(doc, "processing_stage", "chunking")
                 await session.commit()
 
-                # chunk (use getattr + cast to satisfy static type checker on SA models)
+                # chunk (getattr + cast для статического чекера SA)
                 chunk_size = cast(int, getattr(kb, "chunk_size", 512))
                 chunk_overlap = cast(int, getattr(kb, "chunk_overlap", 64))
                 chunks = self.parser.chunk_text(text, chunk_size, chunk_overlap)
@@ -221,16 +213,15 @@ class KbDocumentProcessor:
                 if len(embeddings) != len(chunks):
                     raise ValueError("Embedding count mismatch")
 
-                # Legacy KB rows may predate the column: self-heal with the
-                # MEASURED width instead of trusting the model name.
+                # Legacy-строки без колонки: self-heal по ИЗМЕРЕННОЙ ширине, не по имени модели
                 measured_dimension = len(embeddings[0]) if embeddings else 0
                 if measured_dimension and getattr(kb, "embedding_dimension", None) != measured_dimension:
                     object.__setattr__(kb, "embedding_dimension", measured_dimension)
 
-                # prepare Qdrant points (batch)
+                # подготовка точек Qdrant (batch)
                 points = []
                 chunk_records = []
-                # Get metadata for source info (URL for crawled pages)
+                # metadata источника (URL для crawl-страниц)
                 doc_metadata = getattr(doc, "metadata_json", None) or {}
                 source_agent_id = getattr(doc, "source_agent_id", None)
 
@@ -242,9 +233,9 @@ class KbDocumentProcessor:
                         "kb_id": kb_id,
                         "doc_id": doc_id,
                         "chunk_index": idx,
-                        "text": chunk_text[:2000],  # cap
+                        "text": chunk_text[:2000],  # обрезка
                         "filename": getattr(doc, "filename", ""),
-                        # Include source metadata for retrieval display
+                        # metadata источника для отображения в retrieval
                         "source_type": doc_metadata.get("source_type", "file"),
                         "source_url": doc_metadata.get("source_url", ""),
                         "source_title": doc_metadata.get("source_title", ""),
@@ -266,19 +257,17 @@ class KbDocumentProcessor:
                 # batch upsert (≤100)
                 await self.qdrant.batch_upsert_points(kb_id, points, batch_size=100)
 
-                # insert chunks
+                # вставка chunks
                 session.add_all(chunk_records)
                 object.__setattr__(doc, "status", "ready")
                 object.__setattr__(doc, "processing_stage", "done")
                 object.__setattr__(doc, "chunk_count", len(chunks))
                 object.__setattr__(doc, "error_message", None)
-                # Lock KB embedding config after first successful index
+                # Блокировка embedding-конфига KB после первого успешного индекса
                 if not bool(getattr(kb, "is_locked", False)):
                     object.__setattr__(kb, "is_locked", True)
 
-                # #47 `document.indexed`: queued in this same transaction, so the
-                # event is emitted exactly when the index is. The delivery row is
-                # an INSERT — the HTTP POST belongs to the scheduler.
+                # #47 `document.indexed`: в той же транзакции; INSERT в очередь — HTTP POST у планировщика
                 await enqueue_webhook_for_agent_id(
                     session,
                     getattr(doc, "source_agent_id", None),
@@ -298,8 +287,7 @@ class KbDocumentProcessor:
                 )
 
             except Exception as e:
-                # Intentionally catch all exceptions and set error status.
-                # Caller must check doc.status to determine success/failure.
+                # Ловим все исключения и ставим error; успех/провал — по doc.status
                 logger.error(
                     "Обработка документа %s не удалась: %s",
                     doc_id,
@@ -323,14 +311,13 @@ class KbDocumentProcessor:
         return {
             "status": getattr(doc, "status", None),
             "chunk_count": getattr(doc, "chunk_count", 0),
-            # #47: the stored upstream cause, verbatim. The UI decides how to
-            # present it; nothing in this layer rewrites it.
+            # #47: upstream-причина как есть; UI решает, как показать
             "error_message": getattr(doc, "error_message", None),
             "processing_stage": getattr(doc, "processing_stage", None),
         }
 
     async def delete_document(self, kb_id: str, doc_id: str, db: AsyncSession):
-        """Full delete: Qdrant points → chunks → doc → file."""
+        """Полное удаление: точки Qdrant → chunks → doc → файл."""
         # 1. Qdrant
         await self.qdrant.delete_points_by_doc_id(kb_id, doc_id)
 

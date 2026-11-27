@@ -1,10 +1,8 @@
 import type { ReactElement } from "react";
 
 /**
- * The single icon registry (R3). There is deliberately no icon dependency:
- * every glyph is an inline path in the shared 20×20 stroke frame. Adding an
- * icon means adding a name here — nothing outside this file may hand-roll an
- * SVG icon for a control.
+ * Единый реестр иконок (R3). Без npm-пакета иконок — inline path 20×20.
+ * Новая иконка — только здесь, без самодельных SVG в компонентах.
  */
 export const ICON_NAMES = [
 	"home",

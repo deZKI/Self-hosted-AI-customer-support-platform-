@@ -1,13 +1,12 @@
-"""Chat must refuse to run when the agent has no LLM API key (issue #19).
+"""Чат отклоняет агента без LLM API-ключа (issue #19).
 
-The bug this pins down: `prepare_chat_request` used to set `use_mock_llm = True`
-whenever an agent had no key, so a production visitor silently got Mock tokens
-(including the "you are talking to a mock" disclaimer) instead of a clear error.
+Баг: `prepare_chat_request` ставил `use_mock_llm = True` без ключа, и посетитель
+тихо получал Mock-токены (с дисклеймером) вместо явной ошибки.
 
-Frozen contract:
-- `POST /api/v1/chat`            -> 400, detail contains "API key"
-- `POST /api/v1/chat/stream`     -> SSE `error` event, `code == "API_KEY_MISSING"`
-- no Mock token is ever emitted through the stream
+Замороженный контракт:
+- `POST /api/v1/chat`            → 400, detail содержит "API key"
+- `POST /api/v1/chat/stream`     → SSE `error`, `code == "API_KEY_MISSING"`
+- Mock-токенов в стриме быть не должно
 """
 
 import json
@@ -61,7 +60,7 @@ def _sse_events(body: str) -> list[tuple[str, dict]]:
 
 
 async def test_chat_without_api_key_returns_400(setup_test_db):
-    """The blocking chat endpoint answers 400 with an actionable detail."""
+    """Блокирующий chat — 400 с actionable detail."""
     from app.main import app
     from httpx import ASGITransport, AsyncClient
 
@@ -82,7 +81,7 @@ async def test_chat_without_api_key_returns_400(setup_test_db):
 
 
 async def test_chat_stream_without_api_key_reports_api_key_missing(setup_test_db):
-    """Streaming reports `API_KEY_MISSING` and emits no Mock tokens."""
+    """Stream сообщает `API_KEY_MISSING`, Mock-токенов нет."""
     from app.main import app
     from httpx import ASGITransport, AsyncClient
 
@@ -114,7 +113,7 @@ async def test_chat_stream_without_api_key_reports_api_key_missing(setup_test_db
 
 
 async def test_missing_key_never_builds_a_mock_llm(monkeypatch, setup_test_db):
-    """`prepare_chat_request` must raise before `get_llm_service` is consulted."""
+    """`prepare_chat_request` падает до вызова `get_llm_service`."""
     from app.modules.chat import router as endpoints
 
     agent_id = await _keyless_agent()
@@ -140,7 +139,7 @@ async def test_missing_key_never_builds_a_mock_llm(monkeypatch, setup_test_db):
 
 
 def test_stream_error_code_and_message_for_missing_api_key():
-    """The SSE mapping helpers are pinned directly (no HTTP round-trip)."""
+    """SSE mapping helpers пинятся напрямую, без HTTP."""
     from fastapi import HTTPException
 
     from app.modules.chat.router import get_safe_stream_error_message, get_stream_error_code

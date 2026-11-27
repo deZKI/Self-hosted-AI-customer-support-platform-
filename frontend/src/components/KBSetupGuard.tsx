@@ -12,14 +12,8 @@ interface KBSetupGuardProps {
 }
 
 /**
- * Blocks (or banners) knowledge-dependent views while the agent has no bound,
- * active knowledge base. The CTA routes to the workspace knowledge-base list;
- * no setup happens inline, because KBs are created and bound outside the agent.
- *
- * Restyle (spec §20): the bootstrap-yellow banner and the blue hand-styled CTA
- * are gone. The banner is a warning-tinted `.card` whose call to action is the
- * shared `btn btn-primary`, and the blocking layer is a `.card` on tokens —
- * no literal hex, no gradient text, no decorative blobs.
+ * Блокирует KB-зависимые экраны без активной привязанной БЗ. CTA — список БЗ воркспейса.
+ * Рестайл (§20): warning `.card` и `btn btn-primary`, без literal hex.
  */
 export default function KBSetupGuard({
 	agentId,

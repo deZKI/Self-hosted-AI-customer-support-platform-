@@ -1,13 +1,6 @@
 /**
- * #71 — visitor attachments in the widget.
- *
- * The upload route is shipped by a different lane (wave-2 lane A), so `fetch` is
- * stubbed here: what this file pins is the *widget's* half of the contract —
- * the paperclip, the chip row, the remove button, the client-side caps that
- * mirror the frozen schema (5 files / 5 MB each), the disabled send while an
- * upload is in flight, and the `attachment_ids` the chat body carries.
- *
- * The backend half lives in backend/tests/test_chat_attachments.py.
+ * #71 — вложения: UI, лимиты 5×5 МБ, send заблокирован при upload, `attachment_ids` в теле чата.
+ * fetch заглушен (контракт виджета). Бэкенд: test_chat_attachments.py.
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
@@ -66,10 +59,7 @@ function sseResponse(events: string[]): Response {
   } as unknown as Response;
 }
 
-/**
- * Stub fetch. `uploadDelayMs` lets a test observe the in-flight state (the send
- * button must be disabled while the POST is outstanding).
- */
+/** Заглушка fetch; `uploadDelayMs` — наблюдать in-flight (send disabled). */
 function installFetch(options: { uploadDelayMs?: number; uploadStatus?: number; attachSession?: string | null } = {}) {
   const calls: Call[] = [];
   const { uploadDelayMs = 0, uploadStatus = 200, attachSession = null } = options;
@@ -81,7 +71,7 @@ function installFetch(options: { uploadDelayMs?: number; uploadStatus?: number; 
     if (typeof init?.body === 'string') {
       body = JSON.parse(init.body);
     } else if (init?.body instanceof FormData) {
-      // The multipart body is opaque here; record that a file rode along.
+      // multipart не разбираем — фиксируем факт файла.
       body = { __formData: true, hasFile: init.body.has('file') };
     }
     calls.push({ url, body, method: init?.method });
@@ -136,7 +126,7 @@ function sendBtn(): HTMLButtonElement {
   return document.querySelector('.basjoo-send') as HTMLButtonElement;
 }
 
-/** Build a `File` and hand it to the hidden input, then fire `change`. */
+/** Подставить `File` в скрытый input и вызвать `change`. */
 function pick(files: File[]): void {
   const input = fileInput();
   Object.defineProperty(input, 'files', { value: files, writable: true, configurable: true });
@@ -197,7 +187,7 @@ describe('BasjooWidget attachments (#71)', () => {
     expect(upload?.method).toBe('POST');
     expect((upload?.body as { hasFile?: boolean }).hasFile).toBe(true);
 
-    // A chip with the filename and a labelled remove button.
+    // Чип с именем файла и кнопкой удаления.
     const row = chips();
     expect(row).toHaveLength(1);
     expect(document.querySelector('.basjoo-attachments')?.hasAttribute('hidden')).toBe(false);
@@ -222,8 +212,7 @@ describe('BasjooWidget attachments (#71)', () => {
     expect(sendBtn().disabled).toBe(false);
 
     pick([makeFile('slow.txt')]);
-    // The upload is outstanding: the composer must not be able to send a turn
-    // that references ids the server has not handed out yet.
+    // Пока upload в полёте — send нельзя (id ещё нет).
     await new Promise((resolve) => setTimeout(resolve, 5));
     expect(sendBtn().disabled, 'send must be disabled mid-upload').toBe(true);
 
@@ -299,17 +288,14 @@ describe('BasjooWidget attachments (#71)', () => {
       'att_2',
     ]);
 
-    // The chips are consumed by the turn they belonged to.
+    // Чипы снимаются с отправкой хода.
     expect(chips()).toHaveLength(0);
 
     widget.destroy();
   });
 
   it('adopts the session the upload route minted for a pre-chat attachment', async () => {
-    // A visitor may attach a file before ever saying anything. The upload route
-    // then mints a session and returns its public id; the next turn must reuse
-    // it, or `load_turn_attachments` scopes the ids to a different session and
-    // the file never reaches the prompt.
+    // Upload до первого сообщения mint-ит session — следующий ход обязан её reuse.
     const calls = installFetch({ attachSession: 'sess_minted' });
     const widget = makeWidget('en-US');
     await widget.init();

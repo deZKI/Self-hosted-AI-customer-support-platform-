@@ -13,7 +13,7 @@ from app.modules.agents.models import Agent
 async def chat_ready_agent(default_agent_id):
     """Give the default agent a stored LLM key before chat tests run.
 
-    Issue #19 removed the silent Mock fallback: a keyless agent now answers 400
+    Задача #19 removed the silent Mock fallback: a keyless agent now answers 400
     (`API_KEY_MISSING`) instead of streaming Mock tokens. Chat-behaviour tests
     therefore need a *configured* agent; `conftest.mock_llm_service` still swaps
     `get_llm_service` for `MockLLMService`, so no provider is ever contacted.

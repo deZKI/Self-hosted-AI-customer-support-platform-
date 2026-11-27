@@ -1,9 +1,8 @@
-"""KB document pipeline: parser basics, workspace-scoped upload paths, processing.
+"""Pipeline KB: parser, upload paths, processing.
 
-The processor reads its embedding config (model, base URL, key, dimension) from
-the KB and writes `source_agent_id` provenance on every chunk payload. There is no
-tenant anywhere in the path or the payload.
+Embedding с KB; `source_agent_id` на chunk; tenant нигде.
 """
+
 
 import uuid
 from pathlib import Path
@@ -150,7 +149,7 @@ def test_save_uploaded_file_uses_workspace_path(setup_test_db, tmp_path, monkeyp
     assert Path(path).read_bytes() == b"%PDF-1.4 fake"
 
 def test_save_uploaded_file_rejects_a_record_built_by_hand():
-    """Path building needs the workspace scope that only creation supplies."""
+    """Пути upload требуют workspace из create."""
     doc = KbDocument(id="doc-no-scope", kb_id="kb-x", filename="a.txt")
     with pytest.raises(ValueError, match="workspace scope"):
         KbDocumentProcessor().save_uploaded_file(doc, b"data", "txt")
@@ -245,7 +244,7 @@ async def test_process_document_embeds_and_upserts_with_provenance(
     assert doc.status == "ready", doc.error_message
     assert doc.chunk_count == 1
 
-    # The KB's config drives the embedding call.
+    # Конфиг KB движет вызовом embedding.
     assert calls[0]["model"] == "test-embedding-model"
     assert calls[0]["base_url"] == "https://embed.example.com/v1"
     assert calls[0]["api_key"] == KB_EMBEDDING_KEY

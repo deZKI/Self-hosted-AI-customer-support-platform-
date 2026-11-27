@@ -1,26 +1,6 @@
-"""Issue #46 — signed visitor identity (HMAC-SHA256 over the visitor's email).
-
-The four acceptance boxes, restated as the tests below prove them:
-
-1. *A mismatched hash is rejected with 403 and the widget explains why.* —
-   `test_mismatched_hash_is_rejected_with_403_and_a_machine_code` asserts the
-   status, the `identity_mismatch` code on both HTTP and the SSE surface, and
-   the readable sentence the stream carries.
-2. *The same email on a second device resumes the same history.* —
-   `test_same_email_on_a_second_device_resumes_the_same_history` computes the
-   identity exactly as a host application would, then reads the first device's
-   transcript with nothing but that identity.
-3. *Delete removes messages, sessions and leads* — `test_visitor_deletion.py`.
-4. *Agents without an identity secret behave exactly as today.* —
-   `test_unsigned_visitor_is_unchanged_when_no_secret_is_configured`.
-
-Plus the two guards the brief calls out explicitly:
-
-* constant-time comparison: a wrong hash of the right length and a wrong-length
-  hash must answer *identically* (a length oracle would defeat the point);
-* the per-session ownership check stays as a second gate, so a correctly signed
-  identity for somebody else's session is still a 404, not a 403.
+"""#46 — HMAC identity; C3 boxes + constant-time + session gate.
 """
+
 
 import hashlib
 import hmac
@@ -70,7 +50,7 @@ async def _sessions_for(visitor_id: str) -> list[ChatSession]:
 async def test_mismatched_hash_is_rejected_with_403_and_a_machine_code(
     public_client, default_agent_id
 ):
-    """A forged digest is refused before anything is created or answered."""
+    """Поддельный digest отклоняется до создания/ответа."""
     await _set_identity_secret(default_agent_id, SECRET)
     forged = f"{EMAIL}:{hashlib.sha256(b'not-the-secret').hexdigest()}"
 
@@ -85,7 +65,7 @@ async def test_mismatched_hash_is_rejected_with_403_and_a_machine_code(
 async def test_stream_rejection_carries_the_code_and_a_readable_sentence(
     public_client, default_agent_id
 ):
-    """The widget's streaming path gets `code: identity_mismatch`, not a bare 403."""
+    """Stream виджета: `code: identity_mismatch`, не голый 403."""
     await _set_identity_secret(default_agent_id, SECRET)
 
     response = await public_client.post(
@@ -97,7 +77,7 @@ async def test_stream_rejection_carries_the_code_and_a_readable_sentence(
         },
     )
 
-    # The SSE surface reports errors as an event, exactly like every other
+    # SSE отдаёт ошибки событием, как и остальные
     # rejected stream; the body must carry the machine code AND a sentence a
     # visitor can read.
     body = response.text
@@ -244,7 +224,7 @@ async def test_every_public_surface_rejects_a_forged_identity(
 async def test_session_current_is_scoped_to_the_identity_and_agent(
     public_client, default_agent_id
 ):
-    """The resume lookup never confirms another visitor's session exists."""
+    """Resume lookup не подтверждает чужую сессию."""
     await _set_identity_secret(default_agent_id, SECRET)
     other = build_visitor_identity(SECRET, "grace@example.com")
 
@@ -295,7 +275,7 @@ async def test_wrong_length_hash_and_wrong_value_hash_answer_identically(
 
 @pytest.mark.asyncio
 async def test_digest_matches_a_locally_computed_hmac(default_agent_id):
-    """The format is the contract the host application implements, so pin it."""
+    """Формат — контракт host-app, пиним."""
     expected = hmac.new(
         SECRET.encode(), EMAIL.encode(), hashlib.sha256
     ).hexdigest()
@@ -350,7 +330,7 @@ async def test_unsigned_visitor_is_unchanged_when_no_secret_is_configured(
     )
     assert release.status_code == 200, release.text
 
-    # The resume lookup is a no-op for an anonymous agent: there is nothing to
+    # Resume lookup — no-op для анонимного агента: нечего
     # verify, and minting a signed lookup for it would be a behaviour change.
     current = await public_client.get(
         "/api/v1/chat/session:current",
@@ -363,7 +343,7 @@ async def test_unsigned_visitor_is_unchanged_when_no_secret_is_configured(
 async def test_config_public_advertises_whether_identity_is_required(
     public_client, default_agent_id
 ):
-    """C2 `identity_required`: the widget learns this before it sends anything."""
+    """C2 `identity_required`: виджет узнаёт до первого запроса."""
     await _set_identity_secret(default_agent_id, None)
     plain = await public_client.get(f"/api/v1/config:public?agent_id={default_agent_id}")
     assert plain.status_code == 200, plain.text
@@ -405,7 +385,7 @@ async def test_valid_signature_does_not_open_someone_elses_transcript(
 async def test_signed_identity_is_stored_and_round_trips_through_the_agent_payload(
     client, default_agent_id
 ):
-    """The secret is write-only; the payload only says whether one is stored."""
+    """Секрет write-only; payload только `*_set`."""
     response = await client.put(
         f"/api/v1/agent?agent_id={default_agent_id}",
         json={"identity_secret": SECRET},

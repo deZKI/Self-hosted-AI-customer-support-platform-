@@ -1,17 +1,13 @@
 // @vitest-environment jsdom
 /**
- * Lane C (#72 + #74 UI) — locale parity for every new string.
- *
- * Hard rule: no hardcoded English in JSX, and every new key must exist in BOTH
- * catalogs. The structural half below compares the shape of the new sections
- * (so a key added to one catalog only is a red test), the copy half pins that
- * the Russian catalog is actually translated rather than copied.
+ * Lane C (#72+#74) — паритет локалей.
+ * Нет EN в JSX; ключи в обоих каталогах; RU не копипаста EN.
  */
 import { describe, expect, it } from "vitest";
 import enUS from "../../locales/en-US/common.json";
 import ruRU from "../../locales/ru-RU/common.json";
 
-/** Every leaf path of an object, sorted. */
+/** Все leaf-пути объекта, отсортированы. */
 function leafPaths(value: unknown, prefix = ""): string[] {
 	if (value === null || typeof value !== "object") return [prefix];
 	return Object.entries(value as Record<string, unknown>)
@@ -29,7 +25,7 @@ describe("lane C locale parity (#72 + #74)", () => {
 
 	it("the leads section has the same keys in both catalogs", () => {
 		expect(leafPaths(enUS.leads)).toEqual(leafPaths(ruRU.leads));
-		// ...and covers the whole surface the view renders.
+		// ...and covers the whole surface экран renders.
 		for (const key of [
 			"title",
 			"subtitle",
@@ -77,7 +73,7 @@ describe("lane C locale parity (#72 + #74)", () => {
 
 	it("the prechat section has the same keys in both catalogs", () => {
 		expect(leafPaths(enUS.prechat)).toEqual(leafPaths(ruRU.prechat));
-		// All three policies are named in both languages.
+		// Все три режима prechat есть в обоих каталогах.
 		for (const mode of ["off", "optional", "required"] as const) {
 			expect(
 				typeof (enUS.prechat.modes as Record<string, string>)[mode],
@@ -137,8 +133,7 @@ describe("lane C locale parity (#72 + #74)", () => {
 	});
 
 	it("uses the word macro, never canned", () => {
-		// The spec names the feature "macro" everywhere; "canned" is a leftover
-		// from the competitor's copy and must not leak into either catalog.
+		// В спеке везде «macro», не «canned» из чужого копирайта.
 		const text = JSON.stringify({ enUS: enUS.macros, ruRU: ruRU.macros });
 		expect(text.toLowerCase()).not.toContain("canned");
 	});

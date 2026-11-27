@@ -1,13 +1,12 @@
-"""Procedures (#39): one human-written step per turn, skip-whole-procedure rule.
+"""Процедуры (#39): один человекочитаемый шаг за ход, правило «пропустить всю процедуру».
 
-A procedure is an ordered list of steps. The bot is told to run exactly one step
-this turn and wait for the visitor. The counter-intuitive rule copied from the
-vendors: if *any* step needs an action the current channel cannot perform, the
-entire procedure is skipped — never half-executed — because a step-2 form with no
-step-1 link is worse than no procedure at all.
+Процедура — упорядоченный список шагов. Боту велят выполнить ровно один шаг за
+ход и ждать посетителя. Правило от вендоров: если *любой* шаг требует действия,
+которого канал не умеет, вся процедура пропускается — не наполовину — форма
+шага 2 без ссылки шага 1 хуже, чем отсутствие процедуры.
 
-State lives on `ChatSession.active_procedure_id` / `procedure_step` so the step
-advances deterministically instead of being re-derived from message ordering.
+Состояние в `ChatSession.active_procedure_id` / `procedure_step` — шаг
+продвигается детерминированно, а не выводится заново из порядка сообщений.
 """
 
 import logging
@@ -22,17 +21,15 @@ from app.modules.chat.models import ChatSession
 
 logger = logging.getLogger(__name__)
 
-# Actions the chat channel can perform. `link` is always available; `form` only
-# when the agent has a visitor form switched on. `prechat_mode` is the field that
-# actually exists on the agent (`off` | `optional` | `required`), so `form` is
-# available whenever it is anything but `off`. Read attr-by-attr and degrade to
-# "not configured" when the column is missing, so an old row cannot crash chat.
+# Действия канала chat. `link` всегда; `form` — если у agent включена форма посетителя.
+# На agent есть `prechat_mode` (`off` | `optional` | `required`): `form` при любом не-`off`.
+# Читаем attr-by-attr; без колонки — «не настроено», старая строка не роняет chat.
 ALWAYS_AVAILABLE_ACTIONS = frozenset({"link"})
 FORM_CONFIG_ATTRS = ("prechat_mode",)
 FORM_OFF_VALUES = frozenset({"", "off"})
 
 def available_channel_actions(agent: Agent | None) -> set[str]:
-    """Actions the visitor's channel can actually perform right now."""
+    """Действия, доступные каналу посетителя сейчас."""
     actions = set(ALWAYS_AVAILABLE_ACTIONS)
     for attr in FORM_CONFIG_ATTRS:
         value = getattr(agent, attr, None)
@@ -44,10 +41,9 @@ def available_channel_actions(agent: Agent | None) -> set[str]:
     return actions
 
 def _normalise_steps(steps: Any) -> list[dict[str, Any]]:
-    """Coerce the JSON column into `[{"text", "requires_action"}]`.
+    """Привести JSON-колонку к `[{"text", "requires_action"}]`.
 
-    A malformed row must not leak an exception into the chat path: anything that
-    is not a non-empty text step is dropped.
+    Битая строка не должна ронять chat: пустые/невалидные шаги отбрасываются.
     """
     if not isinstance(steps, list):
         return []
@@ -73,7 +69,7 @@ def _normalise_steps(steps: Any) -> list[dict[str, Any]]:
     return normalised
 
 def unsupported_action(procedure: Procedure, actions: set[str]) -> str | None:
-    """First `requires_action` this channel cannot perform, or None."""
+    """Первый `requires_action`, недоступный каналу, или None."""
     for step in _normalise_steps(procedure.steps):
         required = step.get("requires_action")
         if required and required not in actions:
@@ -81,7 +77,7 @@ def unsupported_action(procedure: Procedure, actions: set[str]) -> str | None:
     return None
 
 async def select_procedure(db: AsyncSession, agent_id: str) -> Procedure | None:
-    """The agent's first enabled procedure, oldest first."""
+    """Первая включённая процедура агента, старейшая."""
     result = await db.execute(
         select(Procedure)
         .where(Procedure.agent_id == agent_id, Procedure.enabled.is_(True))
@@ -91,11 +87,11 @@ async def select_procedure(db: AsyncSession, agent_id: str) -> Procedure | None:
     return result.scalars().first()
 
 def build_procedure_block(procedure: Procedure, step_index: int) -> str:
-    """The numbered step list plus the one-step-per-turn rule."""
+    """Нумерованные шаги и правило одного шага за ход."""
     from app.modules.chat.prompt_templates import load_chat_prompt
 
     steps = _normalise_steps(procedure.steps)
-    # Template holds the instruction; step texts are appended as data.
+    # Шаблон — инструкция; тексты шагов добавляются как данные.
     header = load_chat_prompt(
         "procedure",
         procedure_name=procedure.name,
@@ -116,12 +112,10 @@ async def resolve_active_procedure(
     session: ChatSession | None,
     agent: Agent,
 ) -> str:
-    """Return the procedure block to inject this turn ('' when none applies).
+    """Блок процедуры для вставки в этот ход ('' если не применимо).
 
-    On the turn a procedure is attached, step 1 runs and `procedure_step`
-    becomes 1. Each later turn runs the next step and increments the pointer. The
-    turn after the last step clears both fields and injects nothing, so an
-    exhausted procedure does not stay attached forever.
+    При привязке — шаг 1, `procedure_step` = 1; далее следующий шаг за ход.
+    После последнего — сброс полей, без вечного «залипания» процедуры.
     """
     if session is None or not getattr(agent, "id", None):
         return ""
@@ -137,7 +131,7 @@ async def resolve_active_procedure(
     if not steps:
         return ""
 
-    # A step that needs an action this channel lacks kills the whole procedure.
+    # Шаг с действием, которого нет у канала, убивает всю процедуру.
     missing = unsupported_action(procedure, available_channel_actions(agent))
     if missing:
         logger.info(
@@ -159,11 +153,11 @@ async def resolve_active_procedure(
     step_index = int(getattr(session, "procedure_step", 0) or 0)
 
     if attached_to != procedure.id:
-        # Fresh attachment (or the agent switched procedures): start at step 1.
+        # Новая привязка (или agent сменил procedure): с шага 1.
         step_index = 0
 
     if step_index >= len(steps):
-        # Every step already ran: detach instead of restarting the script.
+        # Все шаги пройдены: отвязка, без перезапуска сценария.
         _clear_session_procedure(session)
         await db.commit()
         return ""

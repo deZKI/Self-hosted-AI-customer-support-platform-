@@ -1,4 +1,4 @@
-"""任务互斥锁服务 - 防止抓取和索引重建并发冲突"""
+"""Мьютекс задач — без гонок fetch и rebuild индекса"""
 
 import asyncio
 import logging
@@ -10,7 +10,7 @@ logger = logging.getLogger(__name__)
 
 
 class TaskType(str, Enum):
-    """任务类型"""
+    """Тип задачи"""
 
     INDEX_REBUILD = "index_rebuild"
     URL_CRAWL = "url_crawl"
@@ -21,12 +21,12 @@ class TaskType(str, Enum):
 
 
 class TaskLock:
-    """任务互斥锁管理器
+    """Мьютекс задач.
 
-    防止以下冲突：
-    - 索引重建期间不允许启动新的抓取任务
-    - 抓取任务进行中不允许启动索引重建
-    - 同一Agent只能有一个索引重建任务
+    Запрещает конфликты:
+    - во время rebuild индекса нельзя стартовать новый fetch
+    - во время fetch нельзя стартовать rebuild индекса
+    - у одного Agent только одна задача rebuild
     """
 
     def __init__(self):
@@ -35,25 +35,25 @@ class TaskLock:
         self._task_handles: Dict[str, Dict[str, asyncio.Task]] = {}
         self._pending_rebuild: Set[str] = set()
         self._cancelled_tasks: Dict[str, Set[str]] = {}
-        self._lock_creation_lock = asyncio.Lock()  # 用于保护锁的创建
+        self._lock_creation_lock = asyncio.Lock()  # Защита создания per-agent lock
 
     def _get_lock(self, agent_id: str) -> asyncio.Lock:
-        """获取Agent专属锁（线程安全）"""
-        # 先尝试获取已存在的锁（无阻塞）
+        """Блокировка per-agent (потокобезопасно)"""
+        # Сначала пробуем уже существующий lock (без блокировки)
         if agent_id in self._locks:
             return self._locks[agent_id]
-        # 如果锁不存在，需要创建（这个操作本身需要加锁）
-        # 注意：这里需要外部调用者确保在适当的上下文中调用
+        # Если lock нет — создаём (сама операция под глобальным lock)
+        # Важно: вызывающий код должен обеспечить корректный контекст
         lock = asyncio.Lock()
         self._locks[agent_id] = lock
         return lock
 
     async def _get_or_create_lock(self, agent_id: str) -> asyncio.Lock:
-        """线程安全地获取或创建Agent专属锁"""
+        """Получить или создать per-agent lock потокобезопасно"""
         if agent_id in self._locks:
             return self._locks[agent_id]
         async with self._lock_creation_lock:
-            # 双重检查，防止在获取锁期间其他协程已创建
+            # Повторная проверка: другой coroutine мог взять lock, пока ждали
             if agent_id not in self._locks:
                 self._locks[agent_id] = asyncio.Lock()
             return self._locks[agent_id]
@@ -61,15 +61,15 @@ class TaskLock:
     async def acquire_task(
         self, agent_id: str, task_type: TaskType, task_id: str
     ) -> tuple[bool, Optional[str]]:
-        """尝试获取任务锁
+        """Попытаться взять task lock.
 
         Args:
-            agent_id: Agent ID
-            task_type: 任务类型
-            task_id: 任务唯一ID
+            agent_id: ID агента
+            task_type: тип задачи
+            task_id: уникальный ID задачи
 
         Returns:
-            (success, error_message) - 成功返回(True, None)，失败返回(False, 错误信息)
+            (success, error_message) — при успехе (True, None), иначе (False, текст ошибки)
         """
         lock = await self._get_or_create_lock(agent_id)
         async with lock:
@@ -78,9 +78,9 @@ class TaskLock:
 
             active = self._active_tasks[agent_id]
 
-            # 检查冲突
+            # Проверка конфликтов
             if task_type == TaskType.INDEX_REBUILD:
-                # 索引重建时，检查是否有正在进行的抓取任务
+                # При rebuild индекса — нельзя, если идёт fetch
                 crawl_tasks = [
                     t
                     for t in active.keys()
@@ -92,7 +92,7 @@ class TaskLock:
                         f"有正在进行的抓取任务: {crawl_tasks[0]}，请等待完成后再重建索引",
                     )
 
-                # 检查是否已有索引重建任务
+                # Уже есть задача rebuild?
                 rebuild_tasks = [t for t in active.keys() if t.startswith("rebuild_")]
                 if rebuild_tasks:
                     return False, f"索引重建任务已在进行中: {rebuild_tasks[0]}"
@@ -102,7 +102,7 @@ class TaskLock:
                 TaskType.URL_FETCH,
                 TaskType.URL_REFETCH,
             ):
-                # 抓取任务时，检查是否有正在进行的索引重建或删除
+                # При fetch — нельзя, если идёт rebuild или delete
                 blocking_tasks = [
                     t for t in active.keys() if t.startswith(("rebuild_", "delete_"))
                 ]
@@ -122,8 +122,8 @@ class TaskLock:
                         f"任务正在进行中: {blocking_tasks[0]}，请等待完成后再删除",
                     )
 
-            # 注册任务（形状是契约：kb_task_status 读 ``type``，
-            # ``get_active_tasks`` 的调用方按 task_id 取 keys()）
+            # Регистрация задачи (контракт: kb_task_status читает ``type``,
+            # вызывающий ``get_active_tasks`` берёт keys() по task_id)
             active[task_id] = {
                 "type": task_type.value,
                 "started_at": datetime.now(timezone.utc),
@@ -139,17 +139,17 @@ class TaskLock:
     async def register_task_handle(
         self, agent_id: str, task_id: str, task: asyncio.Task
     ):
-        """记录正在运行的 asyncio Task 句柄，以便真正取消。"""
+        """Сохранить handle asyncio.Task для реальной отмены."""
         lock = await self._get_or_create_lock(agent_id)
         async with lock:
             self._task_handles.setdefault(agent_id, {})[task_id] = task
 
     async def release_task(self, agent_id: str, task_id: str):
-        """释放任务锁
+        """Освободить task lock.
 
         Args:
-            agent_id: Agent ID
-            task_id: 任务唯一ID
+            agent_id: ID агента
+            task_id: уникальный ID задачи
         """
         lock = await self._get_or_create_lock(agent_id)
         async with lock:
@@ -171,19 +171,19 @@ class TaskLock:
                 if not self._task_handles[agent_id]:
                     del self._task_handles[agent_id]
 
-            # 检查是否需要触发待处理的索引重建
+            # Нужно ли запустить отложенный rebuild индекса
             if agent_id in self._pending_rebuild and not self._active_tasks.get(
                 agent_id
             ):
                 self._pending_rebuild.discard(agent_id)
-                return True  # 表示需要触发重建
+                return True  # Флаг: нужен rebuild
         return False
 
     async def schedule_rebuild_after_tasks(self, agent_id: str):
-        """在当前任务完成后调度索引重建
+        """Запланировать rebuild индекса после текущей задачи.
 
         Args:
-            agent_id: Agent ID
+            agent_id: ID агента
         """
         lock = await self._get_or_create_lock(agent_id)
         async with lock:
@@ -195,22 +195,22 @@ class TaskLock:
             )
 
     def has_pending_rebuild(self, agent_id: str) -> bool:
-        """检查是否有待处理的索引重建"""
+        """Есть ли отложенный rebuild индекса"""
         return agent_id in self._pending_rebuild
 
     def get_active_tasks(self, agent_id: str) -> Dict[str, Dict[str, Any]]:
-        """获取Agent的活动任务列表
+        """Список активных задач Agent.
 
-        Shape: ``{task_id: {"type": <TaskType.value>, "started_at": datetime}}``.
+        Форма: ``{task_id: {"type": <TaskType.value>, "started_at": datetime}}``.
         """
         return self._active_tasks.get(agent_id, {}).copy()
 
     def get_registered_task_ids(self, agent_id: str) -> Set[str]:
-        """获取已注册 asyncio 任务句柄的任务 ID。"""
+        """ID задач с зарегистрированным asyncio handle."""
         return set(self._task_handles.get(agent_id, {}).keys())
 
     def is_task_running(self, agent_id: str, task_type: TaskType) -> bool:
-        """检查特定类型的任务是否正在运行"""
+        """Идёт ли задача данного типа"""
         if agent_id not in self._active_tasks:
             return False
 
@@ -225,13 +225,13 @@ class TaskLock:
         return any(t.startswith(prefix) for t in self._active_tasks[agent_id])
 
     def has_any_active_task(self, agent_id: str) -> bool:
-        """检查是否有任何活动任务"""
+        """Есть ли активные задачи"""
         return bool(self._active_tasks.get(agent_id))
 
     async def cancel_tasks(
         self, agent_id: str, task_types: Optional[Set[TaskType]] = None
     ) -> list[str]:
-        """标记指定 agent 的活动任务为已取消。"""
+        """Пометить активные задачи agent как отменённые."""
         lock = await self._get_or_create_lock(agent_id)
         async with lock:
             active = self._active_tasks.get(agent_id, {})
@@ -267,9 +267,9 @@ class TaskLock:
             return cancelled
 
     def is_cancelled(self, agent_id: str, task_id: str) -> bool:
-        """检查任务是否已被标记取消。"""
+        """Помечена ли задача как отменённая."""
         return task_id in self._cancelled_tasks.get(agent_id, set())
 
 
-# 全局任务锁实例
+# Глобальный экземпляр task lock
 task_lock = TaskLock()

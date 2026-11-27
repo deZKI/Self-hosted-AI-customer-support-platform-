@@ -1,15 +1,6 @@
-"""Issue #60 — the keyword matcher's latency budget.
-
-1000 pairs against a 200-character message must stay under 20 ms on this box,
-measured with `time.perf_counter` (pytest-benchmark is not installed, and adding
-a dependency for one number is not worth it).
-
-Best-of-N, not mean: the assertion is about what the matcher *costs*, not about
-whatever the CI machine happened to be doing during one unlucky iteration. A
-GC pause or a noisy neighbour must not fail a correctness suite; a genuine
-algorithmic regression (an O(n·m) scan creeping in) moves every iteration and
-still fails. The measured number is printed either way.
+"""#60 — budget latency matcher (perf_counter, best-of-N).
 """
+
 
 import time
 

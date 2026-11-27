@@ -1,16 +1,6 @@
-"""Regression proof: a URL rescued by the scheduler must reach real ingestion.
-
-Issue #17: `URLFetchScheduler.fetch_never_fetched_urls` / `fetch_agent_urls` used
-to call a local `fetch_single_url` that only wrote ``URLSource.content`` /
-``status="success"`` / ``last_fetch_at``. No ``KbDocument`` was created, nothing
-was embedded, no Qdrant point was upserted and ``is_indexed`` stayed False — so a
-URL rescued from ``pending`` was stored text with zero retrieval, and a later
-``process_url_refetch(force=False)`` short-circuited on the identical
-``content_hash``. The KB stayed empty of retrievable content, forever.
-
-These tests drive the scheduler with the REAL ``process_url_refetch``; only the
-three outer-world seams are faked (crawler HTTP, embedding provider, Qdrant).
+"""#17 — scheduler до real ingestion, не только URLSource.content.
 """
+
 
 from datetime import datetime, timezone
 
@@ -115,7 +105,7 @@ async def _add_pending_url(
 async def test_catch_all_dispatches_one_job_per_kb(
     bound_kb_id, unbound_kb_id, monkeypatch
 ):
-    """Rows are grouped by KB: one refetch job per KB, never one job per row."""
+    """Группировка по KB: один refetch на KB, не на строку."""
     from app.modules.knowledge.scheduler import URLFetchScheduler
     from app.integrations.redis.task_lock import task_lock
 
@@ -222,7 +212,7 @@ async def test_scheduler_catch_all_indexes_url_document(
 
 @pytest.mark.asyncio
 async def test_scheduler_skips_when_lock_is_held(bound_kb_id, monkeypatch):
-    """A held lock means "skip this cycle": no raise, no row touched."""
+    """Удержанный lock — «пропустить цикл»: без raise, строки не трогаем."""
     from app.modules.knowledge.scheduler import URLFetchScheduler
     from app.integrations.redis.task_lock import task_lock
 
@@ -324,7 +314,7 @@ def _install_fetching_write_breaker(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_refetch_records_failure_when_the_fetching_write_breaks(bound_kb_id, monkeypatch):
-    """A failure while persisting ``fetching`` must land on ``failed`` + last_error."""
+    """Сбой при записи ``fetching`` → ``failed`` + last_error."""
     from app.integrations.redis.task_lock import TaskType, task_lock
     from app.modules.knowledge.url_service import process_url_refetch
 

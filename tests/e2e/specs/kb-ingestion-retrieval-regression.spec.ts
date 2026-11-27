@@ -20,11 +20,11 @@ test.describe("KB Ingestion Retrieval Regression", () => {
 		const context = await resolveAgentContext(request);
 		const token = await loginByApi(request);
 
-		// 1. Ensure a KB is created and bound to the agent
+		// 1. Убедиться, что БЗ создана и привязана to the agent
 		const boundKbId = await ensureBoundKb(request, context.agentId);
 		expect(boundKbId).toBeTruthy();
 
-		// 2. Upload a file with a unique test phrase
+		// 2. Загрузить файл с a unique test phrase
 		const uniquePhrase = `KBRetrievalVerificationPhrase-${Date.now()}`;
 		const testContent = `This document contains a unique test phrase for knowledge base verification. The retrieval phrase is: ${uniquePhrase}. If the KB retrieval pipeline is working correctly, this phrase should be passed into the chat context.`;
 		const fileName = `kb-verification-${Date.now()}.txt`;
@@ -47,7 +47,7 @@ test.describe("KB Ingestion Retrieval Regression", () => {
 		expect(uploadData.uploaded).toBeGreaterThan(0);
 		expect(uploadData.failed).toBe(0);
 
-		// 3. Poll for document processing - TIGHTENED: must settle to ready, not failed
+		// 3. Poll обработки документа - TIGHTENED: must settle to ready, not failed
 		let lastStatus = "unknown";
 		let lastApiResponse: unknown = null;
 		let lastFileError: string | null = null;
@@ -72,7 +72,7 @@ test.describe("KB Ingestion Retrieval Regression", () => {
 			intervals: [1_000, 2_000, 5_000],
 		}).toBe("ready"); // STRICT: must be ready, failed is not acceptable
 
-		// 4. Verify the unique phrase is retrievable via the context endpoint
+		// 4. Проверить, что уникальная фраза находится via the context endpoint
 		const contextRes = await request.post(
 			`${API_BASE}/api/v1/contexts`,
 			{
@@ -89,9 +89,9 @@ test.describe("KB Ingestion Retrieval Regression", () => {
 		);
 		expect(contextRes.status()).toBe(200);
 		const contextData = await contextRes.json() as { contexts?: Array<{ type: string; filename: string; score: number }> };
-		// The context endpoint should return results if the phrase is indexed
-		// Note: In test mode without real embeddings, this may still work via mock or return empty
-		// The key assertion is the status above being "ready" which proves indexing succeeded
+		// Context endpoint должен вернуть результаты if the phrase is indexed
+		// Note: В тестовом режиме без реальных эмбеддингов, this may still work via mock or return empty
+		// Ключевой assert — статус выше "ready" which proves indexing succeeded
 
 		// 5. Login and test chat in Playground
 		await adminLogin(page);
@@ -106,7 +106,7 @@ test.describe("KB Ingestion Retrieval Regression", () => {
 		const query = `What is the retrieval phrase?`;
 		await messageInput.fill(query);
 
-		// Listen for chat response
+		// Слушать ответ чата
 		const chatResponsePromise = page.waitForResponse(
 			(response) =>
 				response.url().includes("/api/v1/chat") &&
@@ -118,12 +118,12 @@ test.describe("KB Ingestion Retrieval Regression", () => {
 		const chatResponse = await chatResponsePromise;
 		expect(chatResponse.status()).toBe(200);
 
-		// 7. Assert user message appears
+		// 7. Assert: сообщение пользователя на экране
 		await expect(
 			page.locator('[data-testid="message-bubble"]').filter({ hasText: query }),
 		).toBeVisible({ timeout: 15_000 });
 
-		// 8. Wait for assistant response
+		// 8. Дождаться ответа ассистента
 		const assistantMessages = page.locator('[data-testid="message-bubble"]').filter({
 			hasNot: page.locator('[data-testid="user-message"]'),
 		});
@@ -138,7 +138,7 @@ test.describe("KB Ingestion Retrieval Regression", () => {
 		const token = await loginByApi(request);
 		const context = await resolveAgentContext(request);
 
-		// Check current sources summary
+		// Проверить сводку источников
 		const boundKbId = await ensureBoundKb(request, context.agentId);
 		const summaryRes = await request.get(
 			`${API_BASE}/api/v1/knowledge-bases/${boundKbId}/sources:summary`,
@@ -150,12 +150,12 @@ test.describe("KB Ingestion Retrieval Regression", () => {
 			has_pending?: boolean;
 		};
 
-		// Verify the API shape includes proper status tracking
+		// Проверить форму API proper status tracking
 		expect(summary.files).toBeDefined();
 		expect(typeof summary.files?.ready).toBe("number");
 		expect(typeof summary.has_pending).toBe("boolean");
 
-		// Chat should still work regardless of KB status (uses mock LLM in test mode)
+		// Чат должен работать независимо of KB status (использует mock LLM в тестовом режиме)
 		const chatRes = await request.post(
 			`${API_BASE}/api/v1/chat`,
 			{

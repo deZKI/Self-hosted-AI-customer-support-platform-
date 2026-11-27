@@ -1,19 +1,17 @@
-"""Issue #43 — human handoff: reply without takeover, release, resolve, reopen.
+"""Задача #43 — передача оператору: reply без takeover, release, resolve, reopen.
 
-Contract C3 restated, because every assertion below hangs off it:
+Контракт C3 (от него все assert'ы ниже):
 
-    should_ai_answer(session) is True only when
-        session.status == "active" AND session.mode == "ai".
+    should_ai_answer(session) == True только если
+        session.status == "active" И session.mode == "ai".
 
-`resolved` is deliberately NOT `closed`: an operator closing the question and the
-inactivity timeout are different states and must stay distinguishable in the
-session list. `closed` is a pre-existing value, so an old row must keep
-rendering.
+`resolved` намеренно НЕ `closed`: закрытие оператором и таймаут неактивности —
+разные состояния, в списке сессий их нужно различать. `closed` — старое значение,
+старая строка должна продолжать отображаться.
 
-The chat-path assertions drive the real `prepare_chat_request` (the single gate
-both `/chat` and `/chat/stream` use) and then assert on persisted rows, so a
-regression in the gate shows up as "the bot answered" rather than as a unit-test
-failure of a helper.
+Assert'ы чата идут через реальный `prepare_chat_request` (единый гейт `/chat` и
+`/chat/stream`) и проверяют сохранённые строки: регресс гейта виден как «бот
+ответил», а не как падение unit-теста хелпера.
 """
 
 import json
@@ -30,11 +28,11 @@ from app.modules.workspaces.models import Workspace, WorkspaceQuota
 from app.modules.chat.session_state import should_ai_answer
 from tests.qa_fakes import fake_qa_index, make_http_request
 
-# ---------------------------------------------------------------- helpers
+# ---------------------------------------------------------------- вспомогательные
 
 
 async def _prepare(agent_id: str, session_public_id: str, message: str, visitor_id: str = "v1"):
-    """Run the real gate the way both chat endpoints do."""
+    """Прогоняет реальный гейт так же, как оба chat-эндпоинта."""
     from app.modules.chat.router import prepare_chat_request
     from app.api.schemas import ChatRequest
 
@@ -50,11 +48,11 @@ async def _prepare(agent_id: str, session_public_id: str, message: str, visitor_
 
 
 async def _chat(public_client, agent_id: str, session_public_id: str, message: str, visitor_id: str = "v1"):
-    """One full visitor turn through `POST /api/v1/chat` (mocked LLM).
+    """Полный ход посетителя через `POST /api/v1/chat` (LLM замокан).
 
-    Used where the *persistence* is the point: the gate decides in
-    `prepare_chat_request`, but the visitor message is written by the endpoint's
-    no-answer path, so only the real request proves nothing was lost.
+    Нужен, когда важна *персистентность*: гейт в `prepare_chat_request`, а
+    сообщение посетителя пишет no-answer путь эндпоинта — только реальный
+    запрос доказывает, что ничего не потерялось.
     """
     return await public_client.post(
         "/api/v1/chat",
@@ -68,7 +66,7 @@ async def _chat(public_client, agent_id: str, session_public_id: str, message: s
 
 
 async def _seed_session(agent_id: str, public_id: str, **kwargs) -> str:
-    """Insert a session directly and return its database id."""
+    """Вставляет сессию напрямую и возвращает id в БД."""
     async with database.AsyncSessionLocal() as db:
         row = ChatSession(
             agent_id=agent_id,
@@ -107,7 +105,7 @@ async def _assistant_message_count(session_db_id: str) -> int:
 
 
 def _sse_events(body: str) -> list[tuple[str, dict]]:
-    """Parse an SSE body into `(event_name, payload)` pairs."""
+    """Разбирает тело SSE на пары `(event_name, payload)`."""
     events: list[tuple[str, dict]] = []
     name = ""
     for line in body.splitlines():
@@ -122,7 +120,7 @@ def _sse_events(body: str) -> list[tuple[str, dict]]:
     return events
 
 def _sse_done(body: str) -> dict:
-    """The single `done` payload of a streamed turn."""
+    """Единственный payload `done` в стриминговом ходе."""
     done = [payload for name, payload in _sse_events(body) if name == "done"]
     assert len(done) == 1, f"expected exactly one done event, got {done}"
     return done[0]
@@ -140,7 +138,7 @@ async def _message_contents(session_db_id: str) -> list[str]:
 
 
 async def _set_agent(agent_id: str, **fields) -> None:
-    """Patch the agent row directly: these tests are about the gate, not the edit API."""
+    """Патчит агента в БД напрямую: тесты про гейт, не про edit API."""
     async with database.AsyncSessionLocal() as db:
         agent = await db.scalar(select(Agent).where(Agent.id == agent_id))
         assert agent is not None
@@ -149,26 +147,26 @@ async def _set_agent(agent_id: str, **fields) -> None:
         await db.commit()
 
 
-# A fixed instant so the assertions never depend on the wall clock: Monday
-# 2024-03-04 01:30 Shanghai = Sunday 2024-03-03 17:30 UTC.
+# Фиксированный момент, чтобы assert'ы не зависели от wall clock:
+# пн 2024-03-04 01:30 Shanghai = вс 2024-03-03 17:30 UTC.
 FROZEN_NOW = datetime(2024, 3, 4, 1, 30, tzinfo=ZoneInfo("Asia/Shanghai"))
 
-# Closed at FROZEN_NOW: the same one-hour window, but on Tuesday (weekday 1)
-# while FROZEN_NOW is Monday 01:30 Shanghai.
+# Окно «закрыто» на FROZEN_NOW: тот же час, но во вторник (weekday 1),
+# пока FROZEN_NOW — понедельник 01:30 Shanghai.
 CLOSED_WINDOW = {
     "timezone": "Asia/Shanghai",
     "schedule": [{"day": 1, "start": 60, "end": 120}],
 }
 
 
-# ------------------------------------------- 1. reply is not a takeover
+# ------------------------------------------- 1. reply — не takeover
 
 
 @pytest.mark.asyncio
 async def test_reply_without_takeover_mutes_the_bot_until_release(
     client, public_client, default_agent_id, fake_qa_index
 ):
-    """Assertion 1: reply → visitor message persisted, NO assistant message.
+    """Проверка 1: reply → visitor message persisted, NO assistant message.
 
     `status` must stay `active` (reply is not a takeover) while `mode` becomes
     `human`, and only `release` makes `should_ai_answer` true again.
@@ -192,7 +190,7 @@ async def test_reply_without_takeover_mutes_the_bot_until_release(
     assert session.mode == "human"
     assert should_ai_answer(session) is False
 
-    # The visitor writes; the message is stored and the bot stays silent.
+    # Посетитель пишет — сообщение в БД, бот молчит.
     visitor_turn = await _chat(
         public_client, default_agent_id, public_id, "访客在人工回复之后的消息。"
     )
@@ -208,7 +206,7 @@ async def test_reply_without_takeover_mutes_the_bot_until_release(
         "only the operator's reply is an assistant message; the bot produced none"
     )
 
-    # Release → the gate opens again.
+    # Release → гейт снова открыт.
     released = await client.post(f"/api/v1/admin/sessions/{session_db_id}/release")
     assert released.status_code == 200, released.text
     assert released.json()["session"]["mode"] == "ai"
@@ -225,23 +223,20 @@ async def test_reply_without_takeover_mutes_the_bot_until_release(
 async def test_stream_gate_silences_every_no_answer_state(
     client, public_client, default_agent_id, fake_qa_index
 ):
-    """The contract says `/chat/stream` honours the gate too.
+    """Контракт: `/chat/stream` тоже уважает гейт.
 
-    `/chat` is covered above; this pins the SSE path, whose `done` payload must
-    carry both `mode` and the machine-readable reason so the widget can render
-    the right notice without guessing.
+    `/chat` выше; здесь SSE: в `done` обязательны `mode` и машиночитаемая причина
+    для виджета.
 
-    `closed` is deliberately NOT in this list. A `closed` row is *retired*, not
-    muted: `get_or_create_chat_session` skips it (pre-existing behaviour) and the
-    returning visitor gets a fresh active session, which the bot answers. The
-    contract only asks that closed rows keep *rendering* in the admin list, which
-    `test_existing_closed_rows_keep_rendering` covers. That retirement is
-    asserted separately below so the distinction is pinned rather than implied.
+    `closed` в списке намеренно нет: строка *retired*, не «заглушена» —
+    `get_or_create_chat_session` её пропускает, посетитель получает новую active,
+    бот отвечает. Рендер closed в админке — `test_existing_closed_rows_keep_rendering`;
+    retirement — отдельный тест ниже.
     """
     public_id = "sess_stream_gate"
     session_db_id = await _seed_session(default_agent_id, public_id)
 
-    # `active` + `ai` answers normally, so the stream has a baseline.
+    # `active` + `ai` — нормальный ответ, базовая линия для stream.
     ok = await public_client.post(
         "/api/v1/chat/stream",
         json={
@@ -277,11 +272,11 @@ async def test_stream_gate_silences_every_no_answer_state(
         )
         done = _sse_done(response.text)
         assert done["taken_over"] is True, state
-        # `no_answer_reason` is the status token when a status blocks the answer,
-        # and only falls back to "human" for a bare `mode="human"` session.
+        # `no_answer_reason` — токен status, блокирующего ответ; «human» только
+        # для голого `mode="human"` без особого status.
         assert done["no_answer_reason"] == state
 
-    # Every visitor message was persisted even though nothing was answered.
+    # Каждое сообщение посетителя сохранено, хотя ответа не было.
     contents = await _message_contents(session_db_id)
     for state in ("taken_over", "resolved", "paused"):
         assert f"在 {state} 状态下提问。" in contents, state
@@ -290,11 +285,10 @@ async def test_stream_gate_silences_every_no_answer_state(
 async def test_a_closed_session_is_retired_rather_than_muted(
     client, public_client, default_agent_id, fake_qa_index
 ):
-    """A `closed` row is the inactivity timeout, so it is *retired*.
+    """Строка `closed` — таймаут неактивности, это *retired*.
 
-    `get_or_create_chat_session` filters `status != "closed"`, so the returning
-    visitor is handed a fresh active row and the bot answers. Muting a retired
-    conversation forever would be a behaviour change beyond #43.
+    `get_or_create_chat_session` отфильтровывает `closed` → новая active, бот
+    отвечает. Вечное mute для retired выходит за рамки #43.
     """
     public_id = "sess_retired"
     session_db_id = await _seed_session(default_agent_id, public_id, status="closed")
@@ -328,14 +322,14 @@ async def test_a_closed_session_is_retired_rather_than_muted(
     assert rows[1].status == "active"
     assert rows[1].id != session_db_id
 
-# ------------------------------------------- 2. visitor can return to AI
+# ------------------------------------------- 2. посетитель снова к AI
 
 
 @pytest.mark.asyncio
 async def test_release_lets_the_visitor_talk_to_the_bot_again(
     client, public_client, default_agent_id, fake_qa_index
 ):
-    """Assertion 2: after `release`, a visitor message produces an assistant answer."""
+    """Проверка 2: after `release`, a visitor message produces an assistant answer."""
     public_id = "sess_release_returns_to_ai"
     session_db_id = await _seed_session(
         default_agent_id, public_id, status="active", mode="human"
@@ -362,7 +356,7 @@ async def test_release_lets_the_visitor_talk_to_the_bot_again(
 
 @pytest.mark.asyncio
 async def test_resolved_is_distinct_from_a_timeout_closed_row(client, default_agent_id):
-    """Assertion 3: both rows list, with different `status`; resolved still lists."""
+    """Проверка 3: both rows list, with different `status`; resolved still lists."""
     resolved_public = "sess_operator_resolved"
     closed_public = "sess_timeout_closed"
 
@@ -384,7 +378,7 @@ async def test_resolved_is_distinct_from_a_timeout_closed_row(client, default_ag
         != by_public_id[closed_public]["status"]
     ), "a resolve and a timeout close must be distinguishable in the list"
 
-    # A resolved row is filterable, exactly like the pre-existing statuses.
+    # Resolved фильтруется, как прежние статусы.
     filtered = await client.get("/api/v1/admin/sessions?status=resolved")
     assert filtered.status_code == 200, filtered.text
     assert [item["session_id"] for item in filtered.json()["items"]] == [resolved_public]
@@ -392,7 +386,7 @@ async def test_resolved_is_distinct_from_a_timeout_closed_row(client, default_ag
 
 @pytest.mark.asyncio
 async def test_existing_closed_rows_keep_rendering(client, default_agent_id):
-    """Assertion 4: a pre-existing `closed` row lists without a 500."""
+    """Проверка 4: старая `closed` в списке без 500."""
     closed_public = "sess_legacy_closed_row"
     await _seed_session(default_agent_id, closed_public, status="closed")
 
@@ -409,7 +403,7 @@ async def test_existing_closed_rows_keep_rendering(client, default_agent_id):
 
 @pytest.mark.asyncio
 async def test_resolve_then_reopen_restores_the_answer_gate(client, default_agent_id):
-    """The reopen route is the documented undo of a resolve."""
+    """Маршрут reopen — документированная отмена resolve."""
     public_id = "sess_resolve_then_reopen"
     session_db_id = await _seed_session(default_agent_id, public_id)
 
@@ -433,7 +427,7 @@ async def test_resolve_then_reopen_restores_the_answer_gate(client, default_agen
 async def test_takeover_sets_human_mode_and_send_no_longer_requires_it(
     client, default_agent_id
 ):
-    """A takeover implies `mode="human"`; `send` answers one question without one."""
+    """Takeover → `mode="human"`; `send` отвечает на один вопрос без takeover."""
     public_id = "sess_takeover_sets_mode"
     session_db_id = await _seed_session(default_agent_id, public_id)
 
@@ -442,8 +436,7 @@ async def test_takeover_sets_human_mode_and_send_no_longer_requires_it(
     assert takeover.json()["session"]["status"] == "taken_over"
     assert takeover.json()["session"]["mode"] == "human"
 
-    # `send` keeps its route and response shape, and now works on a plain active
-    # session (no forced takeover).
+    # `send` сохраняет маршрут и форму ответа; работает на обычной active без takeover.
     fresh_public = "sess_send_without_takeover"
     fresh_id = await _seed_session(default_agent_id, fresh_public)
 
@@ -459,14 +452,14 @@ async def test_takeover_sets_human_mode_and_send_no_longer_requires_it(
     assert session.mode == "human"
 
 
-# ------------------------------------------- visitor-side escalation
+# ------------------------------------------- эскалация со стороны посетителя
 
 
 @pytest.mark.asyncio
 async def test_visitor_escalation_sets_human_mode_and_records_a_system_message(
     client, public_client, default_agent_id
 ):
-    """`/chat/escalate` mutes the bot and leaves a trace in the transcript."""
+    """`/chat/escalate` заглушает бота и оставляет след в транскрипте."""
     public_id = "sess_visitor_escalates"
     session_db_id = await _seed_session(default_agent_id, public_id, visitor_id="visitor_abc")
 
@@ -506,7 +499,7 @@ async def test_visitor_escalation_sets_human_mode_and_records_a_system_message(
 async def test_visitor_release_route_returns_the_session_to_ai(
     public_client, default_agent_id
 ):
-    """The widget's *Continue with AI* has a public, ownership-checked route."""
+    """Публичный маршрут виджета *Continue with AI* с проверкой владельца."""
     public_id = "sess_visitor_releases"
     await _seed_session(
         default_agent_id, public_id, visitor_id="visitor_rel", mode="human"
@@ -527,14 +520,13 @@ async def test_visitor_release_route_returns_the_session_to_ai(
     assert should_ai_answer(session) is True
 
 
-# ------------------------------------------- C6. business hours gate the answer
+# ------------------------------------------- C6. business hours и гейт ответа
 
 def _pin_clock(monkeypatch, moment=FROZEN_NOW):
-    """Pin *when* the gate thinks it is, without stubbing the gate itself.
+    """Фиксируем *когда* думает гейт, без stub'а самого гейта.
 
-    Only the clock is frozen: `answer_gate` still calls the real `is_online`, so a
-    broken schedule parser or a missing wiring shows up here rather than being
-    papered over by the patch.
+    Заморожены только часы: `answer_gate` зовёт реальный `is_online` — сломанный
+    парсер расписания или проводка видны здесь, а не маскируются patch'ем.
     """
     import app.modules.chat.session_state as session_state
     from app.modules.chat.business_hours import is_online as real_is_online
@@ -550,11 +542,10 @@ def _pin_clock(monkeypatch, moment=FROZEN_NOW):
 async def test_a_closed_window_stores_the_message_and_answers_nothing(
     public_client, default_agent_id, fake_qa_index, monkeypatch
 ):
-    """(a) `active`/`ai` + closed schedule → message stored, no assistant row.
+    """(a) `active`/`ai` + закрытое расписание → сообщение в БД, без assistant.
 
-    Business hours were a dead setting: the console round-tripped them and the
-    bot answered anyway. This drives the real `/chat` path, so "the bot answered"
-    fails here instead of silently regressing.
+    Раньше business hours были мёртвой настройкой — бот отвечал всё равно.
+    Реальный `/chat`: регресс «бот ответил» ловится здесь.
     """
     _pin_clock(monkeypatch)
     await _set_agent(default_agent_id, business_hours=CLOSED_WINDOW, away_message=None)
@@ -581,10 +572,9 @@ async def test_a_closed_window_stores_the_message_and_answers_nothing(
 async def test_b_away_message_reaches_the_stream_but_not_the_transcript(
     public_client, default_agent_id, fake_qa_index, monkeypatch
 ):
-    """(b) The away copy is visitor-visible in the SSE body, never an assistant row.
+    """(b) Away copy виден посетителю в SSE, не строка assistant в транскрипте.
 
-    That split is why `away_message` exists: the visitor must see something, and
-    the transcript must not later claim a person wrote it.
+    Зачем `away_message`: посетитель видит текст, транскрипт не приписывает его человеку.
     """
     _pin_clock(monkeypatch)
     away_copy = "当前非服务时间，请留言，我们会在工作时间回复。"
@@ -633,17 +623,14 @@ async def test_b_away_message_reaches_the_stream_but_not_the_transcript(
 async def test_c_an_open_window_still_answers(
     public_client, default_agent_id, fake_qa_index
 ):
-    """(c) The gate must not be an always-off switch: an open window answers.
+    """(c) Гейт не «всегда выключен»: при открытом окне бот отвечает.
 
-    The window is computed from the real clock in a fixed timezone rather than
-    pinned, because this is the assertion that live behaviour still answers.
+    Окно по реальным часам в фиксированной TZ, не pinned — проверка живого ответа.
     """
     now_local = datetime.now(ZoneInfo("Asia/Shanghai"))
     minutes_now = now_local.hour * 60 + now_local.minute
-    # The window is computed in week-absolute minutes (Monday 00:00 = 0) so a
-    # range that straddles midnight — or the Sunday→Monday boundary — still
-    # lands on the weekday it opens on, which is how the format defines it.
-    # +/- 30 minutes around now, so a minute rolling over mid-test cannot flake it.
+    # Окно в минутах от понедельника 00:00, чтобы диапазон через полночь/воскресенье
+    # попадал на правильный weekday. +/- 30 минут от now против флейка.
     week_abs_now = now_local.weekday() * 24 * 60 + minutes_now
     opens_at = (week_abs_now - 30) % (7 * 24 * 60)
     closes_at = (week_abs_now + 30) % (7 * 24 * 60)
@@ -655,8 +642,7 @@ async def test_c_an_open_window_still_answers(
                 {
                     "day": opens_at // (24 * 60),
                     "start": opens_at % (24 * 60),
-                    # `end <= start` means "wraps past midnight"; midnight itself
-                    # is written as end-of-day so the close is never lost.
+                    # `end <= start` — через полночь; полночь как конец дня.
                     "end": (closes_at % (24 * 60)) or 24 * 60,
                 }
             ],
@@ -680,7 +666,7 @@ async def test_c_an_open_window_still_answers(
 async def test_d_no_business_hours_config_still_answers(
     public_client, default_agent_id, fake_qa_index
 ):
-    """(d) No config = always online, exactly as before the gate existed."""
+    """(d) Нет конфига = всегда online, как до появления гейта."""
     await _set_agent(default_agent_id, business_hours=None, away_message=None)
 
     public_id = "sess_business_hours_unset"
@@ -699,10 +685,9 @@ async def test_d_no_business_hours_config_still_answers(
 async def test_a_resolved_row_still_lists_after_it_receives_a_message(
     client, public_client, default_agent_id, fake_qa_index
 ):
-    """A `resolved` session that receives a message stays silent AND stays listed.
+    """Resolved-сессия с новым сообщением молчит И остаётся в списке.
 
-    The silent half is contract C3; the listed half is what makes the silence
-    usable — the operator has to be able to find the conversation afterwards.
+    Молчание — C3; список нужен, чтобы оператор нашёл диалог после.
     """
     public_id = "sess_resolved_then_message"
     session_db_id = await _seed_session(default_agent_id, public_id)
@@ -726,11 +711,11 @@ async def test_a_resolved_row_still_lists_after_it_receives_a_message(
     assert matched[0]["last_message"] == "解决之后又问了一句。"
 
 
-# ------------------------------------------- 9. rejections
+# ------------------------------------------- 9. отказы
 
 
 async def _foreign_workspace_agent() -> tuple[str, str]:
-    """A second workspace with its own agent and a session on it."""
+    """Второй workspace со своим агентом и сессией."""
     async with database.AsyncSessionLocal() as db:
         workspace = Workspace(name="Other Workspace", owner_email="other@example.com")
         db.add(workspace)
@@ -756,7 +741,7 @@ async def _foreign_workspace_agent() -> tuple[str, str]:
 
 @pytest.mark.asyncio
 async def test_handoff_actions_404_on_another_workspaces_session(client):
-    """Assertion 9: reply/release/resolve on a foreign session answer 404."""
+    """Проверка 9: reply/release/resolve on a foreign session answer 404."""
     _agent_id, foreign_session_id = await _foreign_workspace_agent()
 
     reply = await client.post(
@@ -780,14 +765,14 @@ async def test_handoff_actions_404_on_another_workspaces_session(client):
     )
     assert sent.status_code == 404, sent.text
 
-    # `takeover` keeps its pre-existing 403 ("Agent not in your workspace"): it
-    # is an unchanged route that only gained `mode="human"`.
+    # `takeover` по-прежнему 403 («Agent not in your workspace») — маршрут старый,
+    # добавился только `mode="human"`.
     takeover = await client.post(
         f"/api/v1/admin/sessions/{foreign_session_id}/takeover"
     )
     assert takeover.status_code == 403, takeover.text
 
-    # The session was never touched.
+    # Сессию не трогали.
     async with database.AsyncSessionLocal() as db:
         row = await db.scalar(
             select(ChatSession).where(ChatSession.id == foreign_session_id)
@@ -800,7 +785,7 @@ async def test_handoff_actions_404_on_another_workspaces_session(client):
 async def test_escalate_404s_on_a_foreign_or_unknown_visitor(
     public_client, default_agent_id
 ):
-    """Assertion 9: a foreign `visitor_id` answers the same 404 as an unknown session."""
+    """Проверка 9: a foreign `visitor_id` answers the same 404 as an unknown session."""
     public_id = "sess_escalate_owner_check"
     await _seed_session(default_agent_id, public_id, visitor_id="visitor_owner")
 
@@ -828,7 +813,7 @@ async def test_escalate_404s_on_a_foreign_or_unknown_visitor(
     assert unknown_session.status_code == 404, unknown_session.text
     assert unknown_session.json()["detail"] == "Session not found"
 
-    # Nothing was escalated by the rejected attempts.
+    # Отклонённые попытки ничего не эскалировали.
     async with database.AsyncSessionLocal() as db:
         row = await db.scalar(
             select(ChatSession).where(ChatSession.session_id == public_id)
@@ -855,15 +840,14 @@ async def test_reply_404s_on_an_unknown_session(client):
     assert response.status_code == 404, response.text
 
 
-# ------------------------------------------- admin payload round-trip
+# ------------------------------------------- round-trip настроек handoff
 
 
 @pytest.mark.asyncio
 async def test_agent_payload_round_trips_the_handoff_settings(client):
-    """The console edits these fields; they must come back from the API.
+    """Консоль редактирует поля — они возвращаются из API.
 
-    #64: `escalation_rules` is retired — a PUT carrying it is ignored (200) and
-    the field is absent from the payload.
+    #64: `escalation_rules` снят — PUT с ним игнорируется (200), поля нет в payload.
     """
     agent_response = await client.get("/api/v1/agent:default")
     agent_id = agent_response.json()["id"]

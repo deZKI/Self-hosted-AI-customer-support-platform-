@@ -103,7 +103,7 @@ describe("Dashboard knowledge-base row (R3)", () => {
 		const link = within(row).getByTestId("dashboard-kb-link");
 		expect(link).toHaveTextContent("Product Docs");
 		expect(link).toHaveAttribute("href", "/knowledge-bases/kb_1");
-		// #30: the swap icon is gone; rebinding happens from the lists.
+		// #30: the swap icon убран; rebinding happens from the lists.
 		expect(within(row).queryByTestId("dashboard-kb-change")).toBeNull();
 
 		// The bound state never shows the bind/create CTAs.

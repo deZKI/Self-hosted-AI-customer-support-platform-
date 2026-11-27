@@ -13,7 +13,7 @@ interface KbIndexState {
   status: string;
 }
 
-/** The auto-fetch knobs live on the *agent*; one PATCH carries exactly one. */
+/** Ручки auto-fetch на агенте; PATCH по одному полю. */
 type AutoFetchField =
   | 'enable_auto_fetch'
   | 'url_fetch_interval_days'
@@ -22,17 +22,14 @@ type AutoFetchField =
 type AutoFetchPatch = Pick<Agent, AutoFetchField>;
 
 /**
- * URL source panel for one knowledge base.
+ * Панель URL-источников одной БЗ.
  *
- * Embedded by `KnowledgeBaseDetail` on `/knowledge-bases/:kbId`: it takes the KB
- * id from the route and uses only the canonical kb-scoped source routes, so it
- * works for an unbound KB too. The auto-fetch toggle is agent-preconditioned —
- * it is hidden unless the KB has a bound agent (the toggle PATCHes that agent).
+ * В `KnowledgeBaseDetail` на `/knowledge-bases/:kbId`: `kbId` из маршрута,
+ * только kb-scoped API — работает и без привязанного агента. Auto-fetch
+ * виден лишь при bound agent (PATCH на агента).
  *
- * Auto-fetch settings persist on change (#25): there is no save button. Each
- * control PATCHes only the field it owns — the switch immediately, the numeric
- * inputs 500 ms after the last keystroke — and the card header reports the
- * result of the last PATCH (`role="status"`, `data-state`).
+ * Сохранение на изменение (#25), без Save: одно поле — один PATCH; switch
+ * сразу, числа через 500 ms debounce; шапка карты — статус последнего PATCH.
  */
 export default function URLManagement() {
   const { t } = useTranslation('common');
@@ -61,20 +58,19 @@ export default function URLManagement() {
   const [showClearConfirm, setShowClearConfirm] = useState(false);
   const [pollingStopped, setPollingStopped] = useState(false);
   const [deletingUrlId, setDeletingUrlId] = useState<number | null>(null);
-  // Row actions live in one overflow menu per row (§19).
+  // Действия строки — один overflow-menu (§19).
   const [openMenuUrlId, setOpenMenuUrlId] = useState<number | null>(null);
   const pollingIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const stopPollingRequestedRef = useRef(false);
   const crawlPollingRef = useRef(false);
   crawlPollingRef.current = crawlPolling;
-  // #25 save plumbing: one debounce timer per field, and a mount flag so a late
-  // PATCH never sets state on an unmounted panel.
+  // #25: debounce на поле + флаг mount — поздний PATCH не трогает размонтированную панель.
   const autoFetchTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>(
     {},
   );
   const mountedRef = useRef(true);
 
-  // Auto-complete URL with https:// if missing protocol
+  // Добавляем https://, если в URL нет протокола
   const normalizeUrl = (url: string): string => {
     const trimmed = url.trim();
     if (!trimmed) return trimmed;
@@ -90,8 +86,7 @@ export default function URLManagement() {
     }
   };
 
-  // The auto-fetch settings live on the bound agent, not on the KB. An unbound
-  // KB simply has no agent to PATCH, so the toggle stays hidden.
+  // Auto-fetch на привязанном агенте, не на БЗ; без агента PATCH нет — toggle скрыт.
   const loadBoundAgent = useCallback(async () => {
     if (!kbId) return;
     try {
@@ -116,7 +111,7 @@ export default function URLManagement() {
     void loadBoundAgent();
   }, [loadBoundAgent]);
 
-  // #25: drop pending debounces on unmount, and never write state afterwards.
+  // #25: сброс debounce при размонтировании, без записи в state после unmount.
   useEffect(() => {
     mountedRef.current = true;
     return () => {
@@ -138,7 +133,7 @@ export default function URLManagement() {
       const hasPendingOrFetching = data.urls.some(
         (url) => url.status === 'pending' || url.status === 'fetching',
       );
-      // Only pending/fetching URLs start polling.
+      // Polling только пока есть pending/fetching URL.
       if (
         hasPendingOrFetching &&
         !crawlPollingRef.current &&
@@ -234,7 +229,7 @@ export default function URLManagement() {
     window.setTimeout(() => setPollingStopped(false), 2000);
   }, [kbId]);
 
-  // Polling effect for crawl progress.
+  // Polling прогресса краула.
   useEffect(() => {
     if (!crawlPolling || !kbId) return;
 
@@ -266,15 +261,14 @@ export default function URLManagement() {
         const hasPendingOrFetching = data.urls.some(
           (url) => url.status === 'pending' || url.status === 'fetching',
         );
-        // The KB index task is the only backend-side work signal available for
-        // an unbound KB (there is no agent to ask for `tasks:status`).
+        // Задача индекса БЗ — единственный сигнал работы бэкенда без агента
+        // (нет `tasks:status` у агента).
         const backendBusy =
           status !== null &&
           (status.status === 'indexing' || status.status === 'rebuilding');
 
-        // Stop requires: no queued URL, no backend index work, at least 3 polls
-        // and one poll with a stable URL count. success-but-unindexed is NOT an
-        // active signal — it may be a terminal failure.
+        // Стоп: нет очереди URL, индекс не busy, ≥3 poll и стабильный счётчик URL.
+        // success-but-unindexed не «активность» — может быть терминальный сбой.
         const shouldStop =
           !hasPendingOrFetching &&
           !backendBusy &&
@@ -291,8 +285,7 @@ export default function URLManagement() {
           return;
         }
 
-        // Fallback: 30 unchanged polls with no backend work means the crawl is
-        // stuck; stop and let the operator retry.
+        // Fallback: 30 poll без смены и без работы бэкенда — краул завис; стоп.
         if (consecutiveNoChange > 30 && !backendBusy) {
           await stopPolling();
         }
@@ -315,7 +308,7 @@ export default function URLManagement() {
     };
   }, [crawlPolling, kbId, crawlStartCount, stopPolling, loadUrls]);
 
-  // Cleanup on unmount
+  // Cleanup при размонтировании
   useEffect(() => {
     return () => {
       if (pollingIntervalRef.current) {
@@ -478,8 +471,7 @@ export default function URLManagement() {
     }
   };
 
-  // #25 — persist on change. One field per PATCH so two quick edits never
-  // overwrite each other with a stale full payload.
+  // #25 — сохранение на изменение; одно поле на PATCH, без затирания быстрых правок.
   const persistAutoFetch = useCallback(
     async (agentId: string, patch: AutoFetchPatch) => {
       if (!mountedRef.current) return;
@@ -499,8 +491,7 @@ export default function URLManagement() {
     field: keyof AutoFetchPatch,
     patch: AutoFetchPatch,
   ) => {
-    // An unbound KB has no agent to PATCH: the crawl knobs stay local and only
-    // feed `crawl:create`.
+    // Без агента PATCH нет: ползунки краула локально и уходят только в `crawl:create`.
     if (!boundAgent) return;
     const agentId = boundAgent.id;
     const pending = autoFetchTimersRef.current[field];
@@ -520,9 +511,7 @@ export default function URLManagement() {
     indexState !== null &&
     (indexState.status === 'indexing' || indexState.status === 'rebuilding');
 
-  // Row actions live in one overflow menu per URL row (§19: destructive
-  // actions in a row menu). Nothing here fetches: the menu only re-uses the
-  // handlers above.
+  // Действия строки URL — overflow-меню (§19); fetch нет, только handlers выше.
   const renderRowMenu = (url: URLSource) => {
     const menuOpen = openMenuUrlId === url.id;
     const busy = deletingUrlId === url.id;

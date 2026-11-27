@@ -1,4 +1,4 @@
-"""Agent access helpers and config builders shared by agents and chat."""
+"""Хелперы доступа к агенту и сборки конфига — общие для agents и chat."""
 
 from fastapi import (
     Depends,
@@ -71,45 +71,40 @@ def get_restricted_reply(
 
 
 def get_agent_plaintext_keys(agent: Agent) -> Optional[str]:
-    """Return decrypted agent API key, with env fallback for default agent."""
+    """Расшифрованный API-ключ агента; для default — fallback из env."""
     stored_key = decrypt_api_key(agent.api_key)
     if stored_key:
         return stored_key
-    # Fallback to environment variable for default agent
+    # Запасной ключ из env для агента по умолчанию
     if agent.id == settings.default_agent_id:
         return settings.deepseek_api_key
     return None
 
 
 def _non_empty_str(value: Any) -> Optional[str]:
-    """A trimmed string, or None for blank/non-string — never `"   "`."""
+    """Trim строки или None для пустого/не-строки — не `"   "`."""
     if not isinstance(value, str):
         return None
     stripped = value.strip()
     return stripped or None
 
-# #60 — the two answer-source modes. `off` is the upgrade-safe default: a row
-# written before the column existed (or one still holding a retired #44 value)
-# must keep today's behaviour byte for byte.
+# #60 — два режима источника ответа. `off` — безопасный default при апгрейде:
+# строка до колонки (или с legacy #44) сохраняет поведение байт в байт.
 FALLBACK_MODE_OFF = "off"
 FALLBACK_MODE_KEYWORD = "keyword"
 FALLBACK_MODES = frozenset({FALLBACK_MODE_OFF, FALLBACK_MODE_KEYWORD})
-# #60: the marker a scripted turn carries on `ChatResponse`, the SSE `done`
-# event and the persisted assistant row. Text, not a model answer.
+# #60: маркер scripted-хода в `ChatResponse`, SSE `done` и строке ассистента. Текст, не ответ модели.
 SCRIPTED_MODE = "scripted"
 SCRIPTED_MATCHED_BY = "keyword"
-# 3a: the marker a refused turn carries. It is NOT a model answer, so the mode
-# must travel to the client instead of defaulting to `ai` — otherwise a client
-# cannot tell "the bot said this" from "we refused to answer".
+# 3a: маркер отклонённого хода. Это НЕ ответ модели — mode должен дойти до клиента,
+# а не default `ai`, иначе нельзя отличить «бот сказал» от «мы отказали».
 RATE_LIMITED_MODE = "rate_limited"
 
 def fallback_mode(agent: Any) -> str:
-    """Read `agent.fallback_mode`, normalising anything unknown to `"off"`.
+    """Читает `agent.fallback_mode`, неизвестное → `"off"`.
 
-    The thin reader every decision in this file goes through. A NULL column (a
-    row from before the migration ran), an empty string, a retired #44 value
-    (`llm`, `llm_then_keyword`) and any unrecognised value all read as `off`,
-    so enabling the keyword path is always an explicit operator action.
+    Единый reader для всех решений в файле. NULL, пустая строка, legacy #44
+    (`llm`, `llm_then_keyword`) и прочее → `off`; keyword-путь только явным действием оператора.
     """
     raw = getattr(agent, "fallback_mode", None)
     if not isinstance(raw, str):
@@ -118,7 +113,7 @@ def fallback_mode(agent: Any) -> str:
     return normalised if normalised in FALLBACK_MODES else FALLBACK_MODE_OFF
 
 def _wants_keyword_fallback(agent: Any) -> bool:
-    """True when `fallback_mode` lets the LLM-free keyword path answer."""
+    """True, если `fallback_mode` разрешает ответ keyword-путём без LLM."""
     return fallback_mode(agent) == FALLBACK_MODE_KEYWORD
 
 async def _scripted_answer(
@@ -128,23 +123,16 @@ async def _scripted_answer(
     *,
     force: bool = False,
 ) -> Optional[KeywordHit]:
-    """THE one place a scripted (keyword FAQ) answer is resolved (#60).
+    """Единственное место scripted (keyword FAQ) ответа (#60).
 
-    Both endpoints and all five serve sites call this, so no site can drift on
-    "is the keyword path on" or "which KB do we search". It is deliberately
-    pure-database: no `get_llm_service`, no `QaService.search`, no
-    `KbRetrievalService.retrieve` — all three embed or call a provider, which is
-    exactly what is unavailable in the outage this feature exists for.
+    Все эндпоинты и пять outage-сайтов — без расхождения «включён ли keyword» и «какую KB ищем».
+    Только БД: без `get_llm_service`, `QaService.search`, `KbRetrievalService.retrieve`.
 
-    Returns ``None`` for a non-matching message, a disabled/nonexistent KB, or
-    a `fallback_mode` that does not opt in. The row's `hits` counter is *not*
-    bumped here: the caller does that only for the hit it actually serves, and
-    only after it committed to serving it (see `record_scripted_hit`).
+    Returns:
+        ``None`` при промахе, нет KB или `fallback_mode` не opt-in. `hits` здесь не трогаем —
+        см. `record_scripted_hit` после реальной выдачи.
 
-    `force=True` skips the mode check. Exactly one caller uses it: the #66 key
-    gate, for an authenticated preview turn — the operator testing a bot in the
-    Playground before any model is configured. It is never reachable from a
-    public request (see the `preview` resolution in `prepare_chat_request`).
+    `force=True` — без проверки режима; только preview (#66), не из публичного API.
     """
     if not force and not _wants_keyword_fallback(agent):
         return None
@@ -153,9 +141,8 @@ async def _scripted_answer(
         return None
     if db is not None:
         return await match_for_kb(db, str(kb_id), message)
-    # No live session at the failure sites (the stream deliberately holds no
-    # connection while the provider runs): open a short one, exactly like
-    # `QaService.search` does, and close it before returning.
+    # На failure-sites нет live-сессии (stream не держит conn, пока идёт провайдер):
+    # короткая сессия, как у `QaService.search`, закрыть до return.
     async with database.AsyncSessionLocal() as short_db:
         return await match_for_kb(short_db, str(kb_id), message)
 
@@ -166,16 +153,10 @@ async def _build_scripted_turn(
     *,
     force: bool = False,
 ) -> Dict[str, Any]:
-    """The payload of one scripted turn: the pair's answer, or a miss.
+    """Payload одного scripted-хода: ответ пары или промах.
 
-    "A miss is an answer too" (#60 rule 2): when nothing matches, the operator's
-    `restricted_reply` (or the built-in one) is served as a normal turn with
-    `qa_id = None`. `matched_by` is set for the hit shape only.
-
-    This function only RESOLVES; the caller records the hit once it has actually
-    committed to serving the turn. That ordering matters: the prepare phase
-    resolves this above the #19 key gate, and a keyless agent's 400 must not
-    inflate a pair's `hits` for an answer nobody ever received.
+    Промах тоже ответ (#60): `restricted_reply` с `qa_id = None`; `matched_by` только при hit.
+    Только resolve; hit-счётчик — после commit на выдачу (до gate #19, иначе 400 раздует hits).
     """
     hit = await _scripted_answer(agent, message, db, force=force)
     if hit is not None:
@@ -193,8 +174,7 @@ async def _build_scripted_turn(
         ),
         "score": None,
         "matched": [],
-        # Nothing matched, so there is no source to name. `mode` still says
-        # `scripted`: no model produced this sentence either.
+        # Нет матча — источник не указываем. `mode` всё равно scripted: не от LLM.
         "matched_by": None,
     }
 
@@ -205,20 +185,14 @@ async def _failure_scripted_turn(
     default: str,
     db: Optional[AsyncSession] = None,
 ) -> Dict[str, Any]:
-    """The answer for one of the five provider-failure sites (#60).
+    """Ответ для одного из пяти сайтов сбоя провайдера (#60).
 
-    The seam spec puts the keyword path "before the `restricted_reply`". If the
-    agent opted in and a pair matches, the visitor gets the operator's real FAQ
-    answer with `mode="scripted"`; otherwise the site keeps emitting exactly the
-    sentence it emits today (`default` / `restricted_reply`) — a scripted MISS is
-    the restricted reply, still a normal 200 turn. This helper is what keeps the
-    five sites from drifting: they all call it and all read the same dict.
+    Keyword-путь — до `restricted_reply`. При opt-in и матче — FAQ с `mode="scripted"`;
+    иначе прежняя фраза (`default`/`restricted_reply`); промах scripted — тоже 200.
+    Единый helper, чтобы пять сайтов не разъехались.
 
-    `mode` is `scripted` whenever the keyword path served the turn — hit OR miss,
-    because in both cases no model produced the sentence. It is `ai` when the
-    agent did not opt in, which keeps `off`/`llm` byte-for-byte as before.
-
-    See `_scripted_answer` for why there is no DB session on this path.
+    `mode` = `scripted`, если ход обслужил keyword (hit или miss); `ai` без opt-in.
+    См. `_scripted_answer` про отсутствие сессии БД на этом пути.
     """
     opted_in = agent is not None and _wants_keyword_fallback(agent)
     hit = await _scripted_answer(agent, message, db) if opted_in else None
@@ -240,10 +214,9 @@ async def _failure_scripted_turn(
     }
 
 async def record_scripted_hit(qa_id: Optional[str], db: Optional[AsyncSession] = None) -> None:
-    """Count one served pair through the existing `QaService.record_hit`.
+    """Учёт выданной пары через `QaService.record_hit`.
 
-    Same short-session rule as `_scripted_answer`; a failure here must never
-    take the answer down, because the visitor already has it.
+    Короткая сессия как в `_scripted_answer`; сбой счётчика не ломает ответ посетителю.
     """
     if not qa_id:
         return
@@ -259,7 +232,7 @@ async def record_scripted_hit(qa_id: Optional[str], db: Optional[AsyncSession] =
 def build_agent_config(
     agent: Agent, *, kb_name: Optional[str] = None, kb_status: Optional[str] = None
 ) -> dict:
-    """Serialize an agent. Knowledge base details are passed in, never queried here."""
+    """Сериализация агента; детали KB передаются снаружи, здесь не запрашиваются."""
     api_key = get_agent_plaintext_keys(agent)
     deleted_at = getattr(agent, "deleted_at", None)
     is_active = bool(agent.is_active) and not deleted_at
@@ -304,29 +277,24 @@ def build_agent_config(
         "welcome_message": agent.welcome_message,
         "history_days": agent.history_days,
         "fixed_facts": getattr(agent, "fixed_facts", None),
-        # #43 conversation policy: the business-hours JSON and the away copy
-        # both round-trip through the agent payload.
+        # #43 политика диалога: business-hours JSON и away copy round-trip в payload agent.
         "business_hours": business_hours_config_payload(agent),
         "away_message": business_hours_away_message(agent),
-        # #41: the disclosure line (verbatim, never translated server-side) and
-        # the prechat policy both round-trip so the settings page can edit them.
+        # #41: disclosure (дословно, сервер не переводит) и prechat policy — round-trip для settings.
         "ai_disclosure": getattr(agent, "ai_disclosure", None),
         "prechat_mode": getattr(agent, "prechat_mode", None) or "off",
-        # #60: the third answer source. Normalised through the same reader the
-        # chat path uses, so the settings page can never show a value the
-        # runtime does not honour (a NULL column round-trips as `off`).
+        # #60: третий источник ответа — тот же reader, что chat path; settings не
+        # покажет значение, которое runtime не чтёт (NULL → `off`).
         "fallback_mode": fallback_mode(agent),
-        # #47 webhooks: the endpoint round-trips; the signing secret is
-        # write-only, so the payload only says whether one is stored.
+        # #47 webhooks: endpoint round-trip; signing secret write-only — в payload только флаг.
         "webhook_url": getattr(agent, "webhook_url", None),
         "webhook_secret_set": bool(
             decrypt_api_key(getattr(agent, "webhook_secret", None))
         ),
-        # #46 signed visitor identity: the secret is write-only, like every other
-        # credential. `identity_secret_set` is what the settings page needs to
-        # explain that the host page must now pass `identify({email, hash})`.
+        # #46 подписанная identity: секрет write-only. `identity_secret_set` для settings —
+        # host page должен передавать `identify({email, hash})`.
         "identity_secret_set": identity_required(agent),
-        # #40: the install surface round-trips so the settings page can edit it.
+        # #40: install surface round-trip для редактирования на settings.
         "excluded_paths": list(getattr(agent, "excluded_paths", None) or []),
         "display_mode": getattr(agent, "display_mode", None) or "bubble",
         "inline_container": getattr(agent, "inline_container", None),
@@ -359,9 +327,9 @@ def as_utc(dt: Optional[datetime]) -> Optional[datetime]:
 
 
 async def build_agent_config_with_stats(agent: Agent, db: AsyncSession) -> dict:
-    """Agent payload plus live counters and the bound KB's name/status.
+    """Payload агента, живые счётчики, имя/статус привязанной KB.
 
-    `file_count` counts KbDocument rows of the agent's knowledge base.
+    `file_count` — строки KbDocument KB агента.
     """
     kb_name = None
     kb_status = None
@@ -377,7 +345,7 @@ async def build_agent_config_with_stats(agent: Agent, db: AsyncSession) -> dict:
             kb_name, kb_status = kb_row[0], str(kb_row[1])
 
     config = build_agent_config(agent, kb_name=kb_name, kb_status=kb_status)
-    # `URLSource` is KB-scoped: the URL count is the bound KB's URL count.
+    # `URLSource` в scope KB: url_count — число URL привязанной KB.
     url_count = 0
     if getattr(agent, "kb_id", None):
         url_count = (
@@ -403,8 +371,7 @@ async def build_agent_config_with_stats(agent: Agent, db: AsyncSession) -> dict:
             ChatSession.status != "closed",
         )
     )
-    # Distinct visitors, not sessions: a null/empty visitor id is an anonymous
-    # session and must not be counted as a person.
+    # Distinct visitors, не сессии: null/пустой visitor_id — аноним, не считаем человеком.
     visitor_count = await db.scalar(
         select(func.count(distinct(ChatSession.visitor_id))).where(
             ChatSession.agent_id == agent.id,
@@ -425,12 +392,11 @@ async def build_agent_config_with_stats(agent: Agent, db: AsyncSession) -> dict:
 
 WIDGET_ORIGIN_NOT_ALLOWED_DETAIL = "Widget origin not allowed"
 WIDGET_ORIGIN_NOT_ALLOWED_CODE = "ORIGIN_NOT_ALLOWED"
-# #29: pause is a lifecycle state of its own, kept distinct from a soft delete so
-# the widget can tell "temporarily off" from "gone".
+# #29: pause — отдельное состояние жизненного цикла, не soft delete; виджет отличает
+# «временно выкл» от «удалён».
 AGENT_PAUSED_DETAIL = "Agent is paused"
-# #46: the visitor's identity does not verify against the agent's HMAC secret.
-# The `detail` is the machine token and the SSE `code` is the same string, so the
-# widget can render one readable sentence instead of a bare 403.
+# #46: identity посетителя не сходится с HMAC agent. `detail` — машинный токен,
+# SSE `code` — та же строка; виджет рисует фразу, а не голый 403.
 IDENTITY_MISMATCH_DETAIL = IDENTITY_MISMATCH
 
 
@@ -459,9 +425,8 @@ def enforce_widget_origin_whitelist(
     request: Request,
     admin_user: Optional[AdminUser] = None,
 ) -> None:
-    # Only admin / super_admin may bypass the widget origin whitelist (e.g. for
-    # testing via the admin dashboard).  Support and other roles must still pass
-    # the whitelist when calling public chat endpoints.
+    # Whitelist origin обходят только admin / super_admin (тест из дашборда).
+    # support и остальные на публичных chat endpoint проходят whitelist.
     if admin_user and admin_user.role in ("super_admin", "admin"):
         return
 
@@ -493,21 +458,16 @@ def enforce_widget_origin_whitelist(
 
 
 def enforce_signed_visitor_identity(agent: Agent, visitor_id: Optional[str]) -> None:
-    """#46 — reject an identity that does not match the agent's HMAC secret.
+    """#46 — отклонить identity, не сходящуюся с HMAC agent.
 
-    A public route that is not the chat turn itself (`/chat/messages`,
-    `/chat/escalate`, `/chat/release`) calls this before it acts on the visitor
-    id. The per-session owner check those routes already do stays as the second
-    gate: this one proves *who* the caller claims to be, the ownership check
-    proves the claim is the owner of that session.
+    Публичный маршрут не сам chat-ход (`/chat/messages`, `/chat/escalate`,
+    `/chat/release`) вызывает это до действия по visitor_id. Проверка владельца
+    сессии — второй gate: здесь *кто* звонит, там — владелец ли сессии.
 
-    An agent with no `identity_secret` accepts everything — that is today's
-    behaviour, and the reason every existing embed keeps working.
+    Agent без `identity_secret` принимает всё — текущее поведение, embed не ломается.
     """
-    # `verify_visitor_identity` answers True for an agent with no secret (there is
-    # nothing to check), which is exactly the regression guard we want here. It is
-    # called once: reaching for `identity_required` first would decrypt the same
-    # secret twice per request.
+    # `verify_visitor_identity` даёт True без секрета (нечего проверять) — нужный
+    # regression guard. Один вызов: `identity_required` сначала расшифровал бы дважды.
     if verify_visitor_identity(agent, visitor_id):
         return
     logger.warning(
@@ -521,7 +481,7 @@ def enforce_signed_visitor_identity(agent: Agent, visitor_id: Optional[str]) -> 
 
 
 def require_bound_kb(agent: Agent) -> str:
-    """Upload/URL/index endpoints need a bound KB: there is no auto-create path."""
+    """Upload/URL/index требуют привязанной KB; авто-создания нет."""
     kb_id = getattr(agent, "kb_id", None)
     if not kb_id:
         raise HTTPException(
@@ -551,14 +511,14 @@ async def require_agent_for_admin(
     include_deleted: bool = False,
     allowed_member_roles: tuple[str, ...] | None = None,
 ) -> Agent:
-    """Load agent and check access permission.
+    """Загрузить агента и проверить доступ.
 
-    Permission hierarchy:
-    - Workspace super admin: requires matching workspace_id, no membership fallback
-    - Agent member: requires AgentMember row with role in allowed_member_roles (default: any role)
+    Иерархия:
+    - super_admin workspace: совпадение workspace_id, без fallback по членству
+    - член агента: строка AgentMember с ролью из `allowed_member_roles`
 
     Args:
-        allowed_member_roles: tuple of allowed AgentMember.role values. Default None means any member role.
+        allowed_member_roles: допустимые `AgentMember.role`; None — любая роль члена.
     """
     result = await db.execute(select(Agent).where(Agent.id == agent_id))
     agent = result.scalar_one_or_none()
@@ -569,7 +529,7 @@ async def require_agent_for_admin(
     if not include_deleted and getattr(agent, "deleted_at", None):
         raise HTTPException(status_code=status.HTTP_410_GONE, detail="Agent is deleted")
 
-    # Workspace super admin: must match workspace, no membership fallback
+    # super_admin workspace: совпадение workspace, без fallback по membership
     if current_user.role == "super_admin":
         if not current_user.workspace_id:
             raise HTTPException(
@@ -583,7 +543,7 @@ async def require_agent_for_admin(
             )
         return agent
 
-    # Non-super admin: require membership
+    # Не super_admin: обязательно membership
     member_result = await db.execute(
         select(AgentMember).where(
             AgentMember.agent_id == agent.id,
@@ -596,7 +556,7 @@ async def require_agent_for_admin(
             status_code=status.HTTP_403_FORBIDDEN, detail="Agent access denied"
         )
 
-    # Check member role if allowed_member_roles specified
+    # Проверка роли участника, если задан allowed_member_roles
     if allowed_member_roles is not None and member.role not in allowed_member_roles:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -612,7 +572,7 @@ async def require_agent_admin(
     current_user: AdminUser,
     include_deleted: bool = False,
 ) -> Agent:
-    """Require agent admin or workspace super admin access."""
+    """Требовать admin агента или super_admin workspace."""
     return await require_agent_for_admin(
         db, agent_id, current_user, include_deleted, allowed_member_roles=("admin",)
     )
@@ -624,7 +584,7 @@ async def require_agent_operator(
     current_user: AdminUser,
     include_deleted: bool = False,
 ) -> Agent:
-    """Require agent operator (admin or support) or workspace super admin access."""
+    """Оператор (admin/support) или super_admin workspace."""
     return await require_agent_for_admin(
         db,
         agent_id,
@@ -640,7 +600,7 @@ async def require_workspace_super_for_agent(
     current_user: AdminUser,
     include_deleted: bool = False,
 ) -> Agent:
-    """Require workspace super admin for agent lifecycle management."""
+    """Super_admin workspace для lifecycle агента."""
     result = await db.execute(select(Agent).where(Agent.id == agent_id))
     agent = result.scalar_one_or_none()
     if not agent:
@@ -663,18 +623,18 @@ async def require_workspace_super_for_agent(
     return agent
 
 
-# 安全认证
+# Аутентификация
 security = HTTPBearer()
 
-# 全局服务实例
-# ========== 依赖注入 ==========
+# Глобальный экземпляр сервиса
+# ========== Внедрение зависимостей ==========
 
 
 async def get_current_agent(
     agent_id: str,
     db: AsyncSession = Depends(get_db),
 ) -> Agent:
-    """获取当前Agent"""
+    """Текущий Agent"""
     result = await db.execute(select(Agent).where(Agent.id == agent_id))
     agent = result.scalar_one_or_none()
 

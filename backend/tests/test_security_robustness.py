@@ -1,6 +1,6 @@
 """
-Security and Robustness Tests
-This suite tests security measures and system robustness under various conditions
+Тесты безопасности и устойчивости.
+Проверка мер защиты и поведения системы в разных условиях.
 """
 
 import pytest
@@ -8,11 +8,11 @@ import asyncio
 
 
 class TestSecurityMeasures:
-    """Test suite for security measures"""
+    """Набор тестов мер безопасности."""
 
     @pytest.mark.asyncio
     async def test_sql_injection_prevention(self, client):
-        """Test SQL injection is prevented"""
+        """SQL-инъекции блокируются."""
         response = await client.get("/api/v1/agent:default")
         agent_id = response.json()["id"]
 
@@ -35,7 +35,7 @@ class TestSecurityMeasures:
 
     @pytest.mark.asyncio
     async def test_xss_prevention(self, client):
-        """Test XSS prevention in inputs"""
+        """Защита от XSS во входных данных."""
         response = await client.get("/api/v1/agent:default")
         agent_id = response.json()["id"]
 
@@ -65,7 +65,7 @@ class TestSecurityMeasures:
 
     @pytest.mark.asyncio
     async def test_input_validation_limits(self, client):
-        """Test input length limits are enforced"""
+        """Соблюдаются лимиты длины входа."""
         response = await client.get("/api/v1/agent:default")
         agent_id = response.json()["id"]
 
@@ -81,11 +81,11 @@ class TestSecurityMeasures:
 
 
 class TestSystemRobustness:
-    """Test suite for system robustness"""
+    """Набор тестов устойчивости системы."""
 
     @pytest.mark.asyncio
     async def test_unicode_edge_cases(self, client):
-        """Test various unicode edge cases"""
+        """Различные unicode edge-case."""
         response = await client.get("/api/v1/agent:default")
         agent_id = response.json()["id"]
 
@@ -106,11 +106,11 @@ class TestSystemRobustness:
                 "/api/v1/chat",
                 json={"agent_id": agent_id, "message": text},
             )
-            # Should handle gracefully
+            # Должно обрабатываться без сбоя
             assert response.status_code in [200, 400, 422]
     @pytest.mark.asyncio
     async def test_empty_and_null_inputs(self, client):
-        """Test empty and null inputs"""
+        """Пустые и null-входы."""
         response = await client.get("/api/v1/agent:default")
         agent_id = response.json()["id"]
 
@@ -127,12 +127,12 @@ class TestSystemRobustness:
                 "/api/v1/chat",
                 json={"agent_id": agent_id, "message": empty_input},
             )
-            # Should handle gracefully
+            # Должно обрабатываться без сбоя
             assert response.status_code in [200, 400, 422]
 
     @pytest.mark.asyncio
     async def test_malformed_agent_ids(self, client):
-        """Test various malformed agent IDs"""
+        """Некорректные agent_id."""
         malformed_ids = [
             "../../../etc/passwd",
             "../../",
@@ -164,7 +164,7 @@ class TestSystemRobustness:
     @pytest.mark.asyncio
     @pytest.mark.skip(reason="Environment-sensitive concurrent session stress path remains flaky under ASGI/SQLite test runtime")
     async def test_concurrent_same_session_id(self, client):
-        """Test concurrent requests with same session ID"""
+        """Параллельные запросы с одним session_id."""
         import app.core.database as database
         from sqlalchemy import func, select
         from app.modules.chat.models import ChatMessage, ChatSession
@@ -245,7 +245,7 @@ class TestSystemRobustness:
 
     @pytest.mark.asyncio
     async def test_very_long_session_ids(self, client):
-        """Test very long session IDs"""
+        """Очень длинные session_id."""
         response = await client.get("/api/v1/agent:default")
         agent_id = response.json()["id"]
 
@@ -260,12 +260,12 @@ class TestSystemRobustness:
                 "message": "Test message",
             },
         )
-        # Should handle gracefully
+        # Должно обрабатываться без сбоя
         assert response.status_code in [200, 400, 422, 413]
 
     @pytest.mark.asyncio
     async def test_data_type_validation(self, client):
-        """Test data type validation in inputs"""
+        """Валидация типов во входных данных."""
         response = await client.get("/api/v1/agent:default")
         agent_id = response.json()["id"]
 

@@ -1,4 +1,4 @@
-"""Agent management, public widget config, quota and model listing."""
+"""Управление агентами, публичная конфиг виджета, квота и список моделей."""
 
 from fastapi import (
     APIRouter,
@@ -66,7 +66,7 @@ from app.modules.agents.deps import (
 
 router = APIRouter(prefix="/api/v1")
 
-# ========== Agent Management ==========
+# ========== Управление агентами ==========
 
 
 @router.get("/agents", response_model=AgentListResponse)
@@ -78,7 +78,7 @@ async def list_agents(
         or_(Agent.purge_after.is_(None), Agent.purge_after > datetime.now(timezone.utc))
     )
     if current_user.role == "super_admin":
-        # Super admin: require workspace_id and filter by workspace
+        # super_admin: нужен workspace_id и фильтр по workspace
         if not current_user.workspace_id:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -86,7 +86,7 @@ async def list_agents(
             )
         query = query.where(Agent.workspace_id == current_user.workspace_id)
     else:
-        # Agent admin/support: filter by membership AND only show active non-deleted agents
+        # admin/support агента: по членству и только активные неудалённые
         query = query.join(AgentMember).where(
             AgentMember.admin_user_id == current_user.id,
             Agent.is_active == True,
@@ -108,7 +108,7 @@ async def create_agent(
     current_user: AdminUser = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    # Only workspace super admins can create agents
+    # Создавать агентов могут только super_admin workspace
     require_super_admin(current_user)
 
     if not current_user.workspace_id:
@@ -117,7 +117,7 @@ async def create_agent(
             detail="Current admin has no workspace assigned",
         )
 
-    # Load workspace quota and enforce max_agents
+    # Квота workspace и лимит max_agents
     quota_result = await db.execute(
         select(WorkspaceQuota).where(
             WorkspaceQuota.workspace_id == current_user.workspace_id
@@ -129,7 +129,7 @@ async def create_agent(
         db.add(quota)
         await db.flush()
 
-    # Count active, non-deleted agents in workspace
+    # Активные неудалённые агенты в workspace
     agent_count_result = await db.execute(
         select(func.count(Agent.id)).where(
             Agent.workspace_id == current_user.workspace_id,
@@ -175,17 +175,16 @@ async def create_agent(
         agent.api_key = encrypt_api_key(settings.deepseek_api_key)
 
     db.add(agent)
-    # Note: we no longer create AgentMember for super_admin automatically
-    # Super admins use workspace-based auth (agent.workspace_id == admin.workspace_id)
-    # Agent membership must be explicitly assigned via /agents/{id}/members endpoint
+    # AgentMember для super_admin автоматически больше не создаём
+    # super_admin: авторизация по workspace (agent.workspace_id == admin.workspace_id)
+    # Членство в агенте — явно через /agents/{id}/members
     await db.commit()
     await db.refresh(agent)
     return await build_agent_config_with_stats(agent, db)
 
 
-# 3d: one handler, two routes. `/agent?agent_id=` is the historical form the
-# SPA uses; `/agents/{agent_id}` is the REST-looking one that used to answer 405
-# because only the DELETE route matched that path.
+# 3d: один handler, два маршрута. `/agent?agent_id=` — историческая форма SPA;
+# `/agents/{agent_id}` — REST-вид; раньше был 405, т.к. совпадал только DELETE.
 @router.get("/agent", response_model=AgentConfig)
 @router.get("/agents/{agent_id}", response_model=AgentConfig)
 async def get_agent(
@@ -203,14 +202,13 @@ async def deactivate_agent(
     current_user: AdminUser = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    # Only workspace super admin can delete agents
+    # Удалять агентов может только super_admin workspace
     agent = await require_workspace_super_for_agent(
         db, agent_id, current_user, include_deleted=True
     )
     if getattr(agent, "deleted_at", None):
-        # Already deleted (or deleted before this release). Still drop any stale
-        # binding: `agents.kb_id` is UNIQUE, so a leftover value would make the
-        # KB permanently unbindable until the purge job removed the row.
+        # Уже удалён: всё равно снять устаревшую привязку — UNIQUE `kb_id`
+        # иначе блокирует KB до purge job.
         if agent.kb_id:
             agent.kb_id = None
             agent.updated_at = datetime.now(timezone.utc)
@@ -220,10 +218,8 @@ async def deactivate_agent(
     agent.is_active = False
     agent.deleted_at = now
     agent.purge_after = now + timedelta(days=7)
-    # Release the KB in the same transaction. The delete is a soft delete, so the
-    # row (and its UNIQUE `kb_id`) would otherwise keep the KB bound to a dead
-    # agent for the whole 7-day purge window. Only the pointer is cleared: the KB
-    # row, its documents and its chunks are untouched.
+    # Отвязать KB в той же транзакции: при soft delete UNIQUE `kb_id` держит
+    # привязку 7 дней. Очищается только указатель; KB, документы и chunks — без изменений.
     agent.kb_id = None
     agent.updated_at = now
     await db.commit()
@@ -240,7 +236,7 @@ async def restore_agent(
     current_user: AdminUser = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    # Only workspace super admin can restore agents
+    # Восстанавливать может только super_admin workspace
     agent = await require_workspace_super_for_agent(
         db, agent_id, current_user, include_deleted=True
     )
@@ -263,11 +259,11 @@ async def pause_agent(
     current_user: AdminUser = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    """Pause an agent: chat stops, the settings and the KB binding are kept."""
+    """Пауза: чат стоп, настройки и привязка KB сохраняются."""
     agent = await require_workspace_super_for_agent(
         db, agent_id, current_user, include_deleted=True
     )
-    # A soft-deleted agent comes back through `:restore` only.
+    # Удалённого агента возвращают только через `:restore`.
     if getattr(agent, "deleted_at", None):
         raise HTTPException(status_code=status.HTTP_410_GONE, detail="Agent is deleted")
     if agent.is_active:
@@ -275,8 +271,8 @@ async def pause_agent(
         agent.updated_at = datetime.now(timezone.utc)
         await db.commit()
         await db.refresh(agent)
-    # `deleted_at` / `purge_after` stay NULL and `kb_id` stays bound: pause is not
-    # a detach. Idempotent — pausing an already paused agent is a no-op 200.
+    # `deleted_at`/`purge_after` NULL, `kb_id` на месте: пауза ≠ отвязка.
+    # Идемпотентно: повторная пауза — no-op 200.
     return await build_agent_config_with_stats(agent, db)
 
 @router.post("/agents/{agent_id}:resume", response_model=AgentConfig)
@@ -285,7 +281,7 @@ async def resume_agent(
     current_user: AdminUser = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    """Resume a paused agent. A deleted agent must go through `:restore`."""
+    """Снять паузу; удалённый — только через `:restore`."""
     agent = await require_workspace_super_for_agent(
         db, agent_id, current_user, include_deleted=True
     )
@@ -312,18 +308,18 @@ async def update_agent(
     current_user: AdminUser = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    # Agent admin or workspace super admin can update agent settings
+    # Настройки — agent admin или super admin workspace
     agent = await require_agent_admin(db, agent_id, current_user)
 
     update_data = request.model_dump(exclude_unset=True)
 
-    # 根据 persona_type 设置 system_prompt（仅对预设人设）
+    # system_prompt из persona_type (только пресеты)
     persona_type = update_data.get("persona_type")
     if persona_type and persona_type in PERSONA_PRESETS:
         update_data["system_prompt"] = PERSONA_PRESETS[persona_type]
 
-    # SSRF guard for operator-supplied LLM base URLs (Authorization must not
-    # be sent to internal/metadata hosts). Empty api_base clears the field.
+    # SSRF: base URL LLM от оператора (Authorization не на internal/metadata).
+    # Пустой api_base очищает поле.
     if "api_base" in update_data and update_data["api_base"]:
         ok, reason = validate_llm_base_url(update_data["api_base"])
         if not ok:
@@ -333,8 +329,7 @@ async def update_agent(
             )
 
     for field, value in update_data.items():
-        # Every secret is Fernet-encrypted at rest; an empty string clears the
-        # stored value, exactly like the primary key.
+        # Секреты — Fernet at rest; пустая строка сбрасывает значение, как у api_key.
         if field in (
             "api_key",
             "webhook_secret",
@@ -392,7 +387,7 @@ async def create_agent_member(
     current_user: AdminUser = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    # Only workspace super admin can add members
+    # Добавлять участников — только super admin workspace
     agent = await require_workspace_super_for_agent(db, agent_id, current_user)
 
     result = await db.execute(select(AdminUser).where(AdminUser.email == request.email))
@@ -404,7 +399,7 @@ async def create_agent_member(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Password is required for new users",
             )
-        # Create user in the same workspace as the agent
+        # Новый пользователь в workspace агента
         user = await auth_service.create_admin(
             email=request.email,
             password=request.password,
@@ -414,7 +409,7 @@ async def create_agent_member(
         )
     elif request.name:
         user.name = request.name
-    # Ensure user is in the same workspace
+    # Пользователь должен быть в том же workspace
     if user.workspace_id != agent.workspace_id:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -454,7 +449,7 @@ async def delete_agent_member(
     current_user: AdminUser = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    # Only workspace super admin can remove members
+    # Удалять участников — только super admin workspace
     await require_workspace_super_for_agent(db, agent_id, current_user)
     if admin_id == current_user.id:
         raise HTTPException(
@@ -470,7 +465,7 @@ async def delete_agent_member(
     return {"success": True}
 
 
-# ========== Knowledge Base Status (derived) ==========
+# ========== Статус KB (производный) ==========
 
 @router.get("/agent:kb-status")
 async def kb_status(
@@ -478,10 +473,9 @@ async def kb_status(
     current_user: AdminUser = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    """Derived knowledge base status: a bound, active KB is the only source of truth.
+    """Производный статус KB: истина — только привязанная активная KB.
 
-    `kb_setup_completed` is computed from `agent.kb_id` plus the KB row's status; the
-    legacy boolean column is never read.
+    `kb_setup_completed` из `agent.kb_id` и статуса строки KB; legacy boolean не читаем.
     """
     agent = await require_agent_admin(db, agent_id, current_user)
 
@@ -518,10 +512,10 @@ async def get_quota(
     current_user: AdminUser = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    """获取配额信息"""
+    """Информация о квоте"""
     agent = await require_agent_admin(db, agent_id, current_user)
 
-    # 获取配额
+    # Квота
     quota_result = await db.execute(
         select(WorkspaceQuota).where(WorkspaceQuota.workspace_id == agent.workspace_id)
     )
@@ -556,7 +550,7 @@ async def get_quota(
     )
 
 
-# ========== Default Agent Endpoint ==========
+# ========== Эндпоинт агента по умолчанию ==========
 
 
 @router.get("/agent:default", response_model=AgentConfig)
@@ -566,7 +560,7 @@ async def get_default_agent(
 ):
     query = select(Agent).where(Agent.is_active == True, Agent.deleted_at.is_(None))
 
-    # Workspace super admin: require workspace_id, no membership fallback
+    # super_admin: нужен workspace_id, без fallback по membership
     if current_user.role == "super_admin":
         if not current_user.workspace_id:
             raise HTTPException(
@@ -575,7 +569,7 @@ async def get_default_agent(
             )
         query = query.where(Agent.workspace_id == current_user.workspace_id)
     else:
-        # Agent admin: filter by membership with admin role
+        # admin агента: фильтр по membership с ролью admin
         query = query.join(AgentMember).where(
             AgentMember.admin_user_id == current_user.id,
             AgentMember.role == "admin",
@@ -593,7 +587,7 @@ async def get_default_agent(
     return build_agent_config(agent)
 
 
-# ========== Models List Endpoint ==========
+# ========== Список моделей ==========
 
 
 @router.post("/models:list")
@@ -602,16 +596,15 @@ async def list_available_models(
     current_user: AdminUser = Depends(require_admin_or_super_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    """
-    获取可用模型列表
+    """Список доступных моделей.
 
-    根据提供商类型和API Key获取可用的模型列表
+    По типу провайдера и API Key.
     """
     from app.integrations.llm import OpenAINativeProvider
 
     api_key = request.api_key
 
-    # 如果提供了agent_id，校验权限后使用已保存的API Key
+    # Если есть agent_id — после проверки прав берём сохранённый API Key
     if not api_key and request.agent_id:
         agent = await require_agent_admin(db, request.agent_id, current_user)
         if agent.api_key:
@@ -660,7 +653,7 @@ async def test_ai_api(
     current_user: AdminUser = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    """测试AI API是否可用"""
+    """Проверка доступности AI API"""
     agent = await require_agent_admin(db, agent_id, current_user)
 
     raw_api_key = (
@@ -717,33 +710,30 @@ async def test_ai_api(
         )
 
 
-# ========== 公开配置端点 ==========
+# ========== Публичные эндпоинты конфигурации ==========
 
 
 def resolve_public_origin(request: Request) -> str:
-    """
-    推导公开访问地址（唯一规则）。
+    """Публичный origin (единственное правило).
 
-    The single origin rule for every public, unauthenticated surface: it answers
-    with the address visitors reach, never the container's own name. `config:public`
-    and `/agents/{id}/embed.js` share this helper on purpose — two origin rules
-    would mean two answers to "what did the operator copy?".
+    Одно правило origin для всех публичных неаутентифицированных поверхностей:
+    адрес, который видят посетители, никогда не hostname контейнера.
+    `config:public` и `/agents/{id}/embed.js` делят этот helper намеренно —
+    два правила origin дали бы два ответа на «что скопировал оператор?».
 
-    Precedence, highest first:
+    Приоритет (выше — раньше):
 
-    1. `PUBLIC_BASE_URL` — what the operator says visitors reach. It ALWAYS
-       wins, including over `X-Forwarded-Host`: someone who set it means it,
-       and a proxy in front of a mis-set deployment must not silently
-       override the one value nobody has to guess.
-    2. `X-Forwarded-Host` (+ `X-Forwarded-Proto` for the scheme).
-    3. The request's own `Host` header — which IS `localhost:…` for a
-       self-hosted install opened directly on `:8000`, i.e. the case
-       `PUBLIC_BASE_URL` exists for.
-    4. `http://localhost:8000`, the zero-config answer.
+    1. `PUBLIC_BASE_URL` — что оператор считает адресом для посетителей. Всегда
+       побеждает, в т.ч. над `X-Forwarded-Host`: раз задали — значит так задумано;
+       прокси не должен тихо переопределять единственное явное значение.
+    2. `X-Forwarded-Host` (+ `X-Forwarded-Proto` для схемы).
+    3. Заголовок `Host` запроса — это `localhost:…` при прямом заходе на `:8000`
+       (как раз случай, для которого нужен `PUBLIC_BASE_URL`).
+    4. `http://localhost:8000` — ответ zero-config.
     """
     explicit = (settings.public_base_url or "").strip().rstrip("/")
     if explicit:
-        # A scheme-less value is a host, and visitors reach it over TLS.
+        # Без схемы — хост; посетители идут по TLS.
         if "://" not in explicit:
             explicit = f"https://{explicit}"
         return explicit
@@ -768,12 +758,11 @@ async def get_public_config(
     agent_id: Optional[str] = None,
     db: AsyncSession = Depends(get_db),
 ):
+    """Публичная конфигурация: адрес сервера и дефолтные настройки Widget.
     """
-    返回公开配置，包含当前服务器地址和默认公开 Widget 配置。
-    """
-    # Same origin rule as `/agents/{id}/embed.js`: the forwarded host wins.
+    # Та же origin-логика, что у `/agents/{id}/embed.js` (forwarded host).
     api_base = resolve_public_origin(request)
-    # Only the scheme is swapped — host and port are the API's.
+    # Меняем только схему — host/port остаются от API.
     ws_base = (
         "wss://" if api_base.startswith("https://") else "ws://"
     ) + api_base.split("://", 1)[1]
@@ -787,12 +776,9 @@ async def get_public_config(
     result = await db.execute(query)
     agent = result.scalar_one_or_none()
 
-    # #43 / contract C2+C6: `online` is computed on EVERY request from the
-    # agent's business hours, so a cached widget cannot serve a stale state to a
-    # first-time visitor. The widget re-reads this endpoint on each page load;
-    # there is no long-lived cache in front of it, so a background job rewriting
-    # a cached value would be a second source of truth with no reader (see the
-    # report for the design choice).
+    # #43 / C2+C6: `online` на каждый запрос из business hours агента —
+    # виджет не отдаёт устаревший статус. Перечитывание на каждый page load;
+    # долгого кэша нет, фоновая перезапись кэша была бы вторым source of truth.
     return {
         "api_base": api_base,
         "ws_base": ws_base,
@@ -800,25 +786,22 @@ async def get_public_config(
         "widget_title": agent.widget_title if agent else None,
         "widget_color": agent.widget_color if agent else None,
         "welcome_message": agent.welcome_message if agent else None,
-        # A config with no `business_hours` is always online: today's behaviour.
+        # Без `business_hours` — всегда online (текущее поведение).
         "online": is_online(agent) if agent else True,
         "business_hours": business_hours_config_payload(agent) if agent else None,
         "away_message": business_hours_away_message(agent) if agent else None,
-        # #41: the disclosure line is returned verbatim (it is the operator's own
-        # copy, in their own language); the widget translates only the label
-        # around it. Absent -> nothing rendered. `prechat_mode` is the widget's
-        # prechat policy: off | optional | required.
+        # #41: ai_disclosure дословно (текст оператора); виджет локализует только
+        # подпись. Нет поля — не рендерим. `prechat_mode`: off | optional | required.
         "ai_disclosure": _non_empty_str(getattr(agent, "ai_disclosure", None))
         if agent
         else None,
         "prechat_mode": (getattr(agent, "prechat_mode", None) or "off")
         if agent
         else "off",
-        # widget uses it to say "this site signs you in" before the visitor
-        # sends a message, instead of discovering it as a 403 afterwards. It
-        # reveals no secret: the flag is already implied by the 403.
+        # Виджет показывает «нужна идентификация» до сообщения, а не 403 после.
+        # Секретов нет: флаг уже следует из поведения 403.
         "identity_required": identity_required(agent) if agent else False,
-        # Optional branding for host pages / consoles (additive, non-breaking).
+        # Опциональный брендинг для хост-страниц (additive, без breaking).
         "app_name": settings.app_name,
         "app_logo_url": settings.app_logo_url or None,
         "app_favicon_url": settings.app_favicon_url or None,
@@ -827,10 +810,9 @@ async def get_public_config(
 # --- #40: the install surface ------------------------------------------------
 
 EMBED_JS_CACHE_SECONDS = 300
-# Where the built widget bundle lives. `npm run sync-widget` writes it there,
-# so the loader serves exactly the bytes the operator's page would get from
-# `/sdk.js`. A missing file is a broken deploy, not a server error (see below).
-# router.py lives at app/modules/agents/; static/ is at backend/static/.
+# Путь к собранному бандлу виджета. `npm run sync-widget` кладёт туда же байты,
+# что `/sdk.js`. Нет файла — сломанный деплой, не 500 (ниже).
+# router.py в app/modules/agents/; static/ — backend/static/.
 WIDGET_BUNDLE_PATH = os.path.join(
     os.path.dirname(
         os.path.dirname(
@@ -843,11 +825,10 @@ WIDGET_BUNDLE_PATH = os.path.join(
 
 
 def build_embed_config(agent: Agent, api_base: str) -> Dict[str, Any]:
-    """The config literal baked into `embed.js`.
+    """Литерал конфига в `embed.js`.
 
-    Every key is a constant for that host: nothing here is read from the
-    visitor's `window.location`, so the response is identical for everyone and
-    can never say `localhost` when the deployment is behind a proxy.
+    Ключи постоянны для хоста: не из `window.location` посетителя — одинаково за proxy,
+    без ложного `localhost`.
     """
     display_mode = getattr(agent, "display_mode", None) or "bubble"
     if display_mode not in ("bubble", "inline", "iframe"):
@@ -892,8 +873,7 @@ def build_embed_config(agent: Agent, api_base: str) -> Dict[str, Any]:
         "starters": starters,
         "cards": cards,
         "traffic_percentage": traffic_percentage,
-        # Only emitted when the operator actually set one, so the widget's own
-        # default (`#basjoo-chat`) stays a widget decision.
+        # Только если оператор задал — иначе дефолт виджета (`#basjoo-chat`).
         "inline_container": inline_container if inline_container else None,
     }
 
@@ -904,16 +884,14 @@ async def get_agent_embed_script(
     request: Request,
     db: AsyncSession = Depends(get_db),
 ):
-    """
-    服务端渲染的安装脚本（#40）。
+    """SSR-скрипт установки виджета (#40).
 
-    No auth: a `<script src>` cannot carry a bearer token. Everything the
-    widget needs is baked in as a literal, so the operator copies ONE tag with
-    no inline config, and the bytes are identical for every visitor on the same
-    host (which is what makes the response cacheable).
+    Без auth: `<script src>` не несёт bearer. Всё нужное виджету зашито литералами —
+    оператор копирует ОДИН тег без inline-конфига; байты одинаковы для всех
+    посетителей на одном host (поэтому ответ кэшируем).
 
-    A missing bundle is a broken deploy, not a 500: the host page must still
-    run, so the body degrades to a readable `console.error`.
+    Нет бандла — сломанный деплой, не 500: host-страница должна жить, тело
+    деградирует до читаемого `console.error`.
     """
     result = await db.execute(select(Agent).where(Agent.id == agent_id))
     agent = result.scalar_one_or_none()
@@ -929,8 +907,7 @@ async def get_agent_embed_script(
         with open(WIDGET_BUNDLE_PATH, "r", encoding="utf-8") as bundle_file:
             bundle = bundle_file.read()
     except OSError as exc:
-        # A broken deploy must not break the host page, and must not look like a
-        # server error to the operator reading the network tab either.
+        # Сломанный деплой не ломает host-страницу и не выглядит как 500 в Network.
         logger.error(
             "Widget bundle недоступен для /agents/%s/embed.js: %s",
             agent_id,
@@ -954,4 +931,4 @@ async def get_agent_embed_script(
         },
     )
 
-# ========== Session 管理端点 ==========
+# ========== Эндпоинты управления сессиями ==========

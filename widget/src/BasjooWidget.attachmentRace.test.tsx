@@ -1,22 +1,6 @@
 /**
- * #71 — concurrent attachment-upload regressions.
- *
- * Two defects pinned here:
- *
- *  1. Two picks fired before the first upload settles both see
- *     `this.sessionId === null`. Each POST then arrives without a
- *     `session_id`, the upload route mints a DIFFERENT session per request,
- *     and the widget adopts whichever response lands last. The attachments
- *     from the other session are foreign to the adopted one and are dropped
- *     by the next turn's session-scoped lookup.
- *
- *  2. The client-side `ATTACHMENT_MAX_FILES` cap is evaluated against
- *     `pendingAttachments` *before* either batch pushes to it, so two
- *     concurrent batches of 3 each admit all 6 and the visitor ends up over
- *     the frozen 5-file ceiling.
- *
- * `fetch` is stubbed: the widget's half of the contract is the serialization
- * of upload batches and the single adopted session.
+ * #71 — гонки upload: (1) два pick до ответа → разные session_id, чужие вложения;
+ * (2) cap 5 читается до push в pending → 6 файлов. Нужны одна session и сериализация.
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
@@ -76,10 +60,8 @@ function sseResponse(events: string[]): Response {
 }
 
 /**
- * Stub fetch. An attachment POST with no `session_id` mints the next
- * `sess_<n>` (mirroring the server's mint-on-first-upload contract); a POST
- * that already carries one echoes it back. `uploadDelayMs` keeps the first
- * batch outstanding so a second pick can overlap it.
+ * Заглушка fetch: без `session_id` — mint `sess_<n>`; с id — эхо.
+ * `uploadDelayMs` — перекрытие двух pick.
  */
 function installFetch(options: { uploadDelayMs?: number } = {}) {
   const calls: Call[] = [];
@@ -180,8 +162,7 @@ describe('BasjooWidget concurrent attachment uploads (#71)', () => {
     await widget.init();
     expect(widget.sessionId).toBeNull();
 
-    // Two picks before either upload settles: the classic "attach a file,
-    // then attach another" that fires before the first response lands.
+    // Два pick до ответа на первый upload.
     pick([makeFile('first.txt')]);
     pick([makeFile('second.txt')]);
     await new Promise((resolve) => setTimeout(resolve, 200));
@@ -190,11 +171,9 @@ describe('BasjooWidget concurrent attachment uploads (#71)', () => {
     expect(uploads).toHaveLength(2);
     expect(chips()).toHaveLength(2);
 
-    // Exactly one session may be minted, and every attachment must belong to
-    // the session the widget adopted for the next turn.
+    // Одна minted session; все вложения к ней.
     expect(widget.sessionId).toBe('sess_1');
-    // The first pick legitimately arrives session-less (the route mints one);
-    // the concurrent second pick must already know and reuse that session.
+    // Первый POST без session_id; второй — уже с adopted session.
     expect(sessionOf(uploads[0])).toBeNull();
     expect(sessionOf(uploads[1])).toBe(widget.sessionId);
     expect(window.localStorage.getItem('basjoo_session_agent-1')).toBe('sess_1');
@@ -207,9 +186,7 @@ describe('BasjooWidget concurrent attachment uploads (#71)', () => {
     const widget = makeWidget('en-US');
     await widget.init();
 
-    // Two batches of three. Sequentially this is 5 + one rejected; if the cap
-    // is read before either batch records its files, both admit all three and
-    // the visitor ends up with six.
+    // Две пачки по 3: при гонке cap даёт 6 вместо 5+отказ.
     pick([makeFile('a.txt'), makeFile('b.txt'), makeFile('c.txt')]);
     pick([makeFile('d.txt'), makeFile('e.txt'), makeFile('f.txt')]);
     await new Promise((resolve) => setTimeout(resolve, 250));

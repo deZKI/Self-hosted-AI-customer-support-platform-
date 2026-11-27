@@ -1,4 +1,4 @@
-"""Document parsing, chunking (recursive equiv), embedding (OpenAI compat) with retry."""
+"""Парсинг документов, chunking (recursive equiv), embedding (OpenAI compat) с retry."""
 
 import logging
 
@@ -37,7 +37,7 @@ class DocumentParser:
         self.max_retries = 2  # >=1 retry per req
 
     def parse(self, storage_path: str, file_type: str) -> str:
-        """Parse file to plain text. Raises on unrecoverable error."""
+        """Парсить файл в plain text. Исключение при неустранимой ошибке."""
         if not os.path.exists(storage_path):
             raise FileNotFoundError(storage_path)
         ext = file_type.lower().lstrip(".")
@@ -57,7 +57,7 @@ class DocumentParser:
         raise ValueError(f"Unhandled ext: {ext}")
 
     def _parse_readable_text(self, path: str) -> str:
-        """Read a UTF-8 text-like file and reject binary/unreadable payloads."""
+        """Читать UTF-8 текстовый файл; отклонять binary/нечитаемое."""
         try:
             with open(path, "rb") as f:
                 raw = f.read()
@@ -77,7 +77,7 @@ class DocumentParser:
         return text
 
     def _reject_binary_bytes(self, raw: bytes) -> None:
-        """Reject obvious binary payloads before decoding as UTF-8 text."""
+        """Отклонить явный binary до декодирования UTF-8."""
         if b"\x00" in raw:
             raise RuntimeError(INVALID_TEXT_BINARY_MESSAGE)
 
@@ -90,7 +90,7 @@ class DocumentParser:
             raise RuntimeError(INVALID_TEXT_BINARY_MESSAGE)
 
     def _ensure_readable_text(self, text: str) -> None:
-        """Validate that decoded text contains readable content, not binary noise."""
+        """Проверить, что декодированный текст читаем, а не шум."""
         if not text.strip():
             raise RuntimeError(INVALID_TEXT_EMPTY_MESSAGE)
 
@@ -116,7 +116,7 @@ class DocumentParser:
         return "\n\n".join(texts)
 
     def _parse_html(self, path: str) -> str:
-        """Extract visible text from HTML file (strips tags)."""
+        """Извлечь видимый текст из HTML (без тегов)."""
         raw = self._parse_readable_text(path)
         if _HAS_BS4:
             soup = BeautifulSoup(raw, "html.parser")
@@ -139,7 +139,7 @@ class DocumentParser:
         return text
 
     def _parse_docx(self, path: str) -> str:
-        """Parse DOCX file, extract paragraph text."""
+        """Парсить DOCX, извлечь текст абзацев."""
         file_size = os.path.getsize(path)
         if file_size == 0:
             raise RuntimeError(f"Cannot parse empty DOCX file: {path}")
@@ -185,7 +185,7 @@ class DocumentParser:
     def chunk_text(
         self, text: str, chunk_size: int = 512, chunk_overlap: int = 64
     ) -> list[str]:
-        """RecursiveCharacterTextSplitter equivalent (separators + overlap)."""
+        """Аналог RecursiveCharacterTextSplitter (separators + overlap)."""
         if not text or len(text) <= chunk_size:
             return [text] if text else []
         chunks = []
@@ -208,7 +208,7 @@ class DocumentParser:
         api_key: str | None = None,
         timeout: float = 60.0,
     ) -> list[list[float]]:
-        """OpenAI-compatible /v1/embeddings call. Returns list of embeddings.
+        """Вызов OpenAI-compatible /v1/embeddings. Список embeddings.
 
         Batched: providers cap the request size (the self-hosted TEI container
         defaults to 32 inputs) and answer 413 for anything larger, which used to
@@ -235,7 +235,7 @@ class DocumentParser:
         return embeddings
 
     def parse_with_retry(self, storage_path: str, file_type: str) -> str:
-        """Retry wrapper (>=1 retry)."""
+        """Обёртка retry (>=1 повтор)."""
         last_exc: Exception | None = None
         for attempt in range(self.max_retries):
             try:

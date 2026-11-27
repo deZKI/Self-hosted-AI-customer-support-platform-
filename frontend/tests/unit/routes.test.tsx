@@ -129,7 +129,7 @@ describe("route table", () => {
 
 	// --- The 5 remaining redirect entries ------------------------------------
 	//
-	// §14/§13: `/sessions` and `/users` are no longer routes at all, so they are
+	// §14/§13: `/sessions` and `/users` are больше не routes at all, so they are
 	// asserted below as *unmounted* paths instead of as redirects.
 
 	const redirects: Array<[from: string, to: string, view: string]> = [
@@ -149,7 +149,7 @@ describe("route table", () => {
 	// --- Removed root routes (§13/§14) ---------------------------------------
 	//
 	// `/sessions` and `/users` used to be `Redirect` stubs to `/`. Both the nav
-	// entries and the routes are gone, so navigating there must leave the
+	// entries and the routes убраны, so navigating there must leave the
 	// pathname untouched and mount no view at all.
 
 	it.each(["/sessions", "/users"])(
@@ -188,7 +188,7 @@ describe("route table", () => {
 		const title = screen.getByRole("heading");
 		expect(title).toHaveClass("page-title");
 		// react-i18next is not initialised in this suite, so `t` echoes the key:
-		// the title is the `home.title` string and nothing is hard-coded.
+		// заголовок — это `home.title` string and nothing is hard-coded.
 		expect(title.textContent).toBe("home.title");
 
 		// Nothing from the removed dashboard / agent panel survives here.
@@ -238,7 +238,7 @@ describe("route table", () => {
 		(path) => {
 			renderAt(path);
 			// The redirect view is the only thing mounted; the old source panels
-			// (URLManagement / FileUploadManagement) are no longer top-level routes.
+			// (URLManagement / FileUploadManagement) are больше не top-level routes.
 			expect(screen.getByText("view:KnowledgeBaseSetup")).toBeInTheDocument();
 			expect(screen.queryByText("view:URLManagement")).not.toBeInTheDocument();
 			expect(
@@ -292,7 +292,7 @@ function stubStorage() {
 	});
 }
 
-/** Called + captured in one step so the assertion stays one line per helper. */
+/** Вызов и capture в одном шаге чтобы assert был в одну строку на хелпер. */
 async function callAndCapture(
 	call: () => Promise<unknown>,
 	payload: unknown = {},

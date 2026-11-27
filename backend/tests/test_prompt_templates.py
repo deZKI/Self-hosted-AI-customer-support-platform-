@@ -1,4 +1,4 @@
-"""Built-in LLM prompt templates: load, Russian defaults, layer order, no CJK."""
+"""Встроенные шаблоны промптов LLM: загрузка, русские дефолты, порядок слоёв, без CJK."""
 
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ from app.modules.chat.prompt_templates import (
 from app.modules.knowledge.models import KnowledgeBase
 from tests.qa_fakes import fake_qa_index, make_http_request
 
-# CJK Unified Ideographs — built-in pipeline strings must not contain these.
+# CJK Unified Ideographs — встроенные строки пайплайна не должны их содержать.
 _CJK_RE = re.compile(r"[\u4e00-\u9fff]")
 
 CHAT_PROMPTS_DIR = (
@@ -140,7 +140,7 @@ async def test_user_system_prompt_is_respected(default_agent_id, fake_qa_index):
 async def test_fallback_system_prompt_loads_default_md(
     default_agent_id, fake_qa_index
 ):
-    # Column is NOT NULL; empty string is the runtime signal for "use default.md".
+    # Колонка NOT NULL; пустая строка — сигнал использовать default.md.
     await _set_agent(
         default_agent_id,
         system_prompt="",

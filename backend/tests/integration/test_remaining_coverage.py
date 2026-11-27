@@ -1,4 +1,4 @@
-"""Targeted regression tests for recently fixed behaviors."""
+"""Точечные регрессионные тесты недавно исправленного поведения."""
 
 import json
 import time
@@ -87,7 +87,7 @@ class TestCORSSecurity:
     """CORS defaults are no longer wildcard."""
 
     def test_cors_defaults_no_wildcard(self):
-        """Settings should not default to wildcard origin."""
+        """Настройки не должны по умолчанию разрешать origin `*`."""
         from app.core.config import Settings
         s = Settings(allowed_origins="")
         assert s.allowed_origins == ""
@@ -98,7 +98,9 @@ class TestSchedulerIsolation:
     """Each scheduler wrapper owns its own instance."""
 
     def test_schedulers_have_independent_instances(self):
-        """URLFetch, HistoryCleanup, and SessionAutoClose should not share a scheduler."""
+        """
+URLFetch, HistoryCleanup и SessionAutoClose не должны делить один планировщик.
+        """
         from app.modules.knowledge.scheduler import (
             URLFetchScheduler,
             HistoryCleanupScheduler,

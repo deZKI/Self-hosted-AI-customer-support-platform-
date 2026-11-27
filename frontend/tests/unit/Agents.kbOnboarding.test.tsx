@@ -159,7 +159,7 @@ function renderAgents(initialAgents: Agent[] = [activeAgent, deletedAgent]) {
 }
 
 /**
- * §15: the create form is no longer inline. It lives in a sheet that the `+`
+ * §15: the create form is больше не inline. It lives in a sheet that the `+`
  * in `page-actions` opens, so every create flow starts by opening that sheet.
  */
 async function openCreateSheet() {
@@ -215,7 +215,7 @@ describe("Agents knowledge-base chooser after creating an agent", () => {
 		expect(
 			within(modal).getByRole("button", { name: "agents.kbOnboardingSkip" }),
 		).toBeInTheDocument();
-		// The wizard's one-click init button is gone.
+		// The wizard's one-click init button убран.
 		expect(
 			within(modal).queryByRole("button", { name: "kb.initButton" }),
 		).not.toBeInTheDocument();
@@ -332,13 +332,13 @@ describe("Agents lifecycle actions", () => {
 		await screen.findByText("Active Agent");
 		await screen.findByText("Deleted Agent");
 
-		// R4 made the row itself the way in, so the header no longer keeps an
+		// R4 made the row itself вход, so the header больше не keeps an
 		// "open current agent" shortcut at all.
 		expect(
 			screen.queryByRole("button", { name: "agents.openCurrent" }),
 		).not.toBeInTheDocument();
 
-		// #29: the menu no longer carries `agents.open` — the row navigates.
+		// #29: the menu больше не carries `agents.open` — the row navigates.
 		fireEvent.click(screen.getByTestId("agent-actions-agt_active"));
 		const activeMenu = screen.getByTestId("agent-menu-agt_active");
 		expect(

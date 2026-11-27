@@ -6,7 +6,7 @@ import { api } from "../services/api";
 import type { EmbeddingProvider, KnowledgeBaseDetail } from "../services/api";
 import { Icon } from "./Icon";
 
-/** Default embedding model for each provider, used to prefill the form. */
+/** Дефолтная embedding-модель провайдера для префилла формы. */
 export const PROVIDER_DEFAULT_MODELS: Record<EmbeddingProvider, string> = {
 	jina: "jina-embeddings-v3",
 	siliconflow: "BAAI/bge-m3",
@@ -15,9 +15,8 @@ export const PROVIDER_DEFAULT_MODELS: Record<EmbeddingProvider, string> = {
 };
 
 /**
- * Values collected by the KB form. In `reset` mode `name`, `chunk_size` and
- * `chunk_overlap` are not rendered and keep their initial/default values; the
- * caller decides which fields to forward to the API.
+ * Значения формы БЗ. В режиме `reset` `name`, `chunk_size` и `chunk_overlap`
+ * не в UI и остаются дефолтными; что уйти в API — решает вызывающий код.
  */
 export interface KbFormValues {
 	name: string;
@@ -47,13 +46,11 @@ function isHttpUrl(value: string): boolean {
 }
 
 /**
- * Knowledge-base create / reset form.
+ * Форма создания / сброса БЗ.
  *
- * Restyle (spec §20): the dialog is the shared `.sheet` (header / body /
- * footer) over a `.sheet-backdrop`, and every control is a `.field` +
- * `.input` / `.select` / `.btn`. Behaviour — the local-provider rules, the
- * connection test, the validation order and the submitted payload — is
- * unchanged.
+ * Оболочка §20: `.sheet` (header/body/footer) на `.sheet-backdrop`, контролы —
+ * `.field` + `.input` / `.select` / `.btn`. Поведение (local provider, тест
+ * соединения, порядок валидации, payload) без изменений.
  */
 export default function KbFormModal({
 	mode,
@@ -93,8 +90,7 @@ export default function KbFormModal({
 
 	const isCreate = mode === "create";
 	const baseUrlRequired = provider === "custom";
-	// The bundled local provider needs neither an API key nor a base URL: the
-	// backend resolves both from its own settings.
+	// Локальный провайдер без ключа и base URL — оба из настроек бэкенда.
 	const isLocalProvider = provider === "local";
 	const errorMessage = formError ?? submitError ?? null;
 

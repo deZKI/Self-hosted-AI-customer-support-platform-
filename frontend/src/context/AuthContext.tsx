@@ -37,7 +37,7 @@ interface LoginResponseData {
 	admin: Admin;
 }
 
-/** All expected JWT claims plus room for extras from the backend. */
+/** Ожидаемые JWT-claims и запас под поля бэкенда. */
 export interface JwtPayload {
 	exp?: number;
 	sub?: string;
@@ -105,9 +105,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 		setIsLoading(false);
 	}, []);
 
-	// Refresh admin role from the backend on mount so that role changes
-	// (e.g. readonly → support migration, role downgrade) are reflected
-	// without requiring a re-login.
+	// Роль админа с бэкенда при монтировании — смена роли без повторного входа.
 	useEffect(() => {
 		if (!token || isTokenExpired(token)) {
 			return;
@@ -121,7 +119,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 					headers: { Authorization: `Bearer ${token}` },
 				});
 				if (!response.ok) {
-					// Token invalid or user deactivated — clear auth state.
+					// Невалидный токен или деактивация — сброс сессии.
 					logout();
 					return;
 				}
@@ -137,7 +135,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 					localStorage.setItem(ADMIN_STORAGE_KEY, JSON.stringify(updated));
 				}
 			} catch {
-				// Network error — keep existing cached admin, don't log out.
+				// Сеть недоступна — оставляем кэш админа, без logout.
 			}
 		};
 
@@ -174,11 +172,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 	}, [logout, token]);
 
 	/*
-	 * The backend owns the sentence (`get_locale_from_request` reads
-	 * `Accept-Language`), and fetch sends the *browser's* header by default, so a
-	 * user who switched the SPA to English still got Chinese error copy at
-	 * `/login` when their browser preferred zh. Declare the SPA's language
-	 * explicitly so the toggle actually decides.
+	 * Локаль ошибок — с бэкенда (`Accept-Language`). fetch по умолчанию шлёт
+	 * язык браузера: переключатель SPA не влиял. Явно передаём язык i18n.
 	 */
 	const localeHeaders = useCallback(
 		() => ({ "Accept-Language": i18n?.language || "ru-RU" }),

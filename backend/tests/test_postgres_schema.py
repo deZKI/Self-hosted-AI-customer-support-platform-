@@ -1,8 +1,7 @@
-"""PostgreSQL schema contracts previously covered by SQLite startup migrations.
+"""Контракты схемы PostgreSQL, раньше — в SQLite startup migrations.
 
-Those scripts upgraded old SQLite files in place. The application no longer
-ships that path: Alembic's initial revision is the schema. These tests check
-the invariants that still matter on an empty PostgreSQL database.
+Те скрипты апгрейдили SQLite на месте. Путь убран: схема — начальная ревизия
+Alembic. Тесты фиксируют инварианты на пустой PostgreSQL.
 """
 
 import asyncio

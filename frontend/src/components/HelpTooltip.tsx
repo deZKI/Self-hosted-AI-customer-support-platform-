@@ -13,20 +13,14 @@ interface HelpTooltipProps {
 }
 
 /**
- * HelpTooltip - 统一的帮助提示组件
+ * Единый компонент подсказки («?» рядом с меткой).
  *
- * 特点：
- * - 简洁的问号图标，无底色
- * - 点击/悬停显示详细说明
- * - 支持多段内容展示
- * - 使用Portal渲染，避免被父容器裁剪
- * - 自动边界检测和位置调整
+ * Почему Portal: иначе родитель с overflow:hidden обрезает панель.
+ * Почему автосдвиг позиции: иначе у края viewport подсказка уходит за экран.
  *
- * Restyle (spec §20): the trigger is the shared `.btn .btn-icon` (44px tap
- * target on mobile, per the `iconButtonStyle` idiom) and the floating panel is
- * a popover layer on tokens. Portal rendering, the hover/click/focus
- * behaviour, Escape/blur dismissal and the viewport boundary detection are
- * unchanged.
+ * Restyle (spec §20): триггер — общий `.btn .btn-icon` (на мобиле tap-target
+ * 44px через `iconButtonStyle`), панель — popover на токенах. Portal,
+ * hover/click/focus, Escape/blur и детект границ viewport не менялись.
  */
 export default function HelpTooltip({
   title,
@@ -45,26 +39,25 @@ export default function HelpTooltip({
 
   const contentArray = Array.isArray(content) ? content : [content];
 
-  // 计算tooltip位置
+  // Считаем позицию панели относительно триггера и свободного места у краёв.
   const calculatePosition = useCallback(() => {
     if (!triggerRef.current) return;
 
     const triggerRect = triggerRef.current.getBoundingClientRect();
     const tooltipWidth = 320; // minWidth + padding
-    const tooltipHeight = 150; // 估计高度
+    const tooltipHeight = 150; // оценка высоты до измерения DOM
     const gap = 8;
-    const padding = 16; // 视口边距
+    const padding = 16; // отступ от края viewport
 
     let newPosition = position;
     let style: React.CSSProperties = {};
 
-    // 检查各方向空间是否足够
     const spaceTop = triggerRect.top - padding;
     const spaceBottom = window.innerHeight - triggerRect.bottom - padding;
     const spaceLeft = triggerRect.left - padding;
     const spaceRight = window.innerWidth - triggerRect.right - padding;
 
-    // 根据空间自动调整位置
+    // Если выбранная сторона не влезает, а противоположная влезает — зеркалим.
     if (position === 'top' && spaceTop < tooltipHeight && spaceBottom > tooltipHeight) {
       newPosition = 'bottom';
     } else if (position === 'bottom' && spaceBottom < tooltipHeight && spaceTop > tooltipHeight) {
@@ -77,7 +70,6 @@ export default function HelpTooltip({
 
     setAdjustedPosition(newPosition);
 
-    // 计算最终位置
     switch (newPosition) {
       case 'top':
         style = {
@@ -109,7 +101,7 @@ export default function HelpTooltip({
         break;
     }
 
-    // 确保不超出视口边界
+    // Прижимаем к padding, если координата ушла за левый/верхний край.
     const finalLeft = style.left as number;
     const finalTop = style.top as number;
 
@@ -127,14 +119,13 @@ export default function HelpTooltip({
     setMounted(true);
   }, []);
 
-  // 显示时计算位置
   useEffect(() => {
     if (isVisible) {
       calculatePosition();
     }
   }, [isVisible, calculatePosition]);
 
-  // Escape / blur dismissal
+  // Escape закрывает панель (как blur у триггера).
   useEffect(() => {
     if (!isVisible) return;
 
@@ -149,13 +140,12 @@ export default function HelpTooltip({
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [isVisible]);
 
-  // 窗口大小变化时重新计算 - 使用 ref 避免频繁重新注册
+  // Resize/scroll: пересчёт без зависимости от calculatePosition,
+  // чтобы не переподписываться на каждое изменение колбэка.
   useEffect(() => {
     if (!isVisible) return;
 
-    // 使用 ref 保存回调，避免依赖问题
     const handleResize = () => {
-      // 直接调用计算逻辑，而不是依赖 calculatePosition
       if (!tooltipRef.current || !triggerRef.current) return;
 
       const triggerRect = triggerRef.current.getBoundingClientRect();
@@ -166,7 +156,6 @@ export default function HelpTooltip({
         maxWidth: `${tooltipWidth}px`,
       };
 
-      // 简化的位置计算逻辑
       switch (position) {
         case 'top':
           style.left = triggerRect.left + triggerRect.width / 2;
@@ -193,7 +182,6 @@ export default function HelpTooltip({
       setTooltipStyle(style);
     };
 
-    // 初始计算
     handleResize();
 
     window.addEventListener('resize', handleResize);
@@ -203,9 +191,9 @@ export default function HelpTooltip({
       window.removeEventListener('resize', handleResize);
       window.removeEventListener('scroll', handleResize, true);
     };
-  }, [isVisible, position]); // 只依赖 isVisible 和 position
+  }, [isVisible, position]);
 
-  // 点击外部关闭
+  // Клик вне панели и триггера — закрыть.
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
       if (
@@ -224,9 +212,8 @@ export default function HelpTooltip({
   }, [isVisible]);
 
   /**
-   * Trigger size steps. The glyph stays inline with the label it annotates,
-   * while the button itself is a 32px box on desktop and a >= 44px tap target
-   * on mobile (`iconButtonStyle`, the mobileLayout idiom).
+   * Ступени размера триггера. Глиф остаётся inline с меткой, а кнопка —
+   * 32px на десктопе и ≥44px tap-target на мобиле (`iconButtonStyle`).
    */
   const sizeStyles = {
     xs: { width: '20px', minWidth: '20px', height: '20px', minHeight: '20px', fontSize: 'var(--text-xs)' },
@@ -314,10 +301,8 @@ export default function HelpTooltip({
         animation: 'tooltipFadeIn 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
       }}
     >
-      {/* 小箭头 */}
       <div style={getArrowStyles()} aria-hidden="true" />
 
-      {/* 标题 */}
       <div
         style={{
           display: 'flex',
@@ -345,7 +330,6 @@ export default function HelpTooltip({
         {title}
       </div>
 
-      {/* 内容 */}
       <div
         style={{
           fontSize: 'var(--text-xs)',

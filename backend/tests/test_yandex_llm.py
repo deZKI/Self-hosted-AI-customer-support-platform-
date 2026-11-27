@@ -1,4 +1,4 @@
-"""YandexProvider + factory tests (mock HTTP, no real API keys)."""
+"""Тесты YandexProvider и фабрики (HTTP-заглушки, без реальных API-ключей)."""
 
 from __future__ import annotations
 

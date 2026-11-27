@@ -1,17 +1,6 @@
-"""#72 follow-up — the lead inbox is agent-scoped for members.
-
-The #72 inbox was workspace-wide, so an `admin`/`support` member of agent A
-could read agent B's leads in the same workspace by curl alone. These tests pin
-the `list_sessions` contract onto the leads surface:
-
-* `?agent_id=` goes through `require_agent_for_admin` — a stranger answers 403,
-  and a super_admin from another workspace answers 403 as well;
-* a member with no `agent_id` sees only their own agents' leads, and a member
-  with no membership sees an empty inbox, never the whole workspace;
-* a lead on somebody else's agent answers the same 404 an unknown id gets, so
-  ids stay non-enumerable and the row stays untouched;
-* the super_admin roll-up is unchanged.
+"""#72 — inbox лидов по агенту для members.
 """
+
 
 import pytest
 from sqlalchemy import delete, select
@@ -151,7 +140,7 @@ async def test_member_cannot_touch_a_lead_of_a_foreign_agent(
     )
     assert patched.status_code == 404, patched.text
     assert patched.json()["detail"] == "Lead not found"
-    # The refused write changed nothing.
+    # Отклонённая запись ничего не изменила.
     assert await _contacted(foreign_lead["id"]) is False
 
     fetched = await support_client.get(f"/api/v1/admin/leads/{foreign_lead['id']}")
@@ -177,7 +166,7 @@ async def test_member_can_toggle_own_agents_lead(
 async def test_super_admin_still_sees_the_workspace_roll_up(
     client, public_client, support_client, setup_test_db
 ):
-    """The #72 behaviour a super_admin already had, unchanged."""
+    """Поведение #72 для super_admin без изменений."""
     agent_a = await _create_agent(client, "Agent A")
     agent_b = await _create_agent(client, "Agent B")
     await _create_lead(public_client, agent_a, name="A Visitor")

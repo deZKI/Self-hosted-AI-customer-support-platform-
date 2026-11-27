@@ -1,4 +1,4 @@
-"""SSRF checks for operator-supplied LLM base URLs."""
+"""SSRF-проверки для LLM base URL от оператора."""
 
 from __future__ import annotations
 
@@ -43,7 +43,7 @@ def _is_unsafe_ip(host: str) -> bool:
 
 
 def validate_llm_base_url(url: str) -> tuple[bool, str]:
-    """Validate that an LLM base URL is safe to call with Authorization.
+    """Проверить, что LLM base URL безопасен для вызова с Authorization.
 
     Always rejects empty URLs, non-http(s) schemes, embedded credentials,
     cloud metadata hosts and bare IP literals. Private / loopback hosts are

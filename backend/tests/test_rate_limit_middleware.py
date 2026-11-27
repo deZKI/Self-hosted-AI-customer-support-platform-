@@ -148,7 +148,7 @@ def test_apply_cors_headers_echoes_allowed_origin(monkeypatch):
 
 
 def test_apply_cors_headers_no_origin(monkeypatch):
-    """Missing Origin header should not get wildcard CORS."""
+    """Без Origin не должно быть wildcard CORS."""
     monkeypatch.setattr("app.middleware.rate_limit.settings.cors_allow_null_origin", False)
     response = JSONResponse(status_code=429, content={"detail": "rate limited"})
 

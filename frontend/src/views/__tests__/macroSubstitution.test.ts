@@ -1,15 +1,12 @@
 // @vitest-environment jsdom
 /**
- * #74 — the substitution helper, pinned directly.
+ * #74 — хелпер подстановки, прямой тест контракта:
  *
- * The picker test covers the rendered path; this file pins the pure contract so
- * a regression is reported by name rather than through the DOM:
- *
- *  1. every known variable resolves, and unknown text passes through;
- *  2. `{{x | fallback}}` renders the fallback when `x` is missing OR empty;
- *  3. a missing value without a fallback stays the literal `{{x}}`;
- *  4. the fallback half is kept verbatim (spaces trimmed, pipes inside it kept);
- *  5. whitespace inside the braces is irrelevant.
+ *  1. известные переменные подставляются, прочий текст без изменений;
+ *  2. `{{x | fallback}}` — fallback при пустом/отсутствующем `x`;
+ *  3. без fallback остаётся литерал `{{x}}`;
+ *  4. fallback дословно (trim пробелов, `|` внутри сохраняем);
+ *  5. пробелы внутри `{}` не важны.
  */
 import { describe, expect, it } from "vitest";
 import {
@@ -76,9 +73,7 @@ describe("#74 substituteMacroVariables", () => {
 	});
 
 	it("mirrors the API caps", () => {
-		// The console prints these numbers and caps its inputs with them; they
-		// must stay equal to MACRO_NAME_MAX_LENGTH / MACRO_BODY_MAX_LENGTH in
-		// backend/api/v1/schemas.py.
+		// Лимиты совпадают с `MACRO_*_MAX_LENGTH` в backend/api/v1/schemas.py.
 		expect(MACRO_NAME_MAX_LENGTH).toBe(200);
 		expect(MACRO_BODY_MAX_LENGTH).toBe(2500);
 	});

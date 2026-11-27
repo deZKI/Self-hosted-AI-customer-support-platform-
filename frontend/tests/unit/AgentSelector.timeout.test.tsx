@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * Admin UI lane — the agent selector's loading-timeout copy.
+ * Лейн админского UI — the agent selector's loading-timeout copy.
  *
  * The view is in the `common` namespace and called `t('common.loadingTimeout')`,
  * a path that does not exist in the catalog: the copy lives at
@@ -54,8 +54,8 @@ describe("AgentSelector loading timeout", () => {
 			</MemoryRouter>,
 		);
 
-		// The unit suite leaves react-i18next uninitialised, so `t` echoes the key
-		// verbatim: the assertion is on the key the view asks for.
+		// В unit-сьюте react-i18next не инициализирован, so `t` echoes the key
+		// verbatim: assert на ключ, который запрашивает view.
 		await act(async () => {
 			await vi.advanceTimersByTimeAsync(10_000);
 		});

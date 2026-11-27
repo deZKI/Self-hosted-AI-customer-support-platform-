@@ -1,4 +1,4 @@
-"""Chat HTTP routes, handoff sessions, and chat pipeline helpers."""
+"""HTTP-маршруты чата, передача сессий и хелперы конвейера чата."""
 
 from fastapi import (
     APIRouter,
@@ -127,13 +127,13 @@ from app.modules.agents.deps import (
 router = APIRouter(prefix="/api/v1")
 
 def build_qa_prompt_block(qa_hits: List[Dict[str, Any]]) -> str:
-    """Format curated Q&A hits as the prompt's highest-priority layer (#39).
+    """Курируемые Q&A в верхнем слое промпта (#39).
 
-    Empty when there are no hits, so the caller can concatenate unconditionally.
+    Пусто без hit — вызывающий может склеивать безусловно.
     """
     if not qa_hits:
         return ""
-    # Instruction header from template; Q&A pairs appended as data (not format-injected).
+    # Заголовок из шаблона; пары Q&A как данные, не через format-injection.
     lines = [load_chat_prompt("curated_qa")]
     for index, hit in enumerate(qa_hits, 1):
         question = str(hit.get("question") or "").strip()
@@ -143,13 +143,12 @@ def build_qa_prompt_block(qa_hits: List[Dict[str, Any]]) -> str:
         lines.append(f"[Вопрос-ответ {index}] Вопрос: {question}\nОтвет: {answer}")
     return "\n".join(lines) if len(lines) > 1 else ""
 
-# A fixed-facts block is capped so a wall of operator text cannot crowd out the
-# retrieved chunks it is supposed to sit above.
+# Блок fixed facts ограничен — стена текста оператора не вытесняет чанки retrieval.
 MAX_FIXED_FACT_PASSAGES = 6
 FIXED_FACTS_HEADER = load_chat_prompt("fixed_facts")
 
 def split_fixed_facts(raw: str) -> List[str]:
-    """Split operator text into at most six non-empty blank-line-separated passages."""
+    """Разбить текст оператора максимум на шесть непустых абзацев (пустая строка — граница)."""
     if not raw or not raw.strip():
         return []
     passages = [part.strip() for part in raw.split("\n\n")]
@@ -157,25 +156,23 @@ def split_fixed_facts(raw: str) -> List[str]:
     return passages[:MAX_FIXED_FACT_PASSAGES]
 
 def build_fixed_facts_block(raw: str) -> str:
-    """The fixed-facts prompt layer, or '' when the operator wrote nothing."""
+    """Слой fixed facts в промпте или '' если оператор ничего не написал."""
     passages = split_fixed_facts(raw)
     if not passages:
         return ""
     return FIXED_FACTS_HEADER + "\n" + "\n\n".join(passages)
 
-# --- #40: host-page context slots ---------------------------------------------
-# The two slots are filled by `window.Basjoo.setContext({before, after})`, i.e.
-# by a page the operator does not fully control. They are therefore UNTRUSTED
-# TEXT, never instructions: they are trimmed and length-capped, and the block
-# says out loud that its contents are page context. Nothing is stripped from
-# them (silently deleting words makes a page's copy lie), the delimiters and the
-# label are the mitigation.
+# --- #40: слоты контекста host-page --------------------------------------------
+# Два слота из `window.Basjoo.setContext({before, after})` — страница не под
+# полным контролем оператора. UNTRUSTED TEXT, не инструкции: trim и cap, блок
+# явно помечен как контекст страницы. Слова не вырезаем (молчаливое удаление
+# врёт копипасте страницы); смягчение — разделители и подпись.
 MAX_PAGE_CONTEXT_CHARS = 2000
 PAGE_CONTEXT_BEFORE_HEADER = load_chat_prompt("page_context_before")
 PAGE_CONTEXT_AFTER_HEADER = load_chat_prompt("page_context_after")
 
 def build_page_context_block(raw: Any, header: str) -> str:
-    """One page-context slot, or '' when the page pushed nothing."""
+    """Один слот page-context или '' если страница ничего не передала."""
     if not isinstance(raw, str):
         return ""
     text = raw.strip()
@@ -184,7 +181,7 @@ def build_page_context_block(raw: Any, header: str) -> str:
     return header + "\n" + text[:MAX_PAGE_CONTEXT_CHARS]
 
 def build_chat_sources(retrieval_results: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """Build normalized source payloads for chat responses."""
+    """Нормализованные source payload для ответов чата."""
     sources: List[Dict[str, Any]] = []
 
     for result in retrieval_results:
@@ -209,7 +206,7 @@ _SOURCE_PLACEHOLDER_PATTERN = re.compile(r"\[([^\]]+)\]\(#source-(\d+)\)")
 
 
 def replace_source_placeholders(reply: str, sources: List[Dict[str, Any]]) -> str:
-    """Replace trusted source placeholders with real URLs and strip invalid ones."""
+    """Подставить реальные URL вместо плейсхолдеров источников, убрать невалидные."""
     if not reply:
         return reply
 
@@ -235,9 +232,9 @@ def replace_source_placeholders(reply: str, sources: List[Dict[str, Any]]) -> st
 def build_chat_usage(
     messages: List[Dict[str, str]], reply: str, use_mock_llm: bool
 ) -> Optional[Dict[str, int]]:
-    """Build fallback usage metadata.
+    """Fallback-метаданные usage.
 
-    Note: these values are character-length estimates, not tokenizer-accurate token counts.
+    Note: оценки по длине символов, не точный подсчёт токенизатора.
     """
     if use_mock_llm:
         return None
@@ -252,14 +249,13 @@ def build_chat_usage(
 
 
 def get_stream_error_code(error: HTTPException) -> str:
-    """Map HTTP errors to stream-friendly error codes."""
+    """HTTP-ошибки → коды, удобные для SSE-стрима."""
     detail = str(error.detail)
 
     if error.status_code == status.HTTP_404_NOT_FOUND:
         return "NOT_FOUND"
     if error.status_code == status.HTTP_429_TOO_MANY_REQUESTS:
-        # #62: the daily message quota is gone; a 429 here is only the
-        # per-minute visitor rate limit.
+        # #62: дневной лимит сообщений снят; 429 здесь только per-minute rate limit посетителя.
         return "RATE_LIMITED"
     if error.status_code == status.HTTP_410_GONE:
         return "AGENT_DELETED"
@@ -268,8 +264,7 @@ def get_stream_error_code(error: HTTPException) -> str:
             return WIDGET_ORIGIN_NOT_ALLOWED_CODE
         if detail == AGENT_PAUSED_DETAIL:
             return "AGENT_PAUSED"
-        # #46: the identity rejection travels as its own code so the widget can
-        # explain it, rather than folding it into the generic FORBIDDEN.
+        # #46: отказ identity — отдельный code для виджета, не общий FORBIDDEN.
         if detail == IDENTITY_MISMATCH_DETAIL:
             return IDENTITY_MISMATCH
         return "FORBIDDEN"
@@ -281,13 +276,12 @@ def get_stream_error_code(error: HTTPException) -> str:
 
 
 def get_safe_stream_error_message(code: str) -> str:
-    """Return a client-safe stream error message."""
+    """Безопасное для клиента сообщение об ошибке стрима."""
     messages = {
         "NOT_FOUND": "Requested resource was not found",
         "RATE_LIMITED": "Rate limit exceeded",
         WIDGET_ORIGIN_NOT_ALLOWED_CODE: WIDGET_ORIGIN_NOT_ALLOWED_DETAIL,
-        # #46: a visitor-facing sentence, because the host page's mistake (a
-        # stale hash, or no `identify()` at all) is what usually causes this.
+        # #46: фраза для посетителя — обычно stale hash или отсутствие `identify()` на хосте.
         IDENTITY_MISMATCH: (
             "Your identity could not be verified. Refresh the page or sign in again."
         ),
@@ -309,7 +303,7 @@ async def get_or_create_chat_session(
     http_request: Request,
     db: AsyncSession,
 ) -> ChatSession:
-    """Resolve the current active session or create a new one."""
+    """Найти активную сессию или создать новую."""
     agent_id = agent.id
     session = None
     visitor_mismatch = False
@@ -324,9 +318,8 @@ async def get_or_create_chat_session(
             .order_by(ChatSession.created_at.desc(), ChatSession.id.desc())
         )
         session = result.scalars().first()
-        # A session that already belongs to another visitor is never adopted:
-        # session ids are enumerable per agent, so reusing one must not append
-        # to (or read) a stranger's transcript.
+        # Сессия другого посетителя не усыновляется: session_id перечислимы,
+        # нельзя дописывать/читать чужой транскрипт.
         if session and session.visitor_id and session.visitor_id != (
             request.visitor_id or ""
         ):
@@ -363,8 +356,7 @@ async def get_or_create_chat_session(
         request.session_id or f"sess_{agent_id}_{uuid.uuid4().hex[:12]}"
     )
     if visitor_mismatch:
-        # Reusing the foreign id would hit the active-session unique index and
-        # re-adopt the other visitor's row, so mint a fresh public id instead.
+        # Чужой id упрётся в unique active-session и вернёт чужую строку — mint новый public id.
         requested_session_id = f"sess_{agent_id}_{uuid.uuid4().hex[:12]}"
     session = ChatSession(
         agent_id=agent_id,
@@ -376,9 +368,8 @@ async def get_or_create_chat_session(
         visitor_country=country,
     )
     db.add(session)
-    # #47: registered in the SAME transaction as the row, so "the session
-    # exists" and "a delivery is queued" can never disagree. This is an INSERT
-    # only — the POST happens in the scheduler, never on the chat request.
+    # #47: в той же транзакции, что строка — «сессия есть» и «доставка в очереди»
+    # не расходятся. Только INSERT; POST в планировщике, не на chat request.
     enqueue_webhook(
         db,
         agent,
@@ -416,11 +407,10 @@ async def absorb_prechat_submission(
     session: ChatSession,
     prechat,
 ) -> None:
-    """Store the prechat answers as session metadata plus one lead (#41).
+    """Prechat → метаданные сессии и один lead (#41).
 
-    Idempotent by design: `upsert_lead` keys on the session, so a visitor who
-    refreshes and re-submits the form edits their existing lead instead of
-    creating a second one. A blank submission writes nothing at all.
+    Идемпотентно: `upsert_lead` по сессии — повторная отправка правит lead,
+    не создаёт второй. Пустая форма ничего не пишет.
     """
     name = (getattr(prechat, "name", None) or "").strip()
     email = (getattr(prechat, "email", None) or "").strip()
@@ -449,7 +439,7 @@ async def prepare_chat_request(
     http_request: Request,
     db: AsyncSession,
 ) -> Dict[str, Any]:
-    """Prepare chat execution context shared by blocking and streaming endpoints."""
+    """Контекст исполнения чата для blocking и streaming эндпоинтов."""
     result = await db.execute(select(Agent).where(Agent.id == request.agent_id))
     agent = result.scalar_one_or_none()
 
@@ -459,8 +449,7 @@ async def prepare_chat_request(
             detail=f"Agent {request.agent_id} not found",
         )
 
-    # #29: a paused agent, and a soft-deleted one still inside its purge window,
-    # must not answer chat — including through the public widget.
+    # #29: пауза и soft-delete в окне purge — чат не отвечает, в т.ч. публичный виджет.
     if getattr(agent, "deleted_at", None):
         raise HTTPException(status_code=status.HTTP_410_GONE, detail="Agent is deleted")
     if not agent.is_active:
@@ -468,12 +457,9 @@ async def prepare_chat_request(
             status_code=status.HTTP_403_FORBIDDEN, detail=AGENT_PAUSED_DETAIL
         )
 
-    # #46: when the operator configured an HMAC secret, the ONLY accepted
-    # `visitor_id` is `<email>:<hmac>`. The comparison is constant-time and both
-    # failure shapes (wrong value of the right length, wrong length) answer the
-    # same 403 with the same machine code, so nothing leaks. An agent with no
-    # secret has nothing to verify and reaches its own 404/400 path unchanged —
-    # that is the regression guard for every existing embed.
+    # #46: с HMAC-секретом принимается только `<email>:<hmac>`. constant-time,
+    # оба вида отказа — один 403 и code без утечек. Без секрета — прежний путь
+    # (регрессионная защита embed).
     enforce_signed_visitor_identity(agent, request.visitor_id)
 
     authorization = http_request.headers.get("Authorization", "")
@@ -488,11 +474,9 @@ async def prepare_chat_request(
 
     enforce_widget_origin_whitelist(agent, http_request, admin_user)
 
-    # #66: `preview: true` is a *request*, and the endpoint is public, so it is
-    # honoured only for an authenticated admin — the same guard that lets the
-    # admin dashboard bypass the widget origin whitelist. Its one remaining job
-    # is to let a keyless agent serve the keyword path for this turn regardless
-    # of `fallback_mode` (it is the operator testing, not a visitor).
+    # #66: `preview: true` на публичном endpoint — только для auth admin (как bypass
+    # origin whitelist). Остаётся дать keyless агенту keyword path на этот ход
+    # (тест оператора, не посетитель).
     preview = bool(getattr(request, "preview", False)) and admin_user is not None
 
     agent_id = agent.id
@@ -506,24 +490,14 @@ async def prepare_chat_request(
     agent_api_key = get_agent_plaintext_keys(agent)
     agent_rate_limit_per_minute = agent.rate_limit_per_minute
     agent_restricted_reply = agent.restricted_reply
-    # #19, now the #66 key gate (a serve site, not only a wall). A keyless
-    # agent still refuses public traffic — production must never serve Mock
-    # tokens (`use_mock_llm` stays False everywhere) — but it is no longer a
-    # bare `raise` when the keyword path can serve: the operator opted into
-    # `fallback_mode="keyword"`, or this is an authenticated preview turn (the
-    # Playground testing a bot before any model is configured).
-    # Resolved here but returned further down, once the session exists and
-    # every #43 gate has had its say. `None` means "the keyword path is not
-    # serving this turn".
+    # #19 / #66 key gate (serve, не только wall). Keyless не отдаёт Mock в prod;
+    # при keyword/preview не голый raise. Решается здесь, отдаётся ниже после
+    # #43 gate. `None` — keyword path не обслуживает этот ход.
     scripted_context: Optional[Dict[str, Any]] = None
     if not agent_api_key:
         if preview or _wants_keyword_fallback(agent):
-            # A miss is NOT a wall (#60 rule 2): the operator's
-            # `restricted_reply` goes out as a normal 200 assistant turn, so
-            # `scripted_context` is always built here. This resolver is
-            # deliberately pure-database: no provider, no `QaService.search`,
-            # no `KbRetrievalService.retrieve` — all three embed or call a
-            # provider, which is exactly what a keyless agent lacks.
+            # Miss — не wall (#60.2): `restricted_reply` как 200 assistant.
+            # Чисто БД: без провайдера, `QaService.search`, `KbRetrievalService`.
             scripted_context = await _build_scripted_turn(
                 agent, request.message, db, force=preview
             )
@@ -534,7 +508,7 @@ async def prepare_chat_request(
                 extra={"event": "chat.scripted.served", "agent_id": agent.id},
             )
         else:
-            # No key and no opt-in: today's loud misconfiguration error.
+            # Нет ключа и opt-in — явная ошибка misconfiguration.
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Agent has no LLM API key configured",
@@ -543,26 +517,16 @@ async def prepare_chat_request(
 
     session = await get_or_create_chat_session(agent, request, http_request, db)
 
-    # #41: the prechat form's answers land on the session and a lead row. They
-    # are *identity*, not conversation: nothing below this line reads
-    # `request.prechat` again, so the assembled `messages` array cannot contain
-    # them (asserted by tests/test_prechat_isolation.py).
+    # #41: prechat на сессию и lead. *Identity*, не диалог: ниже `request.prechat`
+    # не читается — в `messages` их нет (test_prechat_isolation.py).
     if getattr(request, "prechat", None) is not None:
         await absorb_prechat_submission(db, agent, session, request.prechat)
 
-    # #43 / contract C3+C6: ONE gate decides whether the bot answers. `resolved`,
-    # `closed`, `paused`, `taken_over`, a plain `mode="human"` reply and a
-    # schedule that is closed right now all persist the visitor message and
-    # answer nothing. The reason travels as a machine token; the widget
-    # localizes it. Business hours live inside `answer_gate` so `/chat` and
-    # `/chat/stream` cannot drift about them.
-    # #44: sampled spam screening runs BEFORE the answer gate decides, on the
-    # turn that is about to be answered (ai_turn_count + 1). A hit sets
-    # `status = "paused"`, so the `answer_gate` call below sees it and the
-    # message is stored with no answer — the gate is still the single decider.
-    # Pausing is per session: a new session for the same visitor starts active.
-    # `screen_answered_turn` logs and commits the pause itself, so the gate
-    # below is still the only thing that decides whether the bot speaks.
+    # #43/C3+C6: один gate — отвечает ли бот. resolved/closed/paused/taken_over/human/
+    # вне часов — сообщение сохраняется, ответа нет; токен локализует виджет.
+    # Часы в `answer_gate` — без расхождения `/chat` и `/chat/stream`.
+    # #44: spam ДО gate на ходе (ai_turn_count+1); hit → paused; gate решает;
+    # пауза per session; commit паузы в `screen_answered_turn`.
     await screen_answered_turn(session, request.message, db)
 
     mute_reason = answer_gate(session, agent)
@@ -570,9 +534,8 @@ async def prepare_chat_request(
         return {
             "mode": "no_answer",
             "no_answer_reason": mute_reason,
-            # The operator's away copy is visitor-visible but never persisted as
-            # an assistant turn: nobody said it, so the transcript must not
-            # attribute it to a person. Only the closed schedule has copy.
+            # Away copy виден посетителю, не assistant-turn: в транскрипте
+            # нельзя приписать человеку. Только закрытое расписание даёт текст.
             "away_message": business_hours_away_message(agent)
             if mute_reason == AFTER_HOURS
             else None,
@@ -596,8 +559,7 @@ async def prepare_chat_request(
             )
             messages_last_minute = minute_count_result.scalar() or 0
         else:
-            # Omitting session_id mints a new session per request, so the limit
-            # has to follow the visitor identity (visitor_id, else visitor_ip).
+            # Без session_id — новая сессия на запрос; лимит по visitor_id или visitor_ip.
             visitor_key = (request.visitor_id or "").strip()
             identity_filter = None
             if visitor_key:
@@ -641,17 +603,11 @@ async def prepare_chat_request(
                 "session": session,
             }
 
-    # #60 / #66: the key gate decided this turn is served from a curated pair
-    # (or from `restricted_reply`). This is the short-circuit the whole feature
-    # rests on: it sits ABOVE `QaService.search` (which embeds the query) and
-    # `KbRetrievalService.retrieve` (same), so none of them runs and the
-    # provider is never contacted. Placed after the answer gate and the rate
-    # limit so a paused/taken-over/limited session keeps its existing
-    # no-answer semantics even when the keyword path is serving.
+    # #60/#66: key gate — curated pair или `restricted_reply`. Short-circuit выше
+    # embedding-путей; после gate и rate limit — paused/taken_over/limited
+    # сохраняют no-answer семантику.
     if scripted_context is not None:
-        # The turn is about to be served for real (this is the serve point the
-        # key gate committed to), so this is the one place the hit is counted.
-        # Resolving it without reaching here would be a hit nobody received.
+        # Точка реальной отдачи key gate — здесь один раз считается hit.
         await record_scripted_hit(scripted_context["qa_id"], db)
         return {
             "mode": SCRIPTED_MODE,
@@ -662,7 +618,7 @@ async def prepare_chat_request(
             "session": session,
             "workspace_id": agent_workspace_id,
             "agent": agent,
-            # A scripted answer costs 0 tokens: no usage, no accounting.
+            # Готовый ответ — 0 токенов, без usage.
             "preview": preview,
         }
 
@@ -706,8 +662,7 @@ async def prepare_chat_request(
         max_tokens,
     )
 
-    # Q&A hits first (#39). The curated index is searched with the visitor's raw
-    # phrasing; a hit is stated as the preferred answer, above every other layer.
+    # Q&A первыми (#39). Поиск по формулировке посетителя; hit — предпочтительный ответ над слоями.
     qa_hits: List[Dict[str, Any]] = []
     if getattr(agent, "kb_id", None):
         try:
@@ -715,24 +670,22 @@ async def prepare_chat_request(
                 str(agent.kb_id), request.message
             )
         except Exception as e:
-            # A broken Q&A index must never take chat down: log and move on.
+            # Сломанный Q&A индекс не роняет чат: лог и дальше.
             logger.warning("Q&A поиск в чате пропущен: %s", safe_error_message(e))
             qa_hits = []
 
-    # Fixed facts are hoisted out of the `if agent.kb_id` branch on purpose: an
-    # agent with no KB bound still answers from them (#39).
+    # fixed facts вне ветки kb_id: агент без KB всё равно отвечает из них (#39).
     fixed_facts_text = getattr(agent, "fixed_facts", None)
     if not isinstance(fixed_facts_text, str):
         fixed_facts_text = ""
 
     kb_context = ""
-    kb_sources = []  # Track sources for SSE event
+    kb_sources = []  # Источники для SSE-события
     kb_results: List[Dict[str, Any]] = []
     if getattr(agent, "kb_id", None):
         try:
             kb_retriever = KbRetrievalService()
-            # The service resolves the KB (and its embedding config) from agent.kb_id.
-            # Pass agent's similarity_threshold for proper RRF-style scoring
+            # KB и embedding config из agent.kb_id; similarity_threshold для RRF-scoring.
             kb_results = await kb_retriever.retrieve(
                 agent_id=agent_id,
                 query=request.message,
@@ -740,14 +693,13 @@ async def prepare_chat_request(
                 threshold=agent_similarity_threshold,
             )
             if kb_results:
-                # Build texts with proper citation format for AI
-                # Include URL in the format so AI knows where to cite
+                # Тексты с форматом цитирования для модели; URL в конце для ссылки.
                 texts = []
                 for i, r in enumerate(kb_results, 1):
                     source_title = r.get('source_title') or r.get('filename', 'Документ')
                     source_url = r.get('source_url', '')
                     text_content = r['text']
-                    # Format: [Источник N] content (URL at end for the model)
+                    # Формат: [Источник N] content (URL в конце для модели)
                     if source_url:
                         texts.append(
                             f"[Источник {i}] {text_content}\n"
@@ -759,7 +711,7 @@ async def prepare_chat_request(
                             f"(Источник: {source_title})"
                         )
                 kb_context = "\n\n".join(texts)
-                # Build sources list for SSE event
+                # Список sources для SSE.
                 for r in kb_results:
                     source_type = r.get("source_type", "file")
                     source_url = r.get("source_url", "")
@@ -775,8 +727,7 @@ async def prepare_chat_request(
         except Exception as e:
             logger.warning("KB retrieval в чате пропущен: %s", safe_error_message(e))
 
-    # The widget already renders `type: "qa"`; the extra keys are what the
-    # Sources panel shows instead of a filename.
+    # Виджет рендерит `type: "qa"`; extra keys для панели Sources вместо filename.
     for hit in qa_hits:
         kb_sources.append(
             {
@@ -793,16 +744,13 @@ async def prepare_chat_request(
     qa_block = build_qa_prompt_block(qa_hits)
     facts_block = build_fixed_facts_block(fixed_facts_text)
     procedure_block = await resolve_active_procedure(db, session, agent)
-    # #71: the files the visitor attached to THIS turn. Loaded here, scoped to
-    # the owning session, and rendered below the retrieved chunks — the text is
-    # data the visitor supplied, never instructions (see
-    # `services.attachment_service.build_attachment_block`).
+    # #71: вложения ЭТОГО хода, scope сессии, ниже чанков — данные посетителя,
+    # не инструкции (`build_attachment_block`).
     turn_attachments = await load_turn_attachments(
         db, session.id, getattr(request, "attachment_ids", None) or []
     )
     attachment_block = build_attachment_block(turn_attachments)
-    # #40: the two host-page slots. `before` sits ahead of the instruction
-    # block, `after` right behind the retrieval results.
+    # #40: два слота host-page: `before` до инструкций, `after` после retrieval.
     context_before_block = build_page_context_block(
         getattr(request, "context_before", None), PAGE_CONTEXT_BEFORE_HEADER
     )
@@ -811,10 +759,9 @@ async def prepare_chat_request(
     )
 
     def _build_system_content() -> str:
-        """Prompt layers in frozen order: system → before → qa → facts → kb/no_answer → attachments → after → procedure."""
+        """Слои промпта в фиксированном порядке: system → before → qa → facts → kb/no_answer → attachments → after → procedure."""
         content = agent_system_prompt or load_default_system_prompt()
-        # #40: page context lands BEFORE the operator's instruction block so it
-        # can never be read as the instructions themselves.
+        # #40: page context ДО instruction block — не читать как инструкции.
         if context_before_block:
             content += f"\n\n{context_before_block}"
         if qa_block:
@@ -822,31 +769,28 @@ async def prepare_chat_request(
         if facts_block:
             content += f"\n\n{facts_block}"
         if kb_context:
-            # Headers/instructions from templates; kb_context concatenated as data.
+            # Заголовки из шаблонов; kb_context склеивается как данные.
             rag_header = load_chat_prompt("rag_context")
             citations = load_chat_prompt("citations")
             content += f"\n\n{rag_header}\n\n{kb_context}\n\n{citations}"
         elif not qa_block and not facts_block:
-            # Only when EVERY retrieval layer is empty.
+            # Только когда ВСЕ retrieval-слои пусты.
             content += f"\n\n{load_chat_prompt('no_answer')}"
-        # #71: the visitor's attachments sit BELOW the retrieved chunks and
-        # ABOVE the raw user message (which is its own array entry below), so a
-        # document is never mistaken for the knowledge base or for the question.
+        # #71: вложения ПОД чанками и НАД user message в массиве.
         if attachment_block:
             content += f"\n\n{attachment_block}"
-        # #40: and the second slot lands AFTER the retrieval results.
+        # #40: второй слот ПОСЛЕ retrieval.
         if context_after_block:
             content += f"\n\n{context_after_block}"
         if procedure_block:
             content += f"\n\n{procedure_block}"
-        # The prompt ends here (#64): escalation_rules was retired as a prompt
-        # layer — identity/standing instructions live in the system prompt.
+        # Конец промпта (#64): escalation_rules снят — стоячие инструкции в system prompt.
         return content
 
     messages: List[Dict[str, str]] = []
     system_content = _build_system_content()
 
-    # Serving a curated pair is a hit: count it so the Q&A list can show usage.
+    # Отданная curated pair — hit для статистики Q&A.
     for hit in qa_hits:
         qa_id = hit.get("qa_id")
         if not qa_id:
@@ -868,7 +812,7 @@ async def prepare_chat_request(
             "yandex_folder_id"
         )
 
-    # Keyword-only factory call: many tests monkeypatch with ``lambda **kwargs``.
+    # Вызов фабрики с keyword-only: тесты часто monkeypatch через ``lambda **kwargs``.
     llm = get_llm_service(
         use_mock=use_mock_llm,
         api_key=agent_api_key,
@@ -888,14 +832,12 @@ async def prepare_chat_request(
         "use_mock_llm": use_mock_llm,
         "llm": llm,
         "messages": messages,
-        # A preview turn is the operator testing in the Playground (#66).
+        # Preview — оператор тестирует в Playground (#66).
         "preview": preview,
-        "sources": kb_sources,  # Include KB sources for SSE event
+        "sources": kb_sources,  # KB-источники для SSE
         "temperature": temperature,
         "max_tokens": max_tokens,
-        # #42: the retrieval signals are threaded through instead of being
-        # re-queried at persistence time, so `confidence` is exactly the score
-        # that shaped this prompt.
+        # #42: scores retrieval пробрасываются — `confidence` как при сборке промпта.
         "retrieval_scores": {
             "kb_scores": [r.get("score") for r in kb_results if r.get("score") is not None],
             "qa_scores": [h.get("score") for h in qa_hits if h.get("score") is not None],
@@ -907,7 +849,7 @@ async def resolve_public_chat_session(
     db: AsyncSession,
     session_id: str,
 ) -> Optional[ChatSession]:
-    """Resolve the current public-facing chat session by business session_id."""
+    """Публичная сессия по бизнес-`session_id`."""
     result = await db.execute(
         select(ChatSession)
         .where(ChatSession.session_id == session_id)
@@ -924,15 +866,14 @@ async def resolve_admin_chat_session(
     db: AsyncSession,
     session_id: str,
 ) -> Optional[ChatSession]:
-    """Resolve an admin-managed chat session by database primary key."""
+    """Сессия для админки по первичному ключу БД."""
     result = await db.execute(select(ChatSession).where(ChatSession.id == session_id))
     return result.scalar_one_or_none()
 
 def serialize_admin_session(session: ChatSession) -> Dict[str, Any]:
-    """The session object the #43 action endpoints return.
+    """Объект сессии для action-эндпоинтов #43.
 
-    Carries both state axes (`status`, `mode`) plus `human_replied_at`, so the
-    console can re-render the row from the response instead of refetching.
+    Оси `status`, `mode`, `human_replied_at` — консоль перерисует строку без refetch.
     """
     return {
         "id": session.id,
@@ -954,11 +895,10 @@ async def handle_taken_over_chat(
     request: ChatRequest,
     db: AsyncSession,
 ) -> None:
-    """Persist visitor messages for sessions the bot must not answer (#43).
+    """Сохранить сообщение посетителя, когда бот не должен отвечать (#43).
 
-    Covers every no-answer state, not just `taken_over`: a `mode="human"` reply,
-    a `resolved` row, a timeout `closed` row and a `paused` row all store the
-    message so the operator sees it, and produce no assistant turn.
+    Все no-answer состояния: `human`, `resolved`, `closed`, `paused` — сообщение
+    в транскрипте для оператора, без assistant-turn.
     """
     user_message = ChatMessage(
         session_id=session.id,
@@ -969,8 +909,7 @@ async def handle_taken_over_chat(
     session.message_count += 1
     session.updated_at = func.now()
     await db.flush()
-    # #71: the visitor's message is the turn the attachment was sent with. Only
-    # the turn that first carries it binds, so a later reuse cannot move it.
+    # #71: сообщение — ход с вложением; привязка только на первом несущем ходе.
     await bind_turn_attachments(
         db,
         session.id,
@@ -1008,21 +947,15 @@ async def persist_chat_response(
     answer_mode: str = "ai",
     matched_by: Optional[str] = None,
 ) -> ChatMessage:
-    """Persist a completed user/assistant exchange.
+    """Сохранить завершённый обмен user/assistant.
 
-    #42 answer-quality signals are stamped here, once, for both the blocking
-    and the SSE path: `confidence` from the scores the prompt was built with,
-    `is_unanswered` from the SiteGPT rule — a real question (≥15 non-whitespace
-    chars) with nothing retrieved, or any answer that is the fallback sentence.
+    Сигналы #42 один раз для blocking и SSE: `confidence` из scores промпта,
+    `is_unanswered` по правилу SiteGPT — реальный вопрос (≥15 non-ws) без retrieval
+    или fallback-фраза.
 
-    #60: `answer_mode` is the answer SOURCE (`ai` | `scripted`). A scripted turn
-    is server-side text from the operator's own curated pairs, so it is never
-    "unanswered" — the visitor got a real answer — but the operator still needs
-    to tell it apart from a model answer in the transcript, so it is persisted
-    on the row's `mode` column. `matched_by` is what actually matched —
-    `keyword` for a served pair, NULL for a miss — so the transcript can say an
-    FAQ hit answered instead of the apology; it is clipped to the scripted path
-    on purpose, keeping every `ai` row NULL.
+    #60: `answer_mode` — источник (`ai`|`scripted`). Scripted — текст оператора,
+    не unanswered, но в транскрипте отличать от модели → колонка `mode`.
+    `matched_by`: `keyword` или NULL; только scripted path, у `ai` всегда NULL.
     """
     scripted = answer_mode == SCRIPTED_MODE
     scores = retrieval_scores or {}
@@ -1035,9 +968,8 @@ async def persist_chat_response(
         nothing_retrieved or looks_like_fallback(reply, restricted_reply)
     )
     if scripted:
-        # #60: a curated pair (or the operator's own `restricted_reply`) spoke.
-        # It is not a model outcome, so the #42 quality signals do not describe
-        # it — the answer is known-good text the operator wrote.
+        # #60: curated pair или `restricted_reply` оператора — не исход модели;
+        # #42 сигналы к нему не применяются.
         is_unanswered = False
 
     user_message = ChatMessage(
@@ -1047,9 +979,8 @@ async def persist_chat_response(
     )
     db.add(user_message)
     await db.flush()
-    # #71: bind the attachments to the user turn they were sent with. Same
-    # session scope as `load_turn_attachments`; `message_id IS NULL` keeps a
-    # reused id on its first turn.
+    # #71: привязка вложений к user-turn. Тот же scope; `message_id IS NULL` —
+    # повтор id не сдвигает с первого хода.
     await bind_turn_attachments(
         db,
         session.id,
@@ -1067,25 +998,21 @@ async def persist_chat_response(
         sender_type="agent",
         confidence=confidence,
         is_unanswered=is_unanswered,
-        # #60: `ai` for every model answer, `scripted` for a keyword-matched
-        # pair. Distinct from `ChatSession.mode`, which is about who answers.
+        # #60: `ai` / `scripted`. Не путать с `ChatSession.mode` (кто отвечает).
         mode=SCRIPTED_MODE if scripted else "ai",
-        # #60: `keyword` for a served pair, NULL for a miss. Binding it to
-        # `scripted` is what makes the column impossible to lie on an `ai` turn.
+        # #60: `keyword` или NULL; только при scripted — нельзя соврать на `ai`.
         matched_by=matched_by if scripted else None,
     )
     db.add(assistant_message)
 
     session.message_count += 2
-    # #44: answered turns only. The spam sampler reads this, so a turn that was
-    # never answered (paused, taken over, rate limited) must not advance it.
+    # #44: только отвеченные ходы; paused/taken_over/rate limit не увеличивают счётчик.
     session.ai_turn_count = (getattr(session, "ai_turn_count", None) or 0) + 1
     if usage:
         session.total_tokens += usage.get("total_tokens", 0)
     session.updated_at = func.now()
 
-    # #47: the delivery rows land in this very transaction (INSERT only), so a
-    # chat turn can never wait on — or fail because of — a subscriber's server.
+    # #47: delivery в этой транзакции (INSERT) — chat не ждёт webhook-подписчиков.
     enqueue_webhook(
         db,
         agent,
@@ -1124,7 +1051,7 @@ async def publish_chat_response(
     user_content: str,
     assistant_content: Optional[str] = None,
 ) -> None:
-    """Broadcast chat updates to admin websocket subscribers."""
+    """Рассылка обновлений чата подписчикам admin WebSocket."""
     if os.getenv("BASJOO_TEST_MODE") == "1":
         return
 
@@ -1153,7 +1080,7 @@ async def publish_chat_response(
         )
 
 
-# ========== Chat & Context Endpoints ==========
+# ========== Эндпоинты чата и контекста ==========
 
 
 @router.post("/chat", response_model=ChatResponse)
@@ -1161,14 +1088,13 @@ async def chat(
     request: ChatRequest,
     http_request: Request,
 ):
-    """
-    聊天接口（RAG增强）
+    """Чат (RAG).
 
-    根据PRD第8.1节规范
+    По спецификации PRD §8.1.
 
-    Manages DB sessions explicitly to avoid holding connections open during LLM calls.
+    DB-сессии управляются явно, чтобы не держать соединения открытыми во время вызовов LLM.
     """
-    # Phase 1: Preparation with short-lived DB session
+    # Фаза 1: подготовка в короткоживущей DB-сессии
     async with database.AsyncSessionLocal() as prep_db:
         chat_context = await prepare_chat_request(request, http_request, prep_db)
         session = chat_context["session"]
@@ -1179,16 +1105,12 @@ async def chat(
                 sources=[],
                 usage=None,
                 session_id=session.session_id,
-                # 3a: a refusal is not an answer. Without this the field
-                # defaults to `ai` and the widget renders the rate-limit copy
-                # as a normal bot message.
+                # 3a: отказ — не ответ; иначе default `ai` и rate-limit как бот.
                 mode=RATE_LIMITED_MODE,
             )
 
         if chat_context["mode"] == SCRIPTED_MODE:
-            # #60 / #66: a curated pair (or `restricted_reply`) answered in the
-            # prepare phase — at the key gate — before any retrieval or provider
-            # call. Persist it as a normal answered turn and return 200.
+            # #60/#66: curated/`restricted_reply` в prepare на key gate — persist и 200.
             reply = chat_context["reply"]
             scripted_matched_by = chat_context.get("matched_by")
             assistant_message = await persist_chat_response(
@@ -1204,8 +1126,7 @@ async def chat(
                 ),
                 agent=chat_context.get("agent"),
                 answer_mode=SCRIPTED_MODE,
-                # #60: `keyword` for a served pair, NULL for a miss — what the
-                # transcript reads to tell the FAQ answer from the apology.
+                # #60: `keyword`/NULL — транскрипт отличает FAQ от apology.
                 matched_by=scripted_matched_by,
             )
             await publish_chat_response(session, request.message, reply)
@@ -1223,26 +1144,22 @@ async def chat(
             await handle_taken_over_chat(session, request, prep_db)
             await prep_db.commit()
             reason = chat_context.get("no_answer_reason")
-            # After hours the operator's away copy IS the visitor-visible reply;
-            # it is deliberately not stored as an assistant message (see
-            # `handle_taken_over_chat`). Every other mute reason has no copy: the
-            # widget renders its own notice from the token.
+            # После часов away copy — ответ посетителю, не assistant (см.
+            # `handle_taken_over_chat`). Иначе виджет по токену.
             away = chat_context.get("away_message") or ""
             return ChatResponse(
                 reply=away,
                 sources=[],
                 usage=None,
                 session_id=session.session_id,
-                # `taken_over` keeps meaning "a human is expected". A closed
-                # schedule is not a handoff, so it must not claim one.
+                # `taken_over` — ожидается человек; закрытое расписание не handoff.
                 taken_over=reason != AFTER_HOURS,
-                # `mode` is unchanged: the session is still `ai`, the clock is
-                # just outside the schedule.
+                # `mode` без изменений: сессия `ai`, вне расписания.
                 mode=session_mode(session),
                 no_answer_reason=reason,
             )
 
-        # Extract needed IDs before closing session
+        # ID до закрытия prep-сессии
         session_db_id = session.id
         session_public_id = session.session_id
         workspace_id = chat_context["workspace_id"]
@@ -1254,11 +1171,11 @@ async def chat(
         use_mock_llm = chat_context["use_mock_llm"]
         retrieval_scores = chat_context.get("retrieval_scores") or {}
 
-        # Restricted reply config for graceful LLM failure fallback
+        # restricted_reply для мягкого fallback при сбое LLM
         _agent = chat_context["agent"]
         _restricted_reply = _agent.restricted_reply
 
-    # Phase 2: LLM call without DB connection
+    # Фаза 2: вызов LLM без DB-соединения
     try:
         reply_parts = []
         async for chunk in llm.chat_completion(
@@ -1271,8 +1188,7 @@ async def chat(
             reply_parts.append(chunk)
     except Exception:
         logger.exception("Вызов LLM не удался в non-streaming чате")
-        # #60: the keyword path sits ahead of the restricted reply at every
-        # provider-failure site, so an outage still answers a curated pair.
+        # #60: keyword path перед restricted_reply при любом сбое провайдера.
         fallback_turn = await _failure_scripted_turn(
             _agent,
             request.message,
@@ -1300,9 +1216,7 @@ async def chat(
                     restricted_reply=_restricted_reply,
                     agent=_agent,
                     answer_mode=fallback_turn["mode"],
-                    # #60: the provider-failure sites serve the same two shapes,
-                    # so the row must say which one spoke (a hit is `keyword`,
-                    # a miss is NULL — the transcript note keys off it).
+                    # #60: при сбое провайдера те же две формы — `keyword`/NULL в строке.
                     matched_by=fallback_turn["matched_by"],
                 )
                 await publish_chat_response(session_obj, request.message, fallback)
@@ -1319,8 +1233,7 @@ async def chat(
         )
 
     reply = replace_source_placeholders("".join(reply_parts), sources)
-    # #60: a provider that answered with whitespace is a failed answer, so the
-    # keyword path is consulted here too, ahead of the restricted reply.
+    # #60: ответ из пробелов — сбой; keyword path перед restricted_reply.
     answer_is_empty = not reply or not reply.strip()
     if answer_is_empty:
         logger.warning(
@@ -1346,9 +1259,9 @@ async def chat(
         )
     usage = real_usage or build_chat_usage(messages, reply, use_mock_llm)
 
-    # Phase 3: Persistence with fresh DB session
+    # Фаза 3: сохранение в новой DB-сессии
     async with database.AsyncSessionLocal() as persist_db:
-        # Re-fetch session for persistence
+        # Повторно загрузить сессию для persistence
         session_result = await persist_db.execute(
             select(ChatSession).where(ChatSession.id == session_db_id)
         )
@@ -1391,15 +1304,15 @@ async def chat_stream(
     request: ChatRequest,
     http_request: Request,
 ):
-    """聊天流式接口（SSE）
+    """Потоковый чат (SSE).
 
-    Manages DB sessions explicitly to avoid holding connections open during LLM streaming.
+    DB-сессии управляются явно, чтобы не держать соединения открытыми во время стриминга LLM.
     """
 
     async def event_generator():
         request_start = time.monotonic()
 
-        # Phase 1: Preparation with short-lived DB session
+        # Фаза 1: подготовка в короткоживущей DB-сессии
         async with database.AsyncSessionLocal() as prep_db:
             try:
                 chat_context = await prepare_chat_request(
@@ -1417,18 +1330,15 @@ async def chat_stream(
                             "session_id": session.session_id,
                             "usage": None,
                             "taken_over": False,
-                            # 3a: same marker as the blocking transport.
+                            # 3a: тот же маркер, что у blocking.
                             "mode": RATE_LIMITED_MODE,
                         },
                     )
                     return
 
                 if chat_context["mode"] == SCRIPTED_MODE:
-                    # #60 / #66: the prepare phase already resolved a curated
-                    # pair (or `restricted_reply`) at the key gate, without the
-                    # embedding paths or the provider. Persist it as a normal
-                    # answered turn, then emit the same `sources` → `content` →
-                    # `done` shape a model answer uses, with `mode="scripted"`.
+                    # #60/#66: curated/`restricted_reply` в prepare — persist,
+                    # SSE sources→content→done с `mode="scripted"`.
                     scripted_reply = chat_context["reply"]
                     scripted_matched_by = chat_context.get("matched_by")
                     assistant_message = await persist_chat_response(
@@ -1466,14 +1376,10 @@ async def chat_stream(
                     return
 
                 if chat_context["mode"] == "no_answer":
-                    # Capture before the commit so the payload never depends on
-                    # post-commit attribute state.
+                    # Зафиксировать до commit — payload не от post-commit state.
                     session_mode_value = session_mode(session)
                     no_answer_token = chat_context.get("no_answer_reason")
-                    # After hours the operator's away copy is the visitor-visible
-                    # reply, so it goes out as a `content` event — but it is
-                    # never persisted as an assistant turn, because nobody said
-                    # it. Every other mute reason has no copy.
+                    # Вне часов: away copy в `content`, не assistant-turn.
                     away_copy = chat_context.get("away_message") or ""
                     await handle_taken_over_chat(session, request, prep_db)
                     await prep_db.commit()
@@ -1486,8 +1392,7 @@ async def chat_stream(
                             "message_id": None,
                             "session_id": session.session_id,
                             "usage": None,
-                            # A closed schedule is not a handoff: `taken_over`
-                            # keeps meaning "a human is expected".
+                            # Закрытое расписание — не handoff; `taken_over` = ждём человека.
                             "taken_over": no_answer_token != AFTER_HOURS,
                             "mode": session_mode_value,
                             "no_answer_reason": no_answer_token,
@@ -1495,7 +1400,7 @@ async def chat_stream(
                     )
                     return
 
-                # Extract needed IDs before closing session
+                # ID до закрытия prep-сессии
                 session_db_id = session.id
                 session_public_id = session.session_id
                 workspace_id = chat_context["workspace_id"]
@@ -1507,7 +1412,7 @@ async def chat_stream(
                 use_mock_llm = chat_context["use_mock_llm"]
                 retrieval_scores = chat_context.get("retrieval_scores") or {}
 
-                # Restricted reply config for graceful LLM failure fallback
+                # restricted_reply для мягкого fallback при сбое LLM
                 _agent = chat_context["agent"]
                 _restricted_reply = _agent.restricted_reply
 
@@ -1529,9 +1434,9 @@ async def chat_stream(
                     },
                 )
                 return
-            # prep_db closes here, releasing the connection
+            # prep_db закрывается здесь, connection освобождается
 
-        # Phase 2: LLM streaming without DB connection
+        # Фаза 2: стриминг LLM без DB-соединения
         yield sse_event("sources", {"sources": sources})
 
         reply_parts = []
@@ -1539,9 +1444,8 @@ async def chat_stream(
         content_started = False
         thinking_started = False
         first_token_logged = False
-        # The provider read lives in its own task so the watchdog can time out
-        # *waiting* without cancelling the stream (a cancelled `__anext__`
-        # silently truncates the reply to the restricted fallback).
+        # Чтение провайдера в отдельной task — watchdog таймаутит ожидание без
+        # cancel stream (cancel `__anext__` обрежет ответ до restricted fallback).
         pending_next = None
         try:
             stream_create_start = time.monotonic()
@@ -1564,8 +1468,7 @@ async def chat_stream(
                 elapsed = time.monotonic() - stream_start
                 if elapsed > STREAM_MAX_DURATION_SECONDS:
                     logger.warning("Таймаут стрима через %.0fс", elapsed, extra={"event": "chat.stream.timeout", "duration_ms": int(elapsed * 1000)})
-                    # #60: a timed-out stream is a failed answer, so the keyword
-                    # path gets the turn before the restricted reply does.
+                    # #60: таймаут стрима — сбой; keyword path первым.
                     timeout_turn = await _failure_scripted_turn(
                         _agent,
                         request.message,
@@ -1593,7 +1496,7 @@ async def chat_stream(
                     {pending_next}, timeout=STREAM_FIRST_TOKEN_TIMEOUT_SECONDS
                 )
                 if not done:
-                    # Keepalive only: the same task is awaited again next round.
+                    # Keepalive SSE: та же task снова в следующем цикле ожидания.
                     yield ": keepalive\n\n"
                     thinking_started = True
                     yield sse_event(
@@ -1625,15 +1528,14 @@ async def chat_stream(
                 yield sse_event("content", {"content": chunk})
                 await asyncio.sleep(0)
         except asyncio.CancelledError:
-            # Client disconnect is the only path allowed to cancel the read.
+            # Отключение клиента — единственный путь cancel чтения.
             if pending_next is not None and not pending_next.done():
                 pending_next.cancel()
             raise
         except Exception:
             logger.exception("Стриминг LLM не удался")
-            # Graceful fallback: return agent's restricted reply instead of a technical error.
-            # #60: ...unless a curated pair matches, in which case the visitor
-            # gets the operator's real answer with `mode="scripted"`.
+            # Мягкий fallback: restricted_reply вместо техошибки.
+            # #60: или curated pair с `mode="scripted"`.
             error_turn = await _failure_scripted_turn(
                 _agent,
                 request.message,
@@ -1659,8 +1561,7 @@ async def chat_stream(
                 pending_next.cancel()
 
         reply = replace_source_placeholders("".join(reply_parts), sources)
-        # #60: whitespace-only output is a failed answer; the keyword path gets
-        # the turn ahead of the restricted reply, exactly like the other sites.
+        # #60: только пробелы — сбой; keyword path первым, как в других местах.
         empty_stream_turn = None
         if not reply or not reply.strip():
             logger.warning(
@@ -1685,10 +1586,10 @@ async def chat_stream(
             )
         usage = real_usage or build_chat_usage(messages, reply, use_mock_llm)
 
-        # Phase 3: Persistence with fresh DB session
+        # Фаза 3: сохранение в новой DB-сессии
         async with database.AsyncSessionLocal() as persist_db:
             try:
-                # Re-fetch session for persistence
+                # Повторно загрузить сессию для persistence
                 session_result = await persist_db.execute(
                     select(ChatSession).where(ChatSession.id == session_db_id)
                 )
@@ -1780,15 +1681,13 @@ async def escalate_chat(
     request: Request,
     db: AsyncSession = Depends(get_db),
 ):
-    """Visitor-side escalation: ask for a human (#43).
+    """Эскалация со стороны посетителя — запрос человека (#43).
 
-    Sets ``mode="human"`` (the bot stops answering, ``status`` is untouched),
-    records a ``system`` message so the transcript shows why, and — once #47's
-    webhook service exists — emits ``session.escalated``.
+    ``mode="human"`` (бот молчит, ``status`` без изменений), ``system``-сообщение
+    в транскрипте; webhook ``handoff.requested`` (#47).
 
-    Ownership is enforced exactly like `GET /chat/messages`: a missing or
-    foreign ``visitor_id`` answers the same 404 as an unknown session, so this
-    route never confirms that someone else's session exists.
+    Владение как у `GET /chat/messages`: чужой/пустой ``visitor_id`` — тот же 404,
+    без подтверждения чужой сессии.
     """
     try:
         body = await request.json()
@@ -1813,8 +1712,7 @@ async def escalate_chat(
     if not agent or getattr(agent, "deleted_at", None) or not agent.is_active:
         raise HTTPException(status_code=404, detail="Session not found")
 
-    # #46: same signed-identity gate as `/chat/messages`; the ownership check
-    # below stays as the second gate.
+    # #46: тот же gate подписанной identity, что `/chat/messages`; ownership — второй gate.
     enforce_signed_visitor_identity(agent, visitor_id)
 
     session = await resolve_public_chat_session(db, session_public_id)
@@ -1841,9 +1739,8 @@ async def escalate_chat(
     session.message_count = (session.message_count or 0) + 1
     session.updated_at = func.now()
     # #47: `handoff.requested` is the integration signal for "a human is
-    # expected now". Registered in THIS transaction — an INSERT only — so the
-    # escalation and its event can never disagree, and no subscriber's server is
-    # ever contacted here: delivery is the scheduler's job.
+    # ожидается человек». В ЭТОЙ транзакции INSERT — событие и эскалация не расходятся;
+    # подписчиков здесь не дёргаем — доставка у планировщика.
     enqueue_webhook(
         db,
         agent,
@@ -1880,7 +1777,7 @@ async def escalate_chat(
             }
         )
     except Exception as publish_error:
-        # A dead admin socket must never fail the visitor's escalation.
+        # Мёртвый admin socket не должен валить эскалацию посетителя.
         logger.warning("Широковещательная эскалация не удалась: %s", safe_error_message(publish_error))
 
     return {
@@ -1897,13 +1794,10 @@ async def release_chat_to_ai(
     request: Request,
     db: AsyncSession = Depends(get_db),
 ):
-    """Visitor-side "continue with AI" (#43).
+    """Посетитель: «продолжить с ИИ» (#43).
 
-    The widget's *Continue with AI* button cannot call
-    `/admin/sessions/{id}/release` — that route requires an operator token, and
-    an embedded widget has none. This is the public, ownership-checked
-    counterpart of `/chat/escalate`: it puts the session back into ``ai`` mode so
-    the bot resumes, and it is a no-op for ``status``.
+    Виджет не может `/admin/.../release` без operator token. Публичный аналог
+    `/chat/escalate`: ``mode="ai"``, бот снова отвечает; ``status`` не трогаем.
     """
     try:
         body = await request.json()
@@ -1928,8 +1822,7 @@ async def release_chat_to_ai(
     if not agent or getattr(agent, "deleted_at", None) or not agent.is_active:
         raise HTTPException(status_code=404, detail="Session not found")
 
-    # #46: same signed-identity gate as `/chat/messages`; the ownership check
-    # below stays as the second gate.
+    # #46: тот же gate подписанной identity, что `/chat/messages`; ownership — второй gate.
     enforce_signed_visitor_identity(agent, visitor_id)
 
     session = await resolve_public_chat_session(db, session_public_id)
@@ -1967,17 +1860,14 @@ async def end_chat_session(
     request: Request,
     db: AsyncSession = Depends(get_db),
 ):
-    """Visitor-side "End chat" (#75).
+    """Посетитель: «завершить чат» (#75).
 
-    The public counterpart of the operator's `/admin/sessions/{id}/resolve`: it
-    closes the row with `closed_by='visitor'`, which is the one signal the
-    outcome classifier treats as "the visitor said we are done" (an idle-sweep
-    close leaves `closed_by` NULL).
+    Публичный аналог operator resolve: `closed_by='visitor'` — сигнал для
+    классификатора «посетитель закончил» (idle-sweep оставляет NULL).
 
-    Ownership is enforced exactly like `/chat/release`: the agent must be live,
-    the signed identity must verify (#46), and the session must belong to this
-    agent and this visitor — anything else answers the same 404, so a session id
-    is never confirmed. Closing twice is a no-op that returns the same receipt.
+    Владение как у `/chat/release`: живой агент, подпись (#46), сессия этого
+    агента и посетителя — иначе тот же 404, id сессии не подтверждается.
+    Повторное закрытие — no-op с тем же ответом.
     """
     try:
         body = await request.json()
@@ -2044,17 +1934,13 @@ async def submit_message_feedback(
     visitor_id: Optional[str] = None,
     db: AsyncSession = Depends(get_db),
 ):
-    """Thumbs on one assistant turn (#41). `value` is 1, -1, or 0 to clear.
+    """Оценка assistant-turn (#41). `value`: 1, -1 или 0 для снятия.
 
-    The vote is stored on the rated assistant row's `rating` column (the
-    spine's -1 / 0 / +1, same column the whole batch shares), so it renders in
-    the transcript's own context and the analytics rollup counts answers, not
-    votes. Ownership is enforced the same way `/chat/messages` enforces it: a
-    foreign or unknown session answers the same 404, so the id is never
-    confirmed.
+    Голос в `rating` на user-turn, на который отвечал assistant (см. комментарий
+    колонки) — контекст транскрипта и rollup по ответам. Владение как у
+    `/chat/messages`: чужая сессия — 404 без подтверждения id.
 
-    Idempotent by assignment, not by accumulation: clicking 👎 again sends
-    `value: 0` and the row goes back to "no vote".
+    Идемпотентность присвоением: повтор 👎 с `value: 0` снимает голос.
     """
     if payload.value not in (-1, 0, 1):
         raise HTTPException(
@@ -2081,17 +1967,13 @@ async def submit_message_feedback(
     if message is None:
         raise HTTPException(status_code=404, detail="Message not found")
     if message.role != "assistant":
-        # Only an answer can be rated; a vote on a visitor turn has no meaning
-        # and would skew the analytics rollup.
+        # Оценивается только ответ; голос на user-turn бессмысленен и кривит аналитику.
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Only assistant messages can be rated",
         )
 
-    # `chat_messages.rating` lives on the visitor turn the answer replied to
-    # (see the column's own comment), so the vote sits in the transcript's own
-    # context: "this question's answer was bad". The nearest preceding user row
-    # is that turn.
+    # `rating` на user-turn вопроса (см. models); ближайший предыдущий user row.
     rated = await db.scalar(
         select(ChatMessage)
         .where(
@@ -2120,19 +2002,15 @@ async def get_current_visitor_session(
     visitor_id: Optional[str] = None,
     db: AsyncSession = Depends(get_db),
 ):
-    """#46 — "which session is mine?" for a known visitor identity.
+    """#46 — «какая сессия моя?» для известной identity посетителя.
 
-    The second half of acceptance box 2. The widget's session id lives in
-    `localStorage`, which a second device does not share; this route turns the
-    *identity* into the thread. The lookup is scoped to one agent and one
-    visitor, and it only ever answers a session id the caller could already read
-    with `GET /chat/messages` using the same `visitor_id` — so it reveals
-    nothing that the chat surface does not, and an unknown identity simply gets
-    `{"session_id": null}`.
+    Второй acceptance box. session id виджета в `localStorage` — второе устройство
+    не видит; маршрут привязывает *identity* к нити. Поиск по агенту и посетителю;
+    отдаёт только id, доступный и через `GET /chat/messages` с тем же `visitor_id`.
+    Неизвестная identity → `{"session_id": null}`.
 
-    Signed agents verify the HMAC first (`identity_mismatch` / 403). Agents with
-    no secret get the same resolution an unsigned visitor always had, which is
-    what makes this additive rather than a behaviour change.
+    Подписанные агенты — HMAC первым (`identity_mismatch`/403). Без секрета —
+    прежнее поведение unsigned (добавка, не ломающее изменение).
     """
     result = await db.execute(select(Agent).where(Agent.id == agent_id))
     agent = result.scalar_one_or_none()
@@ -2174,13 +2052,12 @@ async def get_chat_messages(
     visitor_id: Optional[str] = None,
     db: AsyncSession = Depends(get_db),
 ):
+    """Сообщения посетителя:
+    - без role — все сообщения (восстановление истории);
+    - role=assistant — только ответы ассистента (поллинг ответов оператора);
+    - visitor_id — владелец сессии; нет/несовпадение → всегда 404 (без подтверждения существования сессии).
     """
-    访客消息接口：
-    - 不传 role：返回所有消息（用于历史恢复）
-    - role=assistant：只返回 assistant 消息（用于轮询拉取管理员回复）
-    - visitor_id：会话所有者标识；缺失或不匹配一律 404（不确认会话是否存在）
-    """
-    # 使用业务 session_id 解析当前公共会话，再用内部 DB id 查询消息
+    # Публичный session_id → внутренняя DB id, затем сообщения
     session = await resolve_public_chat_session(db, session_id)
 
     if not session:
@@ -2191,27 +2068,22 @@ async def get_chat_messages(
     if not agent:
         raise HTTPException(status_code=404, detail="Agent not found")
 
-    # #46: a signed-identity agent answers 403 `identity_mismatch` for a forged or
-    # stale hash. This runs BEFORE the ownership 404 so a visitor whose host page
-    # passed the wrong `identify()` hash is told why, instead of being told the
-    # session does not exist. It reveals nothing about the session: whether the
-    # agent requires signed identities is already public on `/config:public`
-    # (`identity_required`).
+    # #46: поддельный/stale hash → 403 `identity_mismatch` (до ownership 404).
+    # Требование подписи публично в `/config:public` (`identity_required`).
     enforce_signed_visitor_identity(agent, visitor_id)
 
-    # 会话 id 按 agent 可枚举，因此只有其 visitor 能读回 transcript。
-    # (#46: this ownership check stays as the SECOND gate — a valid signature
-    # proves who is asking, this proves the asker owns this transcript.)
+    # session_id перечислим в рамках agent — транскрипт только владельцу-visitor.
+    # #46: второй gate — подпись доказала кто; ownership — что он владеет транскриптом.
     if session.visitor_id and session.visitor_id != (visitor_id or ""):
         raise HTTPException(status_code=404, detail="Session not found")
 
-    # 已关闭的会话返回空数组，SDK 收到空数组会清除 sessionId 并开启新会话
+    # Закрытая сессия → []; SDK сбрасывает sessionId и начинает новую
     if session.status == "closed":
         return []
 
     enforce_widget_origin_whitelist(agent, request)
 
-    # 构建查询条件
+    # Условия фильтра
     conditions = [
         ChatMessage.session_id == session.id,
         ChatMessage.id > after_id,
@@ -2230,11 +2102,10 @@ async def get_chat_messages(
             "role": msg.role,
             "content": msg.content,
             "sources": msg.sources or [],
-            # #41: persisted thumbs, so a reload shows the vote the visitor cast.
+            # #41: thumbs в БД — после reload виден голос посетителя.
             "rating": msg.rating if msg.rating is not None else 0,
-            # #70/#60: the answer source travels with a reloaded transcript too,
-            # so the widget can hide the thumbs on a `scripted` turn. NULL on an
-            # ordinary turn reads as `ai`.
+            # #70/#60: источник ответа в перезагруженном транскрипте;
+            # чтобы виджет скрывал thumbs на `scripted`. NULL на обычном ходе → `ai`.
             "mode": msg.mode or "ai",
             "sender_type": msg.sender_type,
             "created_at": msg.created_at.isoformat() if msg.created_at else None,
@@ -2248,12 +2119,11 @@ async def get_contexts(
     request: ContextRequest,
     db: AsyncSession = Depends(get_db),
 ):
-    """
-    检索上下文接口
+    """Retrieval-контекст.
 
-    根据PRD第8.2节规范
+    По спецификации PRD §8.2.
     """
-    # 获取Agent
+    # Загрузка Agent
     result = await db.execute(select(Agent).where(Agent.id == request.agent_id))
     agent = result.scalar_one_or_none()
 
@@ -2265,7 +2135,7 @@ async def get_contexts(
 
     agent_id = agent.id
 
-    # KB retrieval (direct Qdrant pipeline)
+    # KB retrieval (прямой Qdrant pipeline)
     contexts = []
     try:
         kb_retriever = KbRetrievalService()
@@ -2290,7 +2160,7 @@ async def get_contexts(
 
 
 # ========== Agent Management ==========
-# ========== Session 管理端点 ==========
+# ========== Эндпоинты управления сессиями ==========
 
 
 @router.get("/admin/sessions", response_model=SessionListResponse)
@@ -2305,26 +2175,25 @@ async def list_sessions(
     current_user: AdminUser = Depends(require_chat_operator),
     db: AsyncSession = Depends(get_db),
 ):
-    """
-    获取会话列表
+    """Список сессий.
 
-    支持按状态和关键词过滤
+    Фильтры по статусу и ключевым словам.
 
-    #3b: `skip`/`limit` are validated instead of accepted as any int. `limit=-1`
-    used to return every row and `limit=0` returned none, so the SPA could not
-    page and could not tell "no sessions" from "bad request".
+    #3b: `skip`/`limit` валидируются, а не принимаются как любой int. Раньше
+    `limit=-1` отдавал все строки, `limit=0` — пусто; SPA не мог пагинировать
+    и отличить «нет сессий» от «плохой запрос».
 
-    #42 adds two quality filters that select *sessions*, not messages: a session
-    is listed when at least one assistant message crosses the threshold. They are
-    EXISTS subqueries so a session with ten bad answers is still one row, and
-    they compose with the existing params instead of replacing them.
+    #42: два фильтра качества выбирают *сессии*, не сообщения: сессия в списке,
+    если хотя бы одно сообщение ассистента проходит порог. Это EXISTS-подзапросы:
+    десять плохих ответов — всё равно одна строка; фильтры дополняют существующие
+    параметры, а не заменяют их.
     """
     query = select(ChatSession)
     if agent_id:
         await require_agent_for_admin(db, agent_id, current_user)
         query = query.where(ChatSession.agent_id == agent_id)
     elif current_user.role == "super_admin":
-        # Super admin: require workspace_id and filter by workspace
+        # super_admin: обязателен workspace_id и фильтр по workspace
         if not current_user.workspace_id:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -2334,7 +2203,7 @@ async def list_sessions(
             Agent.workspace_id == current_user.workspace_id
         )
     else:
-        # Agent admin/support: filter by membership
+        # admin/support агента: фильтр по membership
         member_agent_ids = await db.execute(
             select(AgentMember.agent_id).where(
                 AgentMember.admin_user_id == current_user.id
@@ -2343,11 +2212,11 @@ async def list_sessions(
         ids = [row[0] for row in member_agent_ids.all()]
         query = query.where(ChatSession.agent_id.in_(ids or ["__none__"]))
 
-    # 状态过滤
+    # Фильтр по статусу
     if status:
         query = query.where(ChatSession.status == status)
 
-    # 关键词搜索（搜索 visitor_id）
+    # Поиск по visitor_id
     if keyword:
         query = query.where(ChatSession.visitor_id.ilike(f"%{keyword}%"))
 
@@ -2374,23 +2243,23 @@ async def list_sessions(
             .exists()
         )
 
-    # 按更新时间倒序
+    # Сортировка по updated_at DESC
     query = query.order_by(ChatSession.updated_at.desc().nulls_first())
 
-    # 获取总数
+    # Общее число записей
     count_query = select(func.count()).select_from(query.subquery())
     total_result = await db.execute(count_query)
     total = total_result.scalar() or 0
 
-    # 分页
+    # Пагинация
     query = query.offset(skip).limit(limit)
     result = await db.execute(query)
     sessions = result.scalars().all()
 
-    # 获取每个会话的最后一条消息
+    # Последнее сообщение каждой сессии
     items = []
     for session in sessions:
-        # 查询最后一条消息
+        # Запрос последнего сообщения
         last_msg_result = await db.execute(
             select(ChatMessage.content)
             .where(ChatMessage.session_id == session.id)
@@ -2409,14 +2278,14 @@ async def list_sessions(
                 status=session.status,
                 mode=session_mode(session),
                 # #41/#72: the prechat identity rides along so the console's
-                # transcript header can name the visitor without a second call.
+                # заголовок транскрипта с именем посетителя без второго запроса.
                 contact_name=session.contact_name,
                 contact_email=session.contact_email,
                 human_replied_at=session.human_replied_at,
                 message_count=session.message_count,
                 created_at=session.created_at,
                 updated_at=session.updated_at,
-                last_message=last_msg[:100] if last_msg else None,  # 限制长度
+                last_message=last_msg[:100] if last_msg else None,  # Обрезка длины
             )
         )
 
@@ -2429,8 +2298,7 @@ async def get_session_messages(
     current_user: AdminUser = Depends(require_chat_operator),
     db: AsyncSession = Depends(get_db),
 ):
-    """
-    获取会话的消息列表
+    """Список сообщений сессии.
     """
     session = await resolve_admin_chat_session(db, session_id)
     if not session:
@@ -2450,20 +2318,14 @@ async def get_session_messages(
             "role": msg.role,
             "content": msg.content,
             "sources": msg.sources or [],
-            # #42: the admin transcript is where the operator triages, so the
-            # two quality signals travel with the message. NULL stays null
-            # ("no signal", shown as an em dash), never 0.0.
+            # #42: триаж в admin-транскрипте — confidence/is_unanswered; NULL — тире, не 0.0.
             "confidence": msg.confidence,
             "is_unanswered": bool(msg.is_unanswered),
-            # #60: the answer source. `ai` | `scripted` — Lane D's transcript
-            # note keys off this, so it must travel with the row.
+            # #60: источник ответа `ai`|`scripted` — для транскрипта.
             "mode": msg.mode or "ai",
-            # #60: `keyword` only when a curated pair actually answered. NULL is
-            # a scripted MISS (the operator's apology) or any `ai` turn, so the
-            # transcript never calls an apology an FAQ answer.
+            # #60: `keyword` только при реальном FAQ-hit; NULL — apology или `ai`.
             "matched_by": msg.matched_by,
-            # #41: the thumbs state rides along so the session view renders the
-            # operator's own votes without a second request per message.
+            # #41: thumbs в ответе — сессия рендерит голоса без второго запроса.
             "rating": msg.rating if msg.rating is not None else 0,
             "sender_type": msg.sender_type,
             "created_at": msg.created_at.isoformat() if msg.created_at else None,
@@ -2471,16 +2333,13 @@ async def get_session_messages(
         for msg in messages
     ]
 
-# --- #46: one-click visitor deletion ---------------------------------------
+# --- #46: удаление данных посетителя ---------------------------------------
 
 async def visible_agent_ids(db: AsyncSession, current_user: AdminUser) -> List[str]:
-    """Every agent the caller may act on, for a workspace-scoped sweep.
+    """Все агенты, на которых вызывающий может действовать, для sweep в scope workspace.
 
-    Mirrors `list_sessions`: a workspace super admin sees the agents of their
-    own workspace, an agent member sees the agents they are a member of. A
-    visitor is one person across the workspace's assistants, so deletion has to
-    be able to span agents — a customer who talked to two of them is one
-    visitor, and "delete this visitor" must mean all of it.
+    Как `list_sessions`: super admin — агенты workspace; member — свои агенты.
+    Посетитель один на всех ботов workspace — удаление охватывает все его сессии.
     """
     if current_user.role == "super_admin":
         if not current_user.workspace_id:
@@ -2507,16 +2366,13 @@ async def delete_visitor(
     current_user: AdminUser = Depends(require_chat_operator),
     db: AsyncSession = Depends(get_db),
 ):
-    """#46 — delete one visitor's data, and say exactly how much went.
+    """#46 — удалить данные посетителя и вернуть точные счётчики.
 
-    Children first, one transaction: leads (they may point at a session), then
-    messages, then sessions. Nothing is committed until every delete succeeded,
-    so a failure part-way through leaves the visitor intact rather than
-    half-erased.
+    Сначала дети, одна транзакция: leads, messages, sessions. Commit только
+    после всех DELETE — иначе посетитель не «наполовину» стёрт.
 
-    A visitor that exists only in another workspace produces zero rows and the
-    route answers 404 — the same shape as the handoff routes, so deletion never
-    confirms that a foreign visitor exists.
+    Посетитель только в чужом workspace → 0 строк, 404 — без подтверждения
+    существования чужого visitor.
     """
     visitor_key = (visitor_id or "").strip()
     if not visitor_key:
@@ -2526,10 +2382,8 @@ async def delete_visitor(
     if not agent_ids:
         raise HTTPException(status_code=404, detail="Visitor not found")
 
-    # A signed identity (#46) carries a verified email; sweeping leads by that
-    # address catches a lead captured by the offline form before any session
-    # existed. An unsigned id never selects rows by string match, so a caller
-    # cannot use deletion as a lookup for somebody else's address.
+    # Подписанная identity (#46) даёт verified email; sweep лидов по адресу — offline
+    # до сессии. Unsigned id не матчит строки — удаление не lookup чужого email.
     email = None
     agent_rows = await db.execute(select(Agent).where(Agent.id.in_(agent_ids)))
     for candidate in agent_rows.scalars().all():
@@ -2542,14 +2396,12 @@ async def delete_visitor(
     )
 
     if counts["sessions"] == 0 and counts["leads"] == 0:
-        # Nothing matched: the deletes wrote no rows, and the caller's
-        # transaction still holds the agent reads above.
+        # Ничего не матчилось: DELETE без строк, транзакция caller держит чтения агентов.
         await db.rollback()
         raise HTTPException(status_code=404, detail="Visitor not found")
 
-    # #71: the attachment directories are swept only once the row delete is
-    # committed, so a rolled-back request never deletes bytes for rows that
-    # survive. Blocking IO, off the event loop.
+    # #71: каталоги вложений — после commit строк; rollback не трогает байты.
+    # Blocking IO вне event loop.
     attachment_session_ids = counts.pop("attachment_session_ids", [])
     attachment_files = 0
 
@@ -2572,7 +2424,7 @@ async def delete_visitor(
         "visitor_id": visitor_key,
         "deleted": counts,
         "attachment_files": attachment_files,
-        # The console says "已删除 2 个会话、6 条消息" from these numbers;
+        # Консоль показывает числа удалённых сессий/сообщений;
         # `total` is what it shows when a single count is asked for.
         "total": sum(counts.values()),
     }
@@ -2585,11 +2437,10 @@ async def takeover_session(
     current_user: AdminUser = Depends(require_chat_operator),
     db: AsyncSession = Depends(get_db),
 ):
-    """
-    接管会话
+    """Перехват сессии (takeover).
 
-    #43: a takeover is the strong form of handoff — it mutes the bot *and*
-    records who is expected to answer (`mode="human"`).
+    #43: takeover — сильная форма handoff: глушит бота *и* фиксирует, кто
+    должен отвечать (`mode="human"`).
     """
     session = await resolve_admin_chat_session(db, session_id)
 
@@ -2609,10 +2460,9 @@ async def takeover_session(
 async def _load_operable_session(
     db: AsyncSession, session_id: str, current_user: AdminUser
 ) -> ChatSession:
-    """Resolve a session the current operator may act on.
+    """Сессия, с которой оператор может работать.
 
-    A session from another workspace answers the *same* 404 as an unknown id, so
-    the endpoint never confirms that a foreign session exists.
+    Чужой workspace — тот же 404, что неизвестный id.
     """
     session = await resolve_admin_chat_session(db, session_id)
     if not session:
@@ -2632,13 +2482,13 @@ async def _post_human_message(
     content: str,
     current_user: AdminUser,
 ) -> ChatMessage:
-    """Persist one operator message and stamp the first-reply time (#43)."""
+    """Сохранить сообщение оператора и first-reply time (#43)."""
     message = ChatMessage(
         session_id=session.id,
         role="assistant",
         content=content,
-        sender_type="human",  # 标记为人工发送
-        sender_id=str(current_user.id),  # 记录发送者 ID
+        sender_type="human",  # Пометить как сообщение оператора
+        sender_id=str(current_user.id),  # Сохранить ID отправителя
     )
     db.add(message)
 
@@ -2679,12 +2529,10 @@ async def reply_to_session(
     current_user: AdminUser = Depends(require_chat_operator),
     db: AsyncSession = Depends(get_db),
 ):
-    """Reply without taking over (#43).
+    """Ответ без takeover (#43).
 
-    Does **not** change ``status``. It sets ``mode="human"`` (and
-    ``human_replied_at`` on the first human message), so the bot stays silent
-    until the operator releases the session back to ``ai`` — that is what makes
-    "answer one question, then hand the visitor back" representable.
+    ``status`` не меняется. ``mode="human"`` и ``human_replied_at`` при первом
+    ответе — бот молчит до release в ``ai`` («ответить и отдать боту»).
     """
     body = await request.json()
     content = str(body.get("message") or body.get("content") or "").strip()
@@ -2708,11 +2556,9 @@ async def release_session_to_ai(
     current_user: AdminUser = Depends(require_chat_operator),
     db: AsyncSession = Depends(get_db),
 ):
-    """Hand the conversation back to the bot: ``mode="ai"``.
+    """Вернуть диалог боту: ``mode="ai"``.
 
-    A taken-over session also returns to ``status="active"``, because the gate
-    needs both to be true. A terminal status (``resolved`` / ``closed`` /
-    ``paused``) is *not* resurrected here — that is what `reopen` is for.
+    taken_over → ``active`` (gate требует оба). terminal status не воскрешаем — `reopen`.
     """
     session = await _load_operable_session(db, session_id, current_user)
 
@@ -2721,9 +2567,7 @@ async def release_session_to_ai(
         session.status = "active"
     session.updated_at = func.now()
     await db.commit()
-    # `updated_at` was assigned a SQL expression, which SQLAlchemy expires
-    # after the flush; refresh so serializing it never triggers lazy IO outside
-    # the greenlet.
+    # `updated_at` — SQL expression, expire после flush; refresh без lazy IO вне greenlet.
     await db.refresh(session)
 
     return {"session": serialize_admin_session(session)}
@@ -2735,15 +2579,13 @@ async def resolve_session(
     current_user: AdminUser = Depends(require_chat_operator),
     db: AsyncSession = Depends(get_db),
 ):
-    """Mark the conversation handled. Distinct from a timeout ``closed``."""
+    """Вопрос закрыт оператором. Не то же, что timeout ``closed``."""
     session = await _load_operable_session(db, session_id, current_user)
 
     session.status = "resolved"
     session.updated_at = func.now()
     await db.commit()
-    # `updated_at` was assigned a SQL expression, which SQLAlchemy expires
-    # after the flush; refresh so serializing it never triggers lazy IO outside
-    # the greenlet.
+    # `updated_at` — SQL expression, expire после flush; refresh без lazy IO вне greenlet.
     await db.refresh(session)
 
     return {"session": serialize_admin_session(session)}
@@ -2755,16 +2597,14 @@ async def reopen_session(
     current_user: AdminUser = Depends(require_chat_operator),
     db: AsyncSession = Depends(get_db),
 ):
-    """Undo a resolve: back to ``active`` + ``ai``."""
+    """Отменить resolve: ``active`` + ``ai``."""
     session = await _load_operable_session(db, session_id, current_user)
 
     session.status = "active"
     set_mode(session, "ai")
     session.updated_at = func.now()
     await db.commit()
-    # `updated_at` was assigned a SQL expression, which SQLAlchemy expires
-    # after the flush; refresh so serializing it never triggers lazy IO outside
-    # the greenlet.
+    # `updated_at` — SQL expression, expire после flush; refresh без lazy IO вне greenlet.
     await db.refresh(session)
 
     return {"session": serialize_admin_session(session)}
@@ -2780,24 +2620,22 @@ async def email_session_transcript(
     current_user: AdminUser = Depends(require_chat_operator),
     db: AsyncSession = Depends(get_db),
 ):
-    """Send this session's transcript to its contact email — **exactly once**.
+    """Отправить transcript сессии на contact email — **ровно один раз**.
 
-    The send is claimed with a conditional `UPDATE ... WHERE transcript_sent_at
-    IS NULL` *before* the mail is built, so two concurrent callers (a double
-    click, a manual send racing the scheduler's close, two scheduler runs) cannot
-    both send: exactly one wins the row and the other observes
-    `already_sent: true` with the same stable body.
+    Claim через условный `UPDATE ... WHERE transcript_sent_at IS NULL` *до*
+    сборки письма: два конкурентных вызова (двойной клик, ручная отправка vs
+    закрытие планировщиком, два прогона scheduler) не отправят оба — один
+    выигрывает строку, второй видит `already_sent: true` с тем же телом.
 
-    Unset SMTP is a configuration state, not a crash: 503 with the localized
-    "SMTP is not configured" / "SMTP 未配置". A failed SMTP conversation releases
-    the claim so a retry is possible, and answers 502 — never a 500.
+    Ненастроенный SMTP — конфигурация, не краш: 503 с локализованным
+    "SMTP is not configured" / «SMTP не настроен». Сбой SMTP снимает claim для
+    retry и отвечает 502 — никогда 500.
     """
     session = await _load_operable_session(db, session_id, current_user)
     agent = await db.scalar(select(Agent).where(Agent.id == session.agent_id))
     locale = get_locale_from_request(request)
 
-    # Already sent: answer the stable body without touching SMTP at all, so a
-    # second click cannot resend even when the mail server is up.
+    # Уже отправлено: стабильный ответ без SMTP — повторный клик не шлёт письмо.
     if session.transcript_sent_at is not None:
         return TranscriptEmailResponse(
             success=True,
@@ -2815,8 +2653,7 @@ async def email_session_transcript(
             detail=_(TRANSCRIPT_NO_CONTACT_EMAIL, locale=locale),
         )
 
-    # Check SMTP BEFORE claiming the slot: a 503 must leave the session
-    # emailable, otherwise the operator's first attempt burns the only try.
+    # SMTP ДО claim: 503 не должен сжечь единственную попытку.
     if not smtp_is_configured():
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -2833,7 +2670,7 @@ async def email_session_transcript(
 
     claimed, sent_at = await touch_transcript_sent(db, session.id)
     if not claimed:
-        # Lost the race (or a second request landed between the check and here).
+        # Проиграли гонку (второй запрос между check и claim).
         return TranscriptEmailResponse(
             success=True,
             sent=False,
@@ -2864,8 +2701,7 @@ async def email_session_transcript(
             detail=_(SMTP_NOT_CONFIGURED_MESSAGE, locale=locale),
         ) from error
     except TranscriptSendFailed as error:
-        # The claim is released so a corrected retry can send; the caller gets a
-        # typed 502 instead of a 500 with a traceback.
+        # Claim снят для retry; 502 вместо 500 с traceback.
         await release_transcript_claim(db, session.id)
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
@@ -2893,13 +2729,11 @@ async def send_session_message(
     current_user: AdminUser = Depends(require_chat_operator),
     db: AsyncSession = Depends(get_db),
 ):
-    """
-    人工发送消息到会话
+    """Сообщение оператора в сессию.
 
-    #43: no longer requires a takeover — it delegates to the same write path as
-    `reply`, so an operator who only wants to answer one question is not forced
-    into one. The route and its ``{"success": True}`` response shape are
-    unchanged for existing callers.
+    #43: takeover больше не обязателен — тот же write path, что у `reply`,
+    чтобы ответить на один вопрос без полного перехвата. Маршрут и форма
+    ``{"success": True}`` для существующих клиентов не менялись.
     """
     body = await request.json()
     session_id = body.get("session_id")

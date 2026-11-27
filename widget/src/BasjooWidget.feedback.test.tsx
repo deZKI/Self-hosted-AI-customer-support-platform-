@@ -1,18 +1,7 @@
 /**
- * #70 — thumbs up / thumbs down on an assistant turn.
- *
- * The widget is a plain class that builds DOM imperatively, so these tests drive
- * the real `init()` against jsdom and assert on the rendered DOM plus the
- * requests the widget makes. `fetch` is stubbed because the assertions are about
- * the widget's contract with `POST /chat/feedback` (stored on the visitor turn's
- * `rating` column, see backend/tests/test_feedback.py), not about the backend.
- *
- * Contract pinned here:
- *   - a vote, then the SAME thumb again, then the OTHER thumb → 1, 0, -1;
- *   - a `human` turn renders no control (a vote on an operator's reply would be
- *     meaningless to the analytics rollup and the server rejects it with 409);
- *   - a `scripted` turn renders no control either (no model answered);
- *   - a reload paints the vote persisted on the visitor's turn.
+ * #70 — голосование за ответ ассистента: POST `/chat/feedback` → `rating` на user-ходе.
+ * Цикл 1 → 0 → -1; без контролов на human/scripted; после reload — сохранённый vote.
+ * Бэкенд: test_feedback.py.
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
@@ -150,14 +139,14 @@ describe('BasjooWidget thumbs feedback (#70)', () => {
     expect(up).not.toBeNull();
     expect(down).not.toBeNull();
     expect(row?.getAttribute('data-message-id')).toBe('42');
-    // The labels are ours, and they are localized.
+    // aria-label локализованы.
     expect(up?.getAttribute('aria-label')).toBe('Helpful');
     expect(down?.getAttribute('aria-label')).toBe('Not helpful');
-    // Nothing is voted yet.
+    // Изначально голоса нет.
     expect(up?.getAttribute('aria-pressed')).toBe('false');
     expect(down?.getAttribute('aria-pressed')).toBe('false');
 
-    // Click 👍 → value 1.
+    // 👍 → value 1.
     up?.click();
     await new Promise((resolve) => setTimeout(resolve, 0));
     let votes = voteCalls(calls);
@@ -171,7 +160,7 @@ describe('BasjooWidget thumbs feedback (#70)', () => {
     expect(up?.getAttribute('aria-pressed')).toBe('true');
     expect(row?.getAttribute('data-rating')).toBe('1');
 
-    // Click 👍 again (the ACTIVE vote) → 0, the vote is cleared.
+    // Повтор 👍 → 0 (снятие голоса).
     up?.click();
     await new Promise((resolve) => setTimeout(resolve, 0));
     votes = voteCalls(calls);
@@ -181,7 +170,7 @@ describe('BasjooWidget thumbs feedback (#70)', () => {
     expect(down?.getAttribute('aria-pressed')).toBe('false');
     expect(row?.getAttribute('data-rating')).toBe('0');
 
-    // Click 👎 (the other thumb) → -1, a flip rather than a clear.
+    // 👎 → -1 (переключение, не сброс).
     down?.click();
     await new Promise((resolve) => setTimeout(resolve, 0));
     votes = voteCalls(calls);
@@ -201,9 +190,9 @@ describe('BasjooWidget thumbs feedback (#70)', () => {
     await widget.init();
     await sendOne();
 
-    // The answer did render…
+    // Ответ оператора на экране…
     expect(document.querySelector('.basjoo-messages')?.textContent).toContain('Here is your answer.');
-    // …but a vote on an operator's reply is not offered.
+    // …но голосование для human не показываем.
     expect(document.querySelector('.basjoo-feedback')).toBeNull();
     expect(document.querySelector('.basjoo-thumb-up')).toBeNull();
     expect(document.querySelector('.basjoo-thumb-down')).toBeNull();
@@ -227,8 +216,7 @@ describe('BasjooWidget thumbs feedback (#70)', () => {
   });
 
   it('paints the vote persisted on the visitor turn after a reload', async () => {
-    // The server stores the thumbs on the *user* row (`rating`), so the answer
-    // below it inherits the vote for display.
+    // `rating` на user-ходе — отображается под ответом ассистента.
     installFetch({
       history: [
         { id: 1, role: 'user', content: 'Where is my order?', sources: [], rating: -1, sender_type: null },

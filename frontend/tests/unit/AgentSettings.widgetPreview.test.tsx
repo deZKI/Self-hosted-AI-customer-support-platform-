@@ -184,7 +184,7 @@ describe('AgentSettings — live widget preview', () => {
 			expect(screen.queryByText('status.loading')).not.toBeInTheDocument(),
 		);
 
-		// jsdom does not compute a gradient, so the assertion is on the inline
+		// jsdom не вычисляет a gradient, so the assertion is on the inline
 		// declaration the widget itself would emit: the operator's colour as the
 		// first stop, its -20 ramp as the second.
 		const background = previewHeader().style.background;

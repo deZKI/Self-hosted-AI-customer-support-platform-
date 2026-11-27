@@ -1,20 +1,13 @@
 // @vitest-environment jsdom
 /**
- * #72 — the lead inbox.
+ * #72 — inbox лидов: реальный `api` и stub `fetch`, проверяем URL/method/body.
  *
- * Pinned on the real rendered surface, against the real `api` service and a
- * stubbed `fetch`, so the request the view actually makes (URL + method + body)
- * is what is asserted — not a mock call shape.
- *
- *  1. the list renders one row per lead from `GET /api/v1/admin/leads`;
- *  2. the header carries the server's `uncontacted` queue count;
- *  3. the contacted toggle PATCHes `/api/v1/admin/leads/{id}` with
- *     `{contacted: bool}` — the exact contract `leads_endpoints.py` reads;
- *  4. the source filter narrows the rows client-side;
- *  5. a row with `session_id` links to that agent's session centre, and a row
- *     without one renders no dead link;
- *  6. `/agents/:agentId/leads` sends `agent_id` (the server scopes), while the
- *     root roll-up sends none — and the filter/toggle behave the same there.
+ *  1. список из `GET /api/v1/admin/leads`;
+ *  2. в шапке `uncontacted` с сервера;
+ *  3. PATCH `{contacted}` — контракт `leads_endpoints.py`;
+ *  4. фильтр по source на клиенте;
+ *  5. `session_id` → центр сессий агента; без id — нет ссылки;
+ *  6. `/agents/:agentId/leads` шлёт `agent_id`; root — без scope.
  */
 import React from "react";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
@@ -36,7 +29,7 @@ vi.mock("../../hooks/useMediaQuery", () => ({
 	useMediaQuery: () => false,
 }));
 
-/** Keys verbatim plus their params: the counts are part of the contract. */
+/** Ключи и params — часть контракта. */
 function stableT(key: string, params?: Record<string, unknown>) {
 	if (params && Object.keys(params).length > 0) {
 		return `${key}|${JSON.stringify(params)}`;
@@ -131,8 +124,7 @@ function renderLeadsAt(path: string) {
 		<MemoryRouter initialEntries={[path]}>
 			<Routes>
 				<Route path="/leads" element={<Leads />} />
-				{/* The agent-scoped entry point: `useParams` only resolves under a
-				 * matching route, so the path table is part of the fixture. */}
+				{/* Agent-scoped маршрут: `useParams` только под matching route. */}
 				<Route path="/agents/:agentId/leads" element={<Leads />} />
 			</Routes>
 		</MemoryRouter>,
@@ -144,7 +136,7 @@ function renderLeads() {
 }
 
 describe("#72 lead inbox", () => {
-	it("renders one row per lead from GET /api/v1/admin/leads", async () => {
+	it("renders строка на лид from GET /api/v1/admin/leads", async () => {
 		renderLeads();
 
 		const row = await screen.findByTestId("lead-row-lead_1");
@@ -164,7 +156,7 @@ describe("#72 lead inbox", () => {
 		renderLeads();
 
 		const header = await screen.findByTestId("leads-uncontacted-count");
-		// One of the two fixture leads is still uncontacted.
+		// Один из двух fixture-лидов ещё uncontacted.
 		expect(header.textContent).toContain('"count":1');
 		expect(header.textContent).toContain('"count":2');
 	});
@@ -181,15 +173,14 @@ describe("#72 lead inbox", () => {
 		await waitFor(() => {
 			const patch = requests.find((request) => request.method === "PATCH");
 			expect(patch).toBeDefined();
-			// The service builds an absolute URL (window.location.origin), so the
-			// assertion is on the pathname — the contract is the path, not the host.
+			// Абсолютный URL сервиса — assert по pathname, не по host.
 			expect(new URL(String(patch?.url)).pathname).toBe(
 				"/api/v1/admin/leads/lead_1",
 			);
 			expect(patch?.body).toEqual({ contacted: true });
 		});
 
-		// The row re-renders from the response.
+		// Строка перерисовывается из ответа PATCH.
 		await waitFor(() =>
 			expect(screen.getByTestId("lead-contacted-lead_1")).toBeChecked(),
 		);
@@ -199,8 +190,7 @@ describe("#72 lead inbox", () => {
 		const user = userEvent.setup();
 		renderLeads();
 
-		// Both directions matter: a hardcoded `{contacted: true}` would pass the
-		// forward case above and silently make "un-contact" impossible.
+		// Оба направления: hardcoded `{contacted: true}` скроет снятие галочки.
 		const toggle = await screen.findByTestId("lead-contacted-lead_2");
 		expect(toggle).toBeChecked();
 
@@ -233,13 +223,12 @@ describe("#72 lead inbox", () => {
 		const user = userEvent.setup();
 		renderLeads();
 
-		// The offline-form lead has no session: opening it shows no session link.
+		// У offline-form нет session — нет ссылки на сессию.
 		await user.click(await screen.findByTestId("lead-row-lead_2"));
 		expect(await screen.findByTestId("lead-detail")).toBeInTheDocument();
 		expect(screen.queryByTestId("lead-session-link")).toBeNull();
 
-		// The prechat lead was captured in a conversation: the link points at
-		// that agent's sessions route with the public session id shown.
+		// Prechat-лид из чата — ссылка на sessions агента с публичным session id.
 		await user.click(screen.getByTestId("lead-row-lead_1"));
 		const link = await screen.findByTestId("lead-session-link");
 		expect(link).toHaveAttribute("href", "/agents/agt_1/sessions");
@@ -248,9 +237,8 @@ describe("#72 lead inbox", () => {
 });
 
 /* ---------------------------------------------------------------------------
- * Agent-scoped entry point (`/agents/:agentId/leads`). The scope is the
- * server's: the view must send `agent_id`, never filter a workspace payload
- * client-side, and the root roll-up must keep sending nothing.
+ * Agent-scoped (`/agents/:agentId/leads`). Scope на сервере: `agent_id` в запросе,
+ * не клиентский фильтр workspace; на `/leads` — без agent_id.
  * ------------------------------------------------------------------------- */
 describe("agent-scoped lead inbox", () => {
 	it("sends agent_id on /agents/:agentId/leads and none on the root roll-up", async () => {

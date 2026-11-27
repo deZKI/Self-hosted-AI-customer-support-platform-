@@ -2,24 +2,23 @@ FROM python:3.11-slim
 
 WORKDIR /app
 
-# Chromium into a stable path so the browser layer caches across rebuilds.
+# Chromium в стабильный путь — слой браузера кэшируется между пересборками.
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 
-# The upstream mirror is the default; `--build-arg DEBIAN_MIRROR=...` exists for
-# networks whose proxy mangles deb.debian.org's InRelease.
+# Зеркало Debian по умолчанию — upstream; `--build-arg DEBIAN_MIRROR=...`
+# нужен сетям, где proxy ломает InRelease deb.debian.org.
 ARG DEBIAN_MIRROR=http://deb.debian.org
 
-# System dependencies for curl_cffi and lxml
+# Системные зависимости для curl_cffi и lxml.
 RUN sed -i "s|http://deb.debian.org|${DEBIAN_MIRROR}|g" /etc/apt/sources.list.d/debian.sources \
     && apt-get update && apt-get install -y \
     curl \
     && rm -rf /var/lib/apt/lists/*
 
-# Copy and install Python dependencies
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-# crawl4ai drives Playwright's Chromium; --with-deps installs its shared libs.
+# crawl4ai использует Chromium через Playwright; --with-deps ставит shared libs.
 RUN playwright install --with-deps chromium
 
 COPY . .

@@ -1,26 +1,18 @@
 // @vitest-environment jsdom
 /**
- * Wave 5 / spec §7 (#15) — admin SPA at 375px CSS width.
+ * Волна 5 / спека §7 (#15) — админское SPA на ширине 375px CSS.
  *
- * jsdom has no layout engine, so "does it overflow" cannot be measured. This
- * file therefore asserts the *contract* the CSS/layout depends on:
+ * У jsdom нет layout-движка, «переполняется ли» измерить нельзя. Файл
+ * проверяет *контракт*, от которого зависит CSS/разметка:
  *
- *  1. `.admin-page` roots carry the mobile no-overflow class (overflow-x hidden)
- *     declared inside `@media (max-width: 768px)` in `src/index.css`.
- *  2. No element in the rendered tree declares an inline `width`/`minWidth`
- *     larger than 375px (a hard requirement: such a declaration forces
- *     horizontal overflow regardless of CSS).
- *  3. Every tap target is >= 44px tall, resolved as:
- *        declared inline `height`/`minHeight` >= 44px
- *          OR the element matches a selector from the mobile media block
- *             whose declaration sets `min-height` >= 44px.
- *     (Plain prose links are excluded — see `isTapTarget`.)
- *  4. The Playground renders one route with two tabs (R2): only the selected
- *     pane is mounted, and the mobile block makes the tab strip full width.
- *  5. The hamburger is inside `.mobile-header`, >= 44px, and opens the drawer.
+ *  1. Корни `.admin-page` несут mobile-класс без горизонтального overflow
+ *     (overflow-x hidden) внутри `@media (max-width: 768px)` в `src/index.css`.
+ *  2. Ни один узел не объявляет inline `width`/`minWidth` больше 375px.
+ *  3. Каждая зона нажатия >= 44px по высоте (inline или правило mobile block).
+ *  4. Playground: один маршрут, две вкладки (R2), монтируется выбранная панель.
+ *  5. Гамбургер в `.mobile-header`, >= 44px, открывает drawer.
  *
- * The CSS assertions read the real file with `fs` so the contract cannot rot
- * silently.
+ * CSS-assert читают реальный файл через `fs`, чтобы контракт не протух.
  */
 import React from "react";
 import { readFileSync } from "node:fs";
@@ -47,7 +39,7 @@ import type {
 } from "../../src/services/api";
 import { api } from "../../src/services/api";
 
-/* ------------------------------------------------------------------ mocks */
+/* ------------------------------------------------------------------ моки */
 
 const mediaState = vi.hoisted(() => ({ isMobile: true, isTablet: false }));
 
@@ -142,7 +134,7 @@ vi.mock("../../src/components/HelpTooltip", () => ({
 	default: () => null,
 }));
 
-/* --------------------------------------------------------- CSS extraction */
+/* --------------------------------------------------------- извлечение CSS */
 
 // `import.meta.url` is http(s) under the jsdom environment, so resolve from
 // the vitest root (frontend/) instead of from the module URL.
@@ -222,7 +214,7 @@ function cssMinHeightsFor(element: Element): number[] {
 	return values;
 }
 
-/* ------------------------------------------------------------- fixtures */
+/* ------------------------------------------------------------- фикстуры */
 
 const agentFixture: Agent = {
 	id: "agt_1",
@@ -268,7 +260,7 @@ const kbFixture: KnowledgeBaseDetail = {
 	created_at: "2026-01-01T00:00:00Z",
 };
 
-// #62: the daily message allowance is gone from `QuotaInfo`, so the fixture
+// #62: the daily message allowance убран from `QuotaInfo`, so the fixture
 // carries only the storage/abuse limits that survive.
 const quotaFixture = {
 	max_agents: 5,
@@ -358,7 +350,7 @@ beforeEach(() => {
 	});
 	mockedApi.streamChat.mockResolvedValue(undefined);
 	mockedApi.checkHealth.mockResolvedValue({ status: "healthy" } as never);
-	// jsdom has no layout: ChatPanel scrolls its message list on every update.
+	// У jsdom нет вёрстки: ChatPanel scrolls its message list on every update.
 	Element.prototype.scrollIntoView = vi.fn();
 });
 
@@ -366,7 +358,7 @@ afterEach(() => {
 	cleanup();
 });
 
-/* ------------------------------------------------------------- helpers */
+/* ------------------------------------------------------------- хелперы */
 
 /** The admin SPA's fixed reference viewport width for #15. */
 const VIEWPORT_PX = 375;
@@ -453,7 +445,7 @@ function assertTapTargets(root: HTMLElement) {
 function assertPageRootContract(view: HTMLElement, testId: string) {
 	const root = within(view).getByTestId(testId);
 	expect(root).toHaveClass("admin-page");
-	// ...and the class carries the real rule inside the mobile media block.
+	// ...and the class carries the real rule inside блок mobile media.
 	const adminPageMinHeightRules = rulesFor(".admin-page").map(
 		(rule) => rule.declarations,
 	);
@@ -463,7 +455,7 @@ function assertPageRootContract(view: HTMLElement, testId: string) {
 	).toBe(true);
 }
 
-/* --------------------------------------------------- CSS contract probes */
+/* --------------------------------------------------- проверки CSS-контракта */
 
 describe("mobile CSS contract (src/index.css)", () => {
 	it("declares the playground tab rules inside the mobile media block", () => {
@@ -631,7 +623,7 @@ describe("mobile CSS contract (src/index.css)", () => {
 	});
 });
 
-/* ------------------------------------------------------- 375px page roots */
+/* ------------------------------------------------------- корни страниц 375px */
 
 const { default: KnowledgeBases } = await import("../../src/views/KnowledgeBases");
 const { default: KnowledgeBaseDetailView } = await import(
@@ -665,7 +657,7 @@ describe("375px width: no horizontal overflow", () => {
 		assertNoInlineWidthOverflow(view as HTMLElement);
 		assertTapTargets(view as HTMLElement);
 
-		// §16: the 7-column table is gone. The KB list is now the shared
+		// §16: the 7-column table убран. The KB list is now the shared
 		// `list`/`list-row` primitive, same system as /agents.
 		const list = screen.getByTestId("kb-list");
 		expect(list.tagName).toBe("UL");
@@ -852,7 +844,7 @@ describe("375px width: no horizontal overflow", () => {
 	});
 });
 
-/* ------------------------------------------------------ playground tabs */
+/* ------------------------------------------------------ вкладки playground */
 
 describe("Playground tabs at mobile width", () => {
 	it("mounts only the chat pane by default", async () => {

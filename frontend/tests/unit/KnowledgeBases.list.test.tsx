@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * Spec §16 — the KB list rebuilt on the shared `list`/`list-row` primitives,
+ * Спека §16 — the KB list rebuilt on the shared `list`/`list-row` primitives,
  * and §18 — no manual refresh control anywhere in the KB surfaces.
  *
  * This file is deliberately independent of `KnowledgeBases.test.tsx`: it pins
@@ -52,7 +52,7 @@ vi.mock("../../src/hooks/useMediaQuery", () => ({
 	useIsMobile: () => false,
 }));
 
-/** Keys are returned verbatim so assertions target i18n keys directly. */
+/** Ключи как есть — assert'ы бьют в i18n keys, не в перевод. */
 function stableT(key: string, params?: Record<string, unknown>) {
 	return params ? `${key}|${JSON.stringify(params)}` : key;
 }
@@ -365,7 +365,7 @@ describe("KnowledgeBases list (§16 row contract)", () => {
 		expect(trigger.textContent).toContain(
 			"knowledgeBases.newKnowledgeBase",
 		);
-		// Nothing inline: no name field until the sheet opens.
+		// Ничего inline: no name field until the sheet opens.
 		expect(document.querySelector("input")).toBeNull();
 
 		await userEvent.click(trigger);

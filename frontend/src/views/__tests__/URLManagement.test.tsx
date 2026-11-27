@@ -9,12 +9,11 @@ import URLManagement from "../URLManagement";
 import { api } from "../../services/api";
 import type { URLSource } from "../../services/api";
 
-// Mock window.alert / confirm to prevent blocking
+// Мок alert/confirm
 vi.stubGlobal("alert", vi.fn());
 vi.stubGlobal("confirm", vi.fn().mockReturnValue(true));
 
-// The panel is KB-scoped: it reads `kbId` from the route and calls only the
-// canonical kb-scoped helpers. No agent id appears in the request path.
+// Панель в scope БЗ: `kbId` из route, только kb-scoped API.
 vi.mock("../../services/api", () => ({
   api: {
     getKnowledgeBase: vi.fn(),
@@ -32,7 +31,7 @@ vi.mock("../../services/api", () => ({
   },
 }));
 
-// Mock AuthContext
+// Мок AuthContext
 vi.mock("../../context/AuthContext", () => ({
   useAuth: () => ({
     admin: { id: 1, name: "Test Admin", email: "test@example.com", role: "super_admin" },
@@ -41,7 +40,7 @@ vi.mock("../../context/AuthContext", () => ({
   }),
 }));
 
-// Mock react-i18next (stable `t`: the loader is memoised on it)
+// Mock react-i18next (стабильный `t`)
 const stableT = (key: string, params?: Record<string, unknown>) =>
   params ? `${key}|${JSON.stringify(params)}` : key;
 
@@ -49,12 +48,12 @@ vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: stableT }),
 }));
 
-// Mock HelpTooltip
+// Мок HelpTooltip
 vi.mock("../../components/HelpTooltip", () => ({
   default: () => null,
 }));
 
-// Mock useMediaQuery hook
+// Мок useMediaQuery
 vi.mock("../../hooks/useMediaQuery", () => ({
   useIsMobile: () => false,
   useIsTablet: () => false,
@@ -133,7 +132,7 @@ describe("URLManagement", () => {
       expect(mockedApi.listKbUrls).toHaveBeenCalledWith("kb_test");
     });
 
-    // The legacy agent-scoped helpers must not be reachable from this view.
+    // Legacy agent-scoped хелперы недоступны из этого view.
     expect(mockedApi.listURLs).toBeUndefined();
     expect(mockedApi.createURLs).toBeUndefined();
     expect(mockedApi.uploadFiles).toBeUndefined();
@@ -184,7 +183,7 @@ describe("URLManagement", () => {
       expect(mockedApi.getAgent).toHaveBeenCalledWith("agt_test");
     });
 
-    // No save button: every control persists itself.
+    // Без кнопки Save: каждый контрол сохраняется сам.
     expect(
       screen.queryByRole("button", {
         name: "labels.urlManagement.saveSettings",
@@ -201,9 +200,7 @@ describe("URLManagement", () => {
       expect(mockedApi.updateAgent).toHaveBeenCalledTimes(1);
     });
 
-    // The auto-fetch knobs live on the *agent*; the KB page must never PATCH a
-    // KB-scoped endpoint for them, and one settled value is one PATCH — the
-    // payload carries only the field that changed.
+    // Auto-fetch на агенте: один PATCH, только изменённое поле.
     expect(mockedApi.updateAgent).toHaveBeenCalledWith("agt_test", {
       enable_auto_fetch: true,
     });
@@ -218,8 +215,7 @@ describe("URLManagement", () => {
       expect(mockedApi.getAgent).toHaveBeenCalledWith("agt_test");
     });
 
-    // The interval only renders once auto-fetch is on; that toggle is its own
-    // PATCH, so clear it before counting the debounced one.
+    // Интервал после включения auto-fetch; toggle — отдельный PATCH.
     fireEvent.click(
       within(card).getByRole("checkbox", {
         name: "labels.urlManagement.enableAutoFetch",
@@ -404,13 +400,10 @@ describe("URLManagement crawlPolling synchronization", () => {
     const sourceFile = path.join(__dirname, "../URLManagement.tsx");
     const content = fs.readFileSync(sourceFile, "utf-8");
 
-    // The KB page has no `tasks:status` agent poll any more; the polling loop
-    // owns its stop conditions and must say so.
-    expect(content).toContain(
-      "The KB index task is the only backend-side work signal",
-    );
-    expect(content).toContain("success-but-unindexed is NOT an");
-    expect(content).toContain("active signal");
+    // Стоп polling описан в исходнике (без `tasks:status` агента).
+    expect(content).toContain("Задача индекса БЗ");
+    expect(content).toContain("success-but-unindexed");
+    expect(content).toContain("терминальный");
   });
 
   it("uses a one-poll-stable stop threshold instead of a two-poll one", () => {

@@ -1,18 +1,14 @@
-"""Business hours (#43, contract C6) — `zoneinfo`, never a fixed offset.
+"""Бизнес-часы (#43, контракт C6) — `zoneinfo`, не фиксированный offset.
 
-`agent.business_hours` is JSON::
+`agent.business_hours` — JSON::
 
     {"timezone": "Asia/Shanghai",
      "schedule": [{"day": 0, "start": 540, "end": 1080}]}
 
-* ``day`` is 0 = Monday (Python ``weekday()``), ``start``/``end`` are minutes
-  from local midnight.
-* ``end <= start`` means the range wraps past midnight (22:00→02:00 is one
-  range on the day it opens, not two).
-* Resolution goes through `zoneinfo.ZoneInfo`, so DST is the library's job: a
-  schedule is wall-clock local time, and the offset follows the date.
-* No config, an empty schedule, or anything unparsable = "no hours configured"
-  = always online (today's behaviour), with a warning for the unparsable case.
+* ``day`` — 0 = понедельник (``weekday()``), ``start``/``end`` — минуты от локальной полуночи.
+* ``end <= start`` — диапазон через полночь (22:00→02:00 — один диапазон в день открытия).
+* Разрешение через `zoneinfo.ZoneInfo`: DST на стороне библиотеки, расписание — wall-clock.
+* Нет конфига / пустой schedule / мусор = всегда онлайн, с warning при неразборчивом.
 """
 
 from __future__ import annotations
@@ -27,8 +23,7 @@ logger = logging.getLogger(__name__)
 MINUTES_PER_DAY = 24 * 60
 _WEEK = 7
 
-# Extra days scanned around "today" so a wrapping range that opened yesterday
-# and one that opens tomorrow are both considered.
+# Доп. дни вокруг «сегодня»: диапазон, открытый вчера и завтра, оба учитываются.
 _DAY_WINDOW = (-1, 0, 1, 2)
 
 
@@ -36,17 +31,16 @@ def _as_utc(now: Optional[datetime]) -> datetime:
     if now is None:
         return datetime.now(timezone.utc)
     if now.tzinfo is None:
-        # A naive datetime is UTC by convention in this codebase (SQLite drops
-        # the offset on read, and every writer stores UTC).
+        # Naive datetime в кодовой базе — UTC (SQLite теряет offset, пишут UTC).
         return now.replace(tzinfo=timezone.utc)
     return now
 
 
 def _parse_config(agent) -> Optional[tuple[ZoneInfo, list[tuple[int, int, int]]]]:
-    """Return ``(tz, [(day, start, end), ...])`` or None when not configured.
+    """``(tz, [(day, start, end), ...])`` или None, если часы не настроены.
 
-    Anything malformed is logged once per call and treated as "no hours", which
-    is always-online: a broken schedule must never lock visitors out of chat.
+    Мусор логируется и трактуется как «нет часов» = всегда онлайн: сломанное
+    расписание не должно отрезать чат.
     """
     raw = getattr(agent, "business_hours", None) if agent is not None else None
     if not raw:
@@ -65,7 +59,7 @@ def _parse_config(agent) -> Optional[tuple[ZoneInfo, list[tuple[int, int, int]]]
     try:
         tz = ZoneInfo(tz_name.strip())
     except Exception:
-        # ZoneInfoNotFoundError / ValueError / OSError: an unknown IANA name.
+        # ZoneInfoNotFoundError / ValueError / OSError: неизвестное IANA-имя.
         logger.warning(
             "timezone business_hours %r не является известным IANA-именем; "
             "агент считается всегда онлайн",
@@ -105,19 +99,19 @@ def _parse_config(agent) -> Optional[tuple[ZoneInfo, list[tuple[int, int, int]]]
         ranges.append((day, start, end))
 
     if not ranges:
-        # A timezone with no ranges says nothing about when to be open.
+        # Часовой пояс без диапазонов не задаёт, когда открыто.
         return None
     return tz, ranges
 
 
 def _is_open_at(ranges: list[tuple[int, int, int]], weekday: int, minutes: int) -> bool:
-    """Is ``minutes``-past-midnight on ``weekday`` inside any configured range?"""
+    """Попадает ли ``minutes`` после полуночи в ``weekday`` в любой диапазон?"""
     for day, start, end in ranges:
         if start < end:
             if weekday == day and start <= minutes < end:
                 return True
         else:
-            # Wraps past midnight: opens on `day`, closes on the next weekday.
+            # Через полночь: открытие в `day`, закрытие на следующем дне недели.
             if weekday == day and minutes >= start:
                 return True
             if weekday == (day + 1) % _WEEK and minutes < end:
@@ -126,14 +120,12 @@ def _is_open_at(ranges: list[tuple[int, int, int]], weekday: int, minutes: int) 
 
 
 def _localize(day: date, minutes: int, tz: ZoneInfo) -> datetime:
-    """The instant a wall-clock boundary happens, DST-safe.
+    """Момент границы по местному времени, с учётом DST.
 
-    A local time can be ambiguous (fall back: 01:30 happens twice) or missing
-    (spring forward: 01:30 never happens). Resolving through `zoneinfo` with
-    both ``fold`` values and keeping the earliest instant means a fall-back
-    boundary is the first occurrence and a spring-forward boundary lands on the
-    transition window instead of an hour off. No arithmetic on a fixed offset
-    anywhere — the offset is always the library's answer for that date.
+    Локальное время может быть неоднозначным (откат: 01:30 дважды) или
+    отсутствующим (перевод: 01:30 не бывает). `zoneinfo` с обоими ``fold`` и
+    earliest instant: откат — первое вхождение, перевод — окно перехода, не ±час.
+    Нигде арифметика с фиксированным offset — только ответ библиотеки на дату.
     """
     naive = datetime.combine(day, time(0, 0)) + timedelta(minutes=minutes)
     first = naive.replace(tzinfo=tz, fold=0)
@@ -145,7 +137,7 @@ def _localize(day: date, minutes: int, tz: ZoneInfo) -> datetime:
 
 
 def is_online(agent, now: Optional[datetime] = None) -> bool:
-    """True when the agent is inside its configured hours (always-on if none)."""
+    """True, если агент в настроенных часах (нет конфига — всегда онлайн)."""
     parsed = _parse_config(agent)
     if parsed is None:
         return True
@@ -156,10 +148,10 @@ def is_online(agent, now: Optional[datetime] = None) -> bool:
 
 
 def next_transition(agent, now: Optional[datetime] = None) -> Optional[datetime]:
-    """The next instant `is_online` flips, or None when hours are not configured.
+    """Следующий момент смены `is_online` или None без настроенных часов.
 
-    Returned in the agent's own timezone, so ``.hour`` is the wall-clock hour the
-    operator configured (this is what makes the DST assertion meaningful).
+    В часовом поясе агента — ``.hour`` это стена, которую настроил оператор
+    (смысл DST-ассертов в тестах).
     """
     parsed = _parse_config(agent)
     if parsed is None:
@@ -183,13 +175,13 @@ def next_transition(agent, now: Optional[datetime] = None) -> Optional[datetime]
 
 
 def config_payload(agent) -> Optional[dict[str, Any]]:
-    """The public `business_hours` value for `config:public` (raw or None)."""
+    """Публичное значение `business_hours` для `config:public` (raw или None)."""
     raw = getattr(agent, "business_hours", None) if agent is not None else None
     return raw if isinstance(raw, dict) else None
 
 
 def away_message(agent) -> Optional[str]:
-    """The operator's away copy, or None so the caller applies its default."""
+    """Текст «мы offline» оператора или None — вызывающий подставит свой default."""
     message = getattr(agent, "away_message", None) if agent is not None else None
     if isinstance(message, str) and message.strip():
         return message

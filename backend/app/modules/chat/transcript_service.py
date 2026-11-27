@@ -1,17 +1,15 @@
-"""Transcript email (#41): plain text over SMTP, sent exactly once per session.
+"""Transcript email (#41): plain text по SMTP, ровно один раз на сессию.
 
-Three rules shape this module.
+Три правила модуля.
 
-* **`aiosmtplib` is not a dependency** (see `backend/requirements.txt`), and the
-  spec forbids adding one on a request path, so the send is stdlib `smtplib` in
-  a worker thread via `anyio.to_thread.run_sync`.
-* **Unset SMTP is a configuration state, not a failure.** `SmtpNotConfigured`
-  is raised and the route turns it into a 503 whose detail is the localized
-  "SMTP 未配置" / "SMTP is not configured" — never a 500 and never a traceback.
-* **Exactly once** is enforced by the caller's conditional `UPDATE` on
-  `transcript_sent_at` (`services.lead_service.touch_transcript_sent`); this
-  module only renders and sends. It never touches the session row, so the guard
-  cannot be bypassed by calling it twice.
+* **`aiosmtplib` не зависимость** (см. `backend/requirements.txt`); на request-path
+  новую зависимость добавлять нельзя — отправка через stdlib `smtplib` в worker-потоке
+  (`anyio.to_thread.run_sync`).
+* **Ненастроенный SMTP — состояние конфигурации, не сбой.** `SmtpNotConfigured`
+  → 503 с локализованным текстом «SMTP не настроен» / "SMTP is not configured", без 500 и traceback.
+* **Exactly once** обеспечивает условный `UPDATE` вызывающего по
+  `transcript_sent_at` (`services.lead_service.touch_transcript_sent`); этот модуль
+  только рендерит и шлёт, строку сессии не трогает — обход guard повторным вызовом невозможен.
 """
 
 from __future__ import annotations
@@ -32,25 +30,24 @@ from app.core.config import settings
 
 logger = logging.getLogger(__name__)
 
-# The exact English msgid the backend catalog translates; the route localizes it
-# with `i18n.core._`. Kept as one constant so the test and the catalog agree.
+# Точный английский msgid для каталога i18n; маршрут локализует через `i18n.core._`.
+# Одна константа — согласованность с тестом и каталогом (runtime-строка не меняется).
 SMTP_NOT_CONFIGURED_MESSAGE = "SMTP is not configured"
 SMTP_SEND_FAILED_MESSAGE = "Could not send the transcript email"
 
 SMTP_TIMEOUT_SECONDS = 20
 
-# How many turns the plain-text body carries. A transcript is a record of the
-# conversation, not a data export: the same 10-turn window the model sees keeps
-# the message a size every mail server accepts.
+# Сколько ходов в plain-text теле. Транскрипт — запись диалога, не выгрузка данных;
+# размер, приемлемый для любого почтового сервера.
 TRANSCRIPT_MAX_MESSAGES = 500
 
 
 class SmtpNotConfigured(RuntimeError):
-    """SMTP_HOST/SMTP_FROM are unset; the route answers 503."""
+    """SMTP_HOST/SMTP_FROM не заданы; маршрут отвечает 503."""
 
 
 class TranscriptSendFailed(RuntimeError):
-    """SMTP answered with an error. The claim is released so a retry can work."""
+    """SMTP вернул ошибку. Claim снимается, чтобы можно был повторить отправку."""
 
 
 @dataclass(frozen=True)
@@ -68,10 +65,9 @@ class SmtpSettings:
 
 
 def load_smtp_settings() -> SmtpSettings:
-    """Read SMTP_* from the environment exactly once per call.
+    """Прочитать SMTP_* из окружения на каждый вызов.
 
-    Not cached: an operator who sets the variables and restarts does not have to
-    also clear a process-level cache, and the values are cheap to read.
+    Без кэша: после смены переменных и рестарта не нужно сбрасывать process-cache.
     """
     port_raw = (getattr(settings, "smtp_port", "") or "").strip()
     try:
@@ -104,11 +100,10 @@ def render_transcript(
     created_at: Optional[datetime] = None,
     contact_name: Optional[str] = None,
 ) -> str:
-    """The plain-text body: a header block, then `role: content` lines.
+    """Plain-text тело: заголовок, затем строки `role: content`.
 
-    Roles are spelled out rather than symbolized so the mail is readable in a
-    terminal and in every client; a human reply is marked as such because the
-    transcript's whole point is who said what.
+    Роли прописаны словами для читаемости в терминале и любом клиенте;
+    ответ оператора явно помечен — смысл транскрипта в том, кто что сказал.
     """
     lines: list[str] = []
     from app.core.config import settings
@@ -170,7 +165,7 @@ def build_email(
 
 
 def _send_sync(smtp: SmtpSettings, email: EmailMessage) -> None:
-    """Blocking SMTP conversation. Runs in a worker thread, never on the loop."""
+    """Блокирующий диалог SMTP. В worker-потоке, не на event loop."""
     if smtp.use_tls:
         context = ssl.create_default_context()
         with smtplib.SMTP(smtp.host, smtp.port, timeout=SMTP_TIMEOUT_SECONDS) as client:
@@ -195,12 +190,12 @@ async def send_transcript_email(
     subject: str,
     body: str,
 ) -> None:
-    """Send one plain-text mail, or raise a typed error the route can map.
+    """Отправить одно plain-text письмо или выбросить типизированную ошибку для маршрута.
 
-    Raises `SmtpNotConfigured` (503) when the environment has no SMTP host or
-    sender, and `TranscriptSendFailed` (502) when the server rejects the send —
-    a caller that already claimed the idempotency slot must release it in that
-    case so a retry is possible.
+    Raises:
+        `SmtpNotConfigured` (503), если нет SMTP host/sender;
+        `TranscriptSendFailed` (502), если сервер отклонил — вызывающий, занявший
+        idempotency-слот, должен его освободить для повтора.
     """
     if not recipient or not recipient.strip():
         raise TranscriptSendFailed("No recipient address for this session")

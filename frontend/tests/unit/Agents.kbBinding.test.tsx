@@ -158,7 +158,7 @@ beforeEach(() => {
 });
 
 /**
- * R3: the blind bind/unbind toggle is gone from the row menu. Binding now
+ * R3: the blind bind/unbind toggle убран from меню строки. Binding now
  * happens on the agent dashboard, which shows the current KB and opens the
  * shared chooser; the row keeps its name/status/facts and the non-KB actions.
  */
@@ -200,14 +200,14 @@ describe("Agents knowledge-base column", () => {
 				name: /knowledgeBases\.actions\.(bind|unbind)/,
 			}),
 		).not.toBeInTheDocument();
-		// The non-KB actions stay.
+		// Действия не про KB остаются.
 		expect(
 			within(freeMenu).getByRole("menuitem", { name: "agents.pause" }),
 		).toBeInTheDocument();
 		expect(
 			within(freeMenu).getByRole("menuitem", { name: "agents.delete" }),
 		).toBeInTheDocument();
-		// R4/#29: `agents.open` is gone — the row itself is the way in.
+		// R4/#29: `agents.open` убран — the row itself is вход.
 		expect(
 			within(freeMenu).queryByRole("menuitem", { name: "agents.open" }),
 		).not.toBeInTheDocument();
@@ -281,14 +281,14 @@ describe("Agents knowledge-base unbind icon (#28)", () => {
 			"agt_bound",
 			null,
 		);
-		// One reload follows the mutation.
+		// После мутации — одна перезагрузка.
 		await waitFor(() => {
 			expect(mockedApi.listAgents).toHaveBeenCalledTimes(2);
 		});
 		expect(confirmSpy).toHaveBeenCalledWith(
 			"agents.unbindKnowledgeBaseConfirm",
 		);
-		// The row navigates on click; the button must not.
+		// Строка навигирует on click; the button must not.
 		expect(router.state.location.pathname).toBe("/agents");
 
 		confirmSpy.mockRestore();
@@ -326,7 +326,7 @@ describe("Agents knowledge-base unbind icon (#28)", () => {
 	});
 });
 
-/** #29: the row menu is 停用 + 删除 (or 启用 + 删除 once paused), never "open". */
+/** #29: меню строки is 停用 + 删除 (or 启用 + 删除 once paused), never "open". */
 describe("Agents lifecycle menu (#29)", () => {
 	it("pauses an agent once through the pause item", async () => {
 		const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
@@ -341,7 +341,7 @@ describe("Agents lifecycle menu (#29)", () => {
 		});
 		expect(mockedApi.pauseAgent).toHaveBeenCalledWith("agt_bound");
 		expect(confirmSpy).toHaveBeenCalledWith("agents.pauseConfirm");
-		// Pause is not a delete.
+		// Пауза — не удаление.
 		expect(mockedApi.deleteAgent).not.toHaveBeenCalled();
 
 		confirmSpy.mockRestore();
@@ -390,7 +390,7 @@ describe("Agents lifecycle menu (#29)", () => {
 // `/agents/:agentId/knowledge` is now a redirect-only view (KnowledgeBaseSetup):
 // it reads kbStatus(agentId) and forwards to the bound KB source page, or to
 // the KB list with `?bindAgent=` when the agent has no KB. The inline wizard
-// that used to live here is gone; the assertions below describe the redirect.
+// that used to live here убран; the assertions below describe the redirect.
 
 function renderAgentKnowledgePage(agentId = "agt_bound") {
 	const router = createMemoryRouter(
@@ -435,13 +435,13 @@ describe("agent knowledge page", () => {
 			expect(router.state.location.pathname).toBe("/knowledge-bases/kb_bound");
 		});
 		expect(mockedApi.kbStatus).toHaveBeenCalledWith("agt_bound");
-		// The legacy agent-scoped inline wizard/config surface is gone.
+		// The legacy agent-scoped inline wizard/config surface убран.
 		expect(screen.queryByTestId("kb-wizard")).not.toBeInTheDocument();
 		expect(screen.queryByTestId("kb-unbind")).not.toBeInTheDocument();
 		expect(mockedApi.getKnowledgeBase).not.toHaveBeenCalled();
 	});
 
-	// Spec §13 (lane SHELL) inverted this: an unbound agent now sees a bind
+	// Спека §13 (лейн SHELL) инвертировано this: an unbound agent now sees a bind
 	// prompt in place (no silent bounce to the KB list) whose primary action
 	// carries `?bindAgent=<id>`. The agent page itself stays put.
 	it("prompts an unbound agent to bind, linking to the KB list with the bind query", async () => {
@@ -540,7 +540,7 @@ describe("KBSetupGuard", () => {
 		renderGuard("banner");
 		const link = await screen.findByRole("link", { name: "kb.setupButton" });
 		expect(link).toHaveAttribute("href", "/knowledge-bases");
-		// Children still render under the banner.
+		// Children рендерятся под баннером.
 		expect(screen.getByText("guarded content")).toBeInTheDocument();
 	});
 
@@ -557,7 +557,7 @@ describe("KBSetupGuard", () => {
 			await screen.findByRole("link", { name: "kb.guardOpenList" }),
 		).toHaveAttribute("href", "/knowledge-bases");
 		// Setup happens in /knowledge-bases now; the agent knowledge page link
-		// (and the inline wizard it used to open) is gone.
+		// (and the inline wizard it used to open) убран.
 		expect(
 			screen.queryByRole("link", { name: "kb.guardAgentPage" }),
 		).not.toBeInTheDocument();

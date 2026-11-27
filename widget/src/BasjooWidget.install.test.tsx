@@ -1,11 +1,6 @@
 /**
- * #40 — the install surface in the widget.
- *
- * The widget is a plain class that builds DOM imperatively, so these tests drive
- * the real `init()` against a jsdom document and assert on the rendered DOM, on
- * `console` output and on the storage keys. `fetch` is stubbed: the assertions
- * are about the widget's contract with the server-baked `__BASJOO_CONFIG__`,
- * not about the backend (covered in backend/tests/test_embed_loader.py).
+ * #40 — install/SDK: `__BASJOO_CONFIG__`, DOM, storage, console; fetch заглушен.
+ * Бэкенд: test_embed_loader.py.
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
@@ -64,7 +59,7 @@ function sseResponse(events: string[]): Response {
   return { ok: true, status: 200, body: stream, json: async () => ({}), text: async () => body } as unknown as Response;
 }
 
-/** Route every fetch the widget makes to a deterministic response. */
+/** Детерминированные ответы на все fetch виджета. */
 function installFetch(calls: Array<{ url: string; body?: unknown }> = []) {
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
@@ -92,7 +87,7 @@ function makeWidget(overrides: { agentId?: string; apiBase?: string } = {}): Wid
   });
 }
 
-/** jsdom is served from `/`; an excluded-path test needs the real page path. */
+/** jsdom на `/` — для excluded_paths подменяем pathname. */
 function withPathname(pathname: string): () => void {
   const original = window.location.pathname
   Object.defineProperty(window, 'location', {
@@ -109,7 +104,7 @@ function withPathname(pathname: string): () => void {
   }
 }
 
-/** `matchMedia('(pointer: fine)')` decides the reopen asymmetry. */
+/** `matchMedia('(pointer: fine)')` — асимметрия reopen desktop/mobile. */
 function setFinePointer(fine: boolean): void {
   vi.stubGlobal(
     'matchMedia',
@@ -166,12 +161,12 @@ describe('BasjooWidget install surface (#40)', () => {
       const widget = makeWidget();
       await widget.init();
 
-      // No bubble, no window, no styles — the script loaded and did nothing.
+      // Скрипт загрузился — без bubble, окна и стилей.
       expect(document.getElementById('basjoo-widget-container')).toBeNull();
       expect(document.getElementById('basjoo-widget-button')).toBeNull();
       expect(document.getElementById('basjoo-chat-window')).toBeNull();
       expect(document.getElementById('basjoo-widget-styles')).toBeNull();
-      // And no request either: nothing was created and nothing was fetched.
+      // И без fetch — виджет не инициализировался.
       expect(document.body.innerHTML.trim()).toBe('');
 
       widget.destroy();
@@ -208,17 +203,17 @@ describe('BasjooWidget install surface (#40)', () => {
     setEmbedConfig({
       agent_id: 'agent-1',
       api_base: 'https://api.example.com',
-      // One broken pattern, one valid one that does not match '/'.
+      // Один битый паттерн, один валидный, не для `/`.
       excluded_paths: ['([', '^/admin'],
     });
 
     const widget = makeWidget();
     await expect(widget.init()).resolves.toBeUndefined();
 
-    // The bad pattern is named in a warning, not swallowed silently…
+    // Битый паттерн — в console.warn, не молча…
     expect(warnings.some((line) => line.includes('invalid excluded_paths'))).toBe(true);
     expect(warnings.some((line) => line.includes('(['))).toBe(true);
-    // …and the widget still mounted.
+    // …виджет всё равно смонтирован.
     expect(document.getElementById('basjoo-widget-container')).toBeTruthy();
 
     widget.destroy();
@@ -238,15 +233,14 @@ describe('BasjooWidget install surface (#40)', () => {
     const widget = makeWidget();
     await widget.init();
 
-    // No bubble, no launcher.
+    // Без bubble и launcher.
     expect(document.getElementById('basjoo-widget-button')).toBeNull();
 
     const host = document.querySelector('#help-panel .basjoo-inline-host');
     expect(host).toBeTruthy();
     const chatWindow = document.getElementById('basjoo-chat-window');
     expect(chatWindow).toBeTruthy();
-    // The window lives inside the operator's container and starts open (there
-    // is no button to open it with).
+    // Inline: окно в контейнере оператора, сразу открыто (нет кнопки).
     expect(chatWindow?.closest('#help-panel')).toBeTruthy();
     expect(chatWindow?.classList.contains('open')).toBe(true);
 
@@ -282,7 +276,7 @@ describe('BasjooWidget install surface (#40)', () => {
 
     expect(document.getElementById('basjoo-widget-button')).toBeTruthy();
     expect(document.getElementById('basjoo-chat-window')).toBeTruthy();
-    // Today's welcome message still renders when there are no cards.
+    // Без cards — обычное welcome.
     expect(document.querySelector('.basjoo-messages')?.textContent).toContain('Hi there');
     expect(calls.some((call) => call.url.includes('/api/v1/config:public'))).toBe(true);
 
@@ -308,12 +302,12 @@ describe('BasjooWidget install surface (#40)', () => {
     expect(message).toContain(window.location.origin);
     expect(message).toContain('https://a.com');
     expect(message).toContain('https://b.com');
-    // The exact sentence the issue asks for, not a bare 403.
+    // Текст из тикета, не голый 403.
     expect(message).toContain(
       `Basjoo: origin ${window.location.origin} is not allowed for this agent (allowed: https://a.com, https://b.com)`,
     );
 
-    // And it renders nothing, rather than mounting a widget that cannot talk.
+    // Ничего не монтируем, если домен запрещён.
     expect(document.getElementById('basjoo-widget-container')).toBeNull();
 
     widget.destroy();
@@ -352,11 +346,11 @@ describe('BasjooWidget install surface (#40)', () => {
     const labels = Array.from(document.querySelectorAll('.basjoo-starter')).map(
       (node) => node.textContent,
     );
-    // On `/` the /pricing starter is absent; the unscoped one still shows.
+    // На `/` scoped starter скрыт, без scope — виден.
     expect(labels).toEqual(['Anywhere']);
     expect(labels).not.toContain('See pricing');
 
-    // Clicking a message starter sends its text.
+    // Клик по message-starter отправляет его текст.
     (document.querySelector('.basjoo-starter') as HTMLButtonElement).click();
     await new Promise((resolve) => setTimeout(resolve, 0));
     const streamCall = calls.find((call) => call.url.includes('/api/v1/chat/stream'));
@@ -409,8 +403,7 @@ describe('BasjooWidget install surface (#40)', () => {
     setEmbedConfig({
       agent_id: 'agent-1',
       api_base: 'https://api.example.com',
-      // A broken scope is operator data too: it must not throw and must not
-      // silently hide the starter the operator asked for.
+      // Битый scope в данных оператора — не throw и не прячем starter молча.
       starters: [{ label: 'Anywhere', action: 'message', value: 'Hi', path: '([' }],
     });
 
@@ -443,7 +436,7 @@ describe('BasjooWidget install surface (#40)', () => {
     expect(cards).toHaveLength(2);
     expect(document.querySelector('.basjoo-card-heading')?.textContent).toBe('Shipping');
     expect(document.querySelector('.basjoo-card-text')?.textContent).toBe('Where is my order?');
-    // Cards replace the welcome message — no regression, no duplication.
+    // Cards вместо welcome — без дубля.
     expect(document.querySelector('.basjoo-messages')?.textContent).not.toContain('Hi there');
 
     widget.destroy();
@@ -483,15 +476,14 @@ describe('BasjooWidget install surface (#40)', () => {
       '_blank',
       'noopener',
     );
-    // A link starter must not send a message.
+    // link-starter не шлёт сообщение в чат.
     expect(calls.some((call) => call.url.includes('/api/v1/chat/stream'))).toBe(false);
 
     widget.destroy();
   });
 
   it('decides the rollout once per visitor and keeps it (sticky)', async () => {
-    // A seeded 0.9 puts this visitor above a 50% rollout: Math.random()*100 < 50
-    // is false, so they are OUT — and that decision must stick.
+    // seed 0.9 при 50% rollout — OUT; решение закрепляется.
     const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.9);
 
     setEmbedConfig({
@@ -507,8 +499,7 @@ describe('BasjooWidget install surface (#40)', () => {
     first.destroy();
     teardownDom();
 
-    // Second page load, same visitor: the sticky value is reused, so the draw
-    // is not repeated (and a high draw cannot flip them in).
+    // Повторный визит — тот же sticky draw, без перевыбора.
     randomSpy.mockClear();
     randomSpy.mockReturnValue(0.1);
     const second = makeWidget();
@@ -530,7 +521,7 @@ describe('BasjooWidget install surface (#40)', () => {
     const off = makeWidget();
     await off.init();
     expect(document.getElementById('basjoo-widget-container')).toBeNull();
-    // 0 and 100 are absolute: no coin is flipped, so nothing is stored.
+    // 0% и 100% — без random, в storage ничего.
     expect(window.localStorage.getItem('basjoo_rollout_agent-1')).toBeNull();
     off.destroy();
     teardownDom();
@@ -551,7 +542,7 @@ describe('BasjooWidget install surface (#40)', () => {
     setEmbedConfig({ agent_id: 'agent-1', api_base: 'https://api.example.com' });
     installFetch();
 
-    // Desktop: the remembered open state comes back.
+    // Desktop: восстанавливаем сохранённый open.
     setFinePointer(true);
     window.localStorage.setItem('basjoo_open_agent-1', 'open');
     const desktop = makeWidget();
@@ -560,7 +551,7 @@ describe('BasjooWidget install surface (#40)', () => {
     desktop.destroy();
     teardownDom();
 
-    // Phone: a full-screen takeover on return is hostile, so it stays closed.
+    // Mobile: при возврате не разворачиваем на весь экран.
     setFinePointer(false);
     window.localStorage.setItem('basjoo_open_agent-1', 'open');
     const phone = makeWidget();
@@ -576,7 +567,7 @@ describe('BasjooWidget install surface (#40)', () => {
 
     const widget = makeWidget();
     await widget.init();
-    // Mobile never persists, so a later desktop visit is not surprised either.
+    // Mobile open не persist — desktop потом не «всплывает» открытым.
     expect(window.localStorage.getItem('basjoo_open_agent-1')).toBeNull();
     widget.destroy();
   });
@@ -630,8 +621,7 @@ describe('BasjooWidget install surface (#40)', () => {
 
   it('takes the agent id and api base from the baked config', async () => {
     const calls = installFetch();
-    // No agentId and no apiBase passed by hand: the loader supplies both, and
-    // neither may come from window.location.
+    // agentId/apiBase только из loader embed, не из window.location.
     setEmbedConfig({ agent_id: 'agt_baked', api_base: 'https://api.example.com' });
 
     const BasjooWidget = (window as unknown as {
@@ -650,10 +640,7 @@ describe('BasjooWidget install surface (#40)', () => {
   });
 
   it('stores the session under the default agent id when none was configured', async () => {
-    // `config:public` can answer a `default_agent_id` for an embed that names no
-    // agent. The session storage key is derived from the agent id, so it must
-    // be recomputed from that default — otherwise the session lands under
-    // `basjoo_session_` and two default-id widgets collide.
+    // default_agent_id из config:public — ключ session пересчитываем, иначе коллизия в storage.
     const calls: Array<{ url: string; body?: unknown }> = [];
     vi.stubGlobal(
       'fetch',
@@ -683,10 +670,10 @@ describe('BasjooWidget install surface (#40)', () => {
     (document.querySelector('.basjoo-send') as HTMLButtonElement).click();
     await new Promise((resolve) => setTimeout(resolve, 60));
 
-    // The stream carried the default agent id…
+    // В stream ушёл default agent id…
     const streamCall = calls.find((call) => call.url.includes('/api/v1/chat/stream'));
     expect((streamCall?.body as { agent_id?: string }).agent_id).toBe('agt_default');
-    // …and the session is stored under that id, not the empty one.
+    // …session в storage под этим id, не под пустым.
     expect(window.localStorage.getItem('basjoo_session_agt_default')).toBe('sess_stream');
     expect(window.localStorage.getItem('basjoo_session_')).toBeNull();
 

@@ -1,12 +1,11 @@
-"""Curated Q&A, revise-answer write-back, fixed facts and procedures (#39).
+"""Кураторский Q&A, write-back revise-answer, fixed facts и процедуры (#39).
 
-Q&A belongs to the **KB**, not the agent: a pair is embedded into the KB's own
-`qa_<hex>` collection with the KB's own embedding model, and a KB outlives every
-agent bound to it. The agent-scoped write-back routes resolve the KB through the
-`agents.kb_id` binding (`require_bound_kb`) and answer 409 when it is missing.
+Q&A принадлежит **KB**, не агенту: пара эмбеддится в свою collection `qa_<hex>`
+моделью KB и переживает любых привязанных агентов. Маршруты write-back в области агента резолвят KB через
+привязку `agents.kb_id` (`require_bound_kb`) и отвечают 409, если её нет.
 
-The admin auth dependencies are the ones `api.v1.endpoints` already uses; no new
-permission model is introduced here.
+Используются те же зависимости админ-авторизации, что в `api.v1.endpoints`;
+новая модель прав здесь не вводится.
 """
 
 import logging
@@ -60,14 +59,11 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/v1", tags=["qa"])
 
-# Issue #42's rule, reused here: a question shorter than this cannot be a real
-# visitor question, so it is never turned into a curated pair.
+# Правило #42: короче порога — не вопрос посетителя, в кураторскую пару не идёт.
 MIN_QA_QUESTION_LENGTH = UNANSWERED_MIN_QUESTION_CHARS
 
-# #60 — the keyword-path limits the write endpoint enforces. The per-keyword
-# floor is `keyword_fallback.MIN_KEYWORD_LENGTH`: the same constant the matcher
-# uses to skip a keyword, so "rejected at write time" and "can never match"
-# cannot drift apart.
+# #60 — лимиты keyword-path на write. Нижняя граница — `MIN_KEYWORD_LENGTH`
+# matcher'а: отказ при записи и «никогда не сматчится» не расходятся.
 MAX_QA_KEYWORDS = 20
 MAX_QA_KEYWORD_LENGTH = 40
 
@@ -83,7 +79,7 @@ def _require_workspace(current_user: AdminUser) -> int:
 async def _load_kb_in_workspace(
     db: AsyncSession, kb_id: str, current_user: AdminUser
 ) -> KnowledgeBase:
-    """A KB from another workspace behaves exactly like a missing one."""
+    """KB из другого workspace — как отсутствующая."""
     kb = await db.scalar(
         select(KnowledgeBase).where(
             KnowledgeBase.id == kb_id,
@@ -116,17 +112,10 @@ def _validate_question(question: str) -> str:
     return text
 
 def _validate_keywords(keywords: Optional[list[str]]) -> list[str]:
-    """Normalise, reject, dedupe — the write-time half of the #60 contract.
+    """Нормализация, отказ, dedupe — write-time половина контракта #60.
 
-    `services.keyword_fallback.normalize` is the *same* function `match()` calls
-    on both sides, so a keyword this accepts is a keyword the matcher compares
-    exactly. A blank entry normalises to `""` and is therefore rejected by the
-    same length rule as a single character — never silently dropped, because a
-    silently dropped trigger is an operator believing a pair is reachable when
-    it is not.
-
-    Order is preserved on dedupe so the operator's own ordering is what the
-    admin API gives back.
+    Тот же `normalize`, что и в `match()`. Пустая строка → отказ по длине, не тихий drop.
+    Порядок при dedupe сохраняется для ответа admin API.
     """
     if not keywords:
         return []
@@ -163,12 +152,11 @@ def _validate_keywords(keywords: Optional[list[str]]) -> list[str]:
     return normalised
 
 async def _sync_best_effort(item: QaItem, db: AsyncSession) -> None:
-    """Persist first, index second: an embedding outage must not lose the row."""
+    """Сначала persist, потом индекс: сбой embed не должен потерять строку."""
     try:
         await QaService().sync_item(item, db)
         await db.commit()
-        # `embedding_hash` is written by the sync and `updated_at` is
-        # server-generated, so both need one round trip before serialisation.
+        # sync пишет `embedding_hash`, `updated_at` — на сервере; refresh перед сериализацией.
         await db.refresh(item)
     except Exception as error:
         logger.warning("Q&A индексация пропущена для элемента %s: %s", item.id, error)
@@ -184,16 +172,10 @@ async def _create_qa_item(
     source: str = "manual",
     source_message_id: Optional[int] = None,
 ) -> tuple[QaItem, bool]:
-    """Insert or update one pair. Returns ``(item, replaced)``.
+    """Вставка или обновление пары. Returns: ``(item, replaced)``.
 
-    Uniqueness is `(kb_id, question)`, so re-saving the same question *corrects*
-    the answer instead of duplicating it — that is what makes `revise-answer`
-    idempotent and what makes a corrected pair replace the old text in the prompt.
-
-    `keywords` is written on **both** branches: the create route owns the
-    operator's trigger words, and a corrected pair that kept stale keywords
-    would keep matching messages it no longer answers for. The transcript
-    write-back routes pass `None` and therefore leave whatever is stored alone.
+    Уникальность `(kb_id, question)` — повтор вопроса правит ответ (idempotent revise-answer).
+    `keywords` на обеих ветках; write-back из транскрипта передаёт `None`.
     """
     existing = await db.scalar(
         select(QaItem).where(
@@ -251,7 +233,7 @@ async def list_qa_items(
     current_user: AdminUser = Depends(require_admin_or_super_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    """List the KB's curated pairs, newest first."""
+    """Кураторские пары KB, сначала новые."""
     await _load_kb_in_workspace(db, kb_id, current_user)
     total = await db.scalar(
         select(func.count(QaItem.id)).where(QaItem.kb_id == kb_id)
@@ -280,7 +262,7 @@ async def create_qa_item(
     current_user: AdminUser = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    """Create a pair and index it immediately (no KB reindex needed)."""
+    """Создать пару и сразу проиндексировать (без reindex всей KB)."""
     kb = await _load_kb_in_workspace(db, kb_id, current_user)
     question = _validate_question(payload.question)
     keywords = _validate_keywords(payload.keywords)
@@ -308,7 +290,7 @@ async def update_qa_item(
     current_user: AdminUser = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    """Update a pair. An answer-only edit reuses the stored vector (hash match)."""
+    """Обновить пару; правка только ответа переиспользует вектор (совпадение hash)."""
     await _load_kb_in_workspace(db, kb_id, current_user)
     item = await _load_qa_item(db, kb_id, qa_id)
 
@@ -330,10 +312,10 @@ async def update_qa_item(
     if payload.answer is not None:
         item.answer = payload.answer.strip()
     if payload.enabled is not None:
-        # Disabling deletes the point; enabling re-embeds it.
+        # Выключение удаляет точку в Qdrant; включение — re-embed.
         item.enabled = payload.enabled
     if payload.keywords is not None:
-        # `[]` clears the trigger words; absent leaves them untouched.
+        # `[]` очищает триггеры; отсутствие поля — без изменений.
         item.keywords = _validate_keywords(payload.keywords) or None
     await db.commit()
     await db.refresh(item)
@@ -347,7 +329,7 @@ async def delete_qa_item(
     current_user: AdminUser = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    """Delete a pair and its vector point — the next prompt no longer has it."""
+    """Удалить пару и точку вектора — в следующем промпте её нет."""
     await _load_kb_in_workspace(db, kb_id, current_user)
     item = await _load_qa_item(db, kb_id, qa_id)
     qa_id_value = item.id
@@ -372,23 +354,17 @@ async def match_qa_items(
     current_user: AdminUser = Depends(require_admin_or_super_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    """Ask the LLM-free keyword path what it would serve for one message (#60).
+    """Что keyword-путь без LLM отдал бы на сообщение (#60).
 
-    Read-only and hermetic: one `SELECT` over the KB's enabled pairs, no
-    embedding, no Qdrant, no provider. It is the operator's tester, so it must
-    answer exactly what a real outage would answer — it calls the same
-    `match_for_kb` the chat seam calls, never a reimplementation.
-
-    A miss is a `200` with `matched: null`: a miss is a normal answer in chat,
-    and turning it into an error here would make the tester lie about the path.
+    Read-only: один `SELECT`, без embed/Qdrant/провайдера; тот же `match_for_kb`, что в chat.
+    Промах — `200` и `matched: null`, как в реальном outage.
     """
     await _load_kb_in_workspace(db, kb_id, current_user)
     hit = await match_for_kb(db, kb_id, payload.message)
     if hit is None:
         return QaMatchResponse(matched=None, score=None, matched_keywords=[])
-    # The full payload (hits, source, timestamps) lives on the row, so it is read
-    # back by the id the matcher returned. Scoped to the same KB: the tester can
-    # never surface a pair from another KB.
+    # Полный payload на строке — читаем по id от matcher, только эта KB:
+    # тестер не покажет пару из чужой базы.
     item = await db.scalar(
         select(QaItem).where(QaItem.id == hit.qa_id, QaItem.kb_id == kb_id)
     )
@@ -409,7 +385,7 @@ async def import_qa_items(
     current_user: AdminUser = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    """Bulk import. Blank rows and duplicates are skipped, never fatal."""
+    """Массовый импорт; пустые строки и дубликаты пропускаются, не фатально."""
     kb = await _load_kb_in_workspace(db, kb_id, current_user)
     created = 0
     skipped = 0
@@ -424,8 +400,7 @@ async def import_qa_items(
                 db, kb, question=question, answer=answer
             )
         except HTTPException:
-            # Quota reached or a race on the unique index: this row is skipped,
-            # the ones already written stay.
+            # Квота или гонка на unique: строку пропускаем, уже записанные остаются.
             skipped += 1
             continue
         if replaced:
@@ -438,7 +413,7 @@ async def import_qa_items(
 # ------------------------------------------------------- transcript write-back
 
 async def _agent_bound_kb(db: AsyncSession, agent: Agent) -> KnowledgeBase:
-    """The KB an agent's write-back lands on; 409 when nothing is bound."""
+    """KB для write-back агента; 409 без привязки."""
     kb_id = require_bound_kb(agent)
     kb = await db.scalar(select(KnowledgeBase).where(KnowledgeBase.id == kb_id))
     if not kb:
@@ -472,7 +447,7 @@ async def revise_answer(
     current_user: AdminUser = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    """Turn an operator's correction into a curated pair on the agent's KB."""
+    """Превратить правку оператора в кураторскую пару на KB агента."""
     session, agent = await _load_session_for_admin(db, session_id, current_user)
     kb = await _agent_bound_kb(db, agent)
 
@@ -510,18 +485,16 @@ async def qa_from_message(
     current_user: AdminUser = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    """Add the question that produced an assistant message to the agent's KB.
+    """Добавить в KB вопрос, породивший ответ ассистента.
 
-    The question is the nearest earlier `role="user"` message *in the same
-    session*; the answer is the assistant message's own content.
+    Вопрос — ближайшее раннее `role="user"` в той же сессии; ответ — content ассистента.
     """
     message = await db.get(ChatMessage, message_id)
     if not message:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Message not found"
         )
-    # #42: only an assistant message is an answer worth curating. Accepting a
-    # user message would store the visitor's own words as the answer.
+    # #42: только assistant — курируемый ответ; user сохранил бы слова посетителя.
     if message.role != "assistant":
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -570,12 +543,10 @@ async def qa_from_message(
 # --------------------------------------------------- unanswered triage (#42)
 
 def _scope_session_query(query, current_user: AdminUser, agent_id: Optional[str]):
-    """Apply the workspace/agent-membership rule the session routes already use.
+    """Правило workspace/членства, как у маршрутов сессий.
 
-    Kept local so the new endpoints scope identically: a super admin sees only
-    its own workspace, an agent member sees only its agents, and an explicit
-    `agent_id` still has to pass `require_agent_for_admin` (a foreign agent is
-    therefore a 403 before any row is read).
+    super_admin — только свой workspace; член — только свои агенты;
+    `agent_id` проходит `require_agent_for_admin`, чужой — 403 до чтения строк.
     """
     if agent_id:
         query = query.where(ChatSession.agent_id == agent_id)
@@ -598,12 +569,12 @@ def _scope_session_query(query, current_user: AdminUser, agent_id: Optional[str]
         )
     return query
 
-#: `2026-01-01T00:00:00+08:00` sent unencoded arrives as `...00:00 08:00`,
-#: because `+` means space in a query string. Put the offset sign back.
+#: `2026-01-01T00:00:00+08:00` без encoding приходит как `...00:00 08:00`
+#: (`+` в query = пробел). Восстанавливаем знак offset.
 _UNENCODED_OFFSET = re.compile(r"^(\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?) (\d{2}:?\d{2})$")
 
 def _parse_since(since: Optional[str]) -> datetime:
-    """ISO-8601 `since`, default 30 days back. A bad value is a 400, not a 500."""
+    """ISO-8601 `since`, по умолчанию 30 суток назад; неверное значение — 400, не 500."""
     if not since:
         return datetime.now(timezone.utc) - timedelta(days=30)
     text = since.strip()
@@ -624,12 +595,10 @@ def _parse_since(since: Optional[str]) -> datetime:
     return parsed
 
 def normalized_question_sql(column):
-    """`normalize_text` as a SQL expression: trim, collapse whitespace, lowercase.
+    """`normalize_text` как SQL: trim, схлопывание пробелов, lowercase.
 
-    The `occurrences` count is a `GROUP BY` over this key, so the whole queue is
-    one query instead of a Python scan of every unanswered row. SQLite has no
-    regexp `replace`, so runs of spaces are halved eight times — 256 consecutive
-    spaces collapse to one, far past anything a visitor types.
+    `occurrences` — GROUP BY по этому ключу; очередь одним запросом, без Python-scan.
+    В SQLite нет regexp replace — пробелы делим пополам 8 раз (256 → один).
     """
     text = func.lower(column)
     for whitespace in ("\t", "\n", "\r"):
@@ -647,11 +616,10 @@ async def list_unanswered(
     current_user: AdminUser = Depends(require_chat_operator),
     db: AsyncSession = Depends(get_db),
 ):
-    """The triage queue: assistant answers that did not really answer.
+    """Очередь триажа: ответы ассистента, которые не ответили по сути.
 
-    `question` is the visitor's own message — the nearest earlier `role="user"`
-    row in the session, the same rule `qa/from-message` uses to prefill a pair —
-    never the assistant's answer text.
+    `question` — сообщение посетителя (ближайший `role="user"`), как в `qa/from-message`,
+    не текст ответа ассистента.
     """
     from app.modules.agents.deps import require_agent_for_admin
 
@@ -681,9 +649,8 @@ async def list_unanswered(
             assistant.content.label("answer"),
             assistant.confidence.label("confidence"),
             assistant.created_at.label("created_at"),
-            # Trimmed for display: the operator reads it, and the pair's question
-            # is stored trimmed by `from-message` too. The grouping key below
-            # normalises further (collapse + lowercase).
+            # trim для UI; в паре из `from-message` вопрос тоже trimmed;
+            # ключ группировки ниже — collapse + lowercase.
             func.trim(question_sq).label("question"),
         )
         .join(ChatSession, ChatSession.id == assistant.session_id)
@@ -696,9 +663,8 @@ async def list_unanswered(
     base = _scope_session_query(base, current_user, agent_id)
     rows_cte = base.cte("unanswered_rows")
 
-    # COALESCE: an assistant message with no preceding user row (a human reply,
-    # say) must still be listed. Without it the grouping key is NULL, `NULL =
-    # NULL` never joins, and the row would silently vanish from the queue.
+    # COALESCE: assistant без предшествующего user (ответ человека) всё равно в очереди.
+    # Иначе ключ NULL, `NULL = NULL` не джойнится — строка пропадает.
     keyed = select(
         rows_cte,
         func.coalesce(
@@ -760,7 +726,7 @@ async def dismiss_unanswered(
     current_user: AdminUser = Depends(require_chat_operator),
     db: AsyncSession = Depends(get_db),
 ):
-    """Take a triaged row out of the queue without deleting the message."""
+    """Убрать строку из очереди триажа без удаления сообщения."""
     from app.modules.agents.deps import require_agent_for_admin
 
     message = await db.get(ChatMessage, message_id)
@@ -773,8 +739,7 @@ async def dismiss_unanswered(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Message not found"
         )
-    # A message from another workspace answers exactly like a missing one, so
-    # the queue never confirms that a foreign id exists.
+    # Чужой workspace — как 404: очередь не подтверждает существование чужого id.
     try:
         await require_agent_for_admin(db, session.agent_id, current_user)
     except HTTPException as error:
@@ -920,7 +885,7 @@ async def update_fixed_facts(
     current_user: AdminUser = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    """Store the operator's fixed facts; the prompt reads them on every message."""
+    """Сохранить fixed facts оператора; промпт читает их на каждом сообщении."""
     agent = await _load_agent_for_admin(db, agent_id, current_user)
     value = payload.fixed_facts
     agent.fixed_facts = value.strip() if isinstance(value, str) and value.strip() else None

@@ -1,7 +1,7 @@
 /**
- * Unit tests for frontend SSE stream parsing logic in src/services/api.ts
+ * Юнит-тесты для frontend SSE stream parsing logic in src/services/api.ts
  *
- * Run with: vitest run tests/unit/api-stream-parser.test.ts
+ * Запуск: vitest run tests/unit/api-stream-parser.test.ts
  * or: jest tests/unit/api-stream-parser.test.ts
  */
 
@@ -183,7 +183,7 @@ describe('Full Stream Processing', () => {
       const parsed = parseSseEvent(rawEvent.replace(/\r\n/g, '\n'));
       if (parsed) {
         let data = {};
-        try { data = JSON.parse(parsed.data); } catch { /* ignore */ }
+        try { data = JSON.parse(parsed.data); } catch { /* игнорировать */ }
         events.push({ name: parsed.name, data });
       }
     }

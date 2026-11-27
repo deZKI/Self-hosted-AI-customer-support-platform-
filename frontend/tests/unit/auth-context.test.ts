@@ -1,7 +1,7 @@
 /**
- * Unit tests for AuthContext JWT parsing and token expiry logic.
+ * Юнит-тесты для AuthContext JWT parsing and token expiry logic.
  *
- * Run with: vitest run tests/unit/auth-context.test.ts
+ * Запуск: vitest run tests/unit/auth-context.test.ts
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -24,7 +24,7 @@ interface JwtPayload {
   [key: string]: unknown;
 }
 
-/** Mirrors the AuthContext implementation. Keep in sync. */
+/** Mirrors the AuthContext implementation. Держать в синхроне с реализацией. */
 function parseJwtPayload(token: string): JwtPayload | null {
   try {
     const parts = token.split('.');

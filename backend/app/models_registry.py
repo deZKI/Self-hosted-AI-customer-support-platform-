@@ -1,6 +1,6 @@
-"""Import every ORM model so Base.metadata is complete for Alembic and the app.
+"""Импорт всех ORM-моделей для полноты Base.metadata (Alembic и приложение).
 
-Import this module once at startup. Do not put business logic here.
+Импортировать один раз при старте. Бизнес-логики здесь быть не должно.
 """
 
 from app.modules.workspaces.models import Workspace, WorkspaceQuota

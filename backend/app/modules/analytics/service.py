@@ -1,31 +1,9 @@
-"""Analytics numbers for the operator console (#45).
+"""Метрики аналитики для консоли оператора (#45).
 
-Two contracts live here:
-
-* **C4** — ``GET /admin/analytics`` returns exactly the metric dictionary the
-  spec froze (each metric ``{value, previous, delta, delta_pct}``, plus
-  ``window`` and ``funnel``).
-* **#45 acceptance box 1** — every *tile* states its number, the delta against
-  the previous equal-length window, and that window **in words**.
-
-The second one is why `build_tile` is the only way a tile gets built: it takes
-``(current, previous, window_label)`` and returns all of them together, so a
-caller cannot produce a naked ``+12%`` — the label is part of the return value,
-not a render-time detail somebody can forget. ``delta_pct`` is explicit about
-the zero-previous case:
-
-* previous ``0``, current ``0``  -> ``delta_pct=None``, ``delta_kind="none"``
-* previous ``0``, current ``>0`` -> ``delta_pct=None``, ``delta_kind="new"``
-* previous ``>0``                -> ``delta_pct`` a number, ``delta_kind="pct"``
-
-``None`` (not ``NaN``, not ``Infinity``): JSON cannot carry either, and a
-JavaScript client renders ``+Infinity%`` as garbage.
-
-Every number is computed from existing rows — ``chat_sessions``,
-``chat_messages`` and ``leads`` — with no counter column a background job would
-have to keep in sync (spec ground rule).
+Два контракта: **C4** (GET /admin/analytics) и **#45** (плитки с дельтой и подписью
+окна). Плитки только через `build_tile`; `delta_pct` при previous=0 не даёт NaN/Infinity.
+Числа из существующих строк без отдельных счётчиков.
 """
-
 from __future__ import annotations
 
 import logging
@@ -41,21 +19,18 @@ from app.modules.leads.models import Lead
 
 logger = logging.getLogger(__name__)
 
-#: The ranges the console offers. Each is a whole number of days so the previous
-#: window is exactly the same length as the current one.
+#: Диапазоны консоли: целое число дней; предыдущее окно той же длины.
 DEFAULT_RANGE = "7d"
 RANGE_DAYS: dict[str, int] = {"24h": 1, "7d": 7, "30d": 30, "90d": 90}
 
-#: The comparison window in words, per response locale. It lives with the data
-#: instead of the gettext catalogs on purpose: the tile payload is consumed by
-#: scripts as well as by the SPA, and the window has to travel with the number
-#: or the number is unreadable outside the console.
+#: Подпись окна сравнения по локали ответа; с данными, не в gettext —
+#: payload плитки читают SPA и скрипты, окно должно ехать с числом.
 WINDOW_LABELS: dict[str, str] = {
     "ru-RU": "за пред. {days} дн.",
     "en-US": "vs previous {days} days",
 }
 
-#: CSV columns, in order. Frozen by the issue body.
+#: Колонки CSV по порядку (заморожены в issue).
 CSV_COLUMNS: tuple[str, ...] = (
     "date",
     "sessions",
@@ -67,13 +42,10 @@ CSV_COLUMNS: tuple[str, ...] = (
     "avg_confidence",
 )
 
-#: Outcomes the async classifier writes (#45), and therefore the split the
-#: console prints. Order is the reading order of the console.
+#: Исходы async-классификатора (#45) и split консоли; порядок — порядок чтения.
 OUTCOMES: tuple[str, ...] = ("resolved", "abandoned", "escalated", "no-answer")
 
-#: A cell starting with one of these makes Excel (and Google Sheets) treat the
-#: value as a formula. The operator opens this file on Windows in Excel, so the
-#: guard is not theoretical.
+#: Префикс ячейки — формула в Excel/Sheets (оператор открывает на Windows).
 FORMULA_PREFIXES = ("=", "+", "-", "@")
 
 UTF8_BOM = "\ufeff"
@@ -84,7 +56,7 @@ UTF8_BOM = "\ufeff"
 
 @dataclass(frozen=True)
 class Window:
-    """One analysis window plus the equal-length window before it."""
+    """Одно окно анализа и равное по длине окно перед ним."""
 
     days: float
     start: datetime
@@ -102,7 +74,7 @@ class Window:
 
 
 def _utc_midnight(value: datetime) -> datetime:
-    """Snap to 00:00 UTC — the boundary the daily CSV is bucketed on."""
+    """Обрезка до 00:00 UTC — граница, по которой бакетится дневной CSV."""
     return value.astimezone(timezone.utc).replace(
         hour=0, minute=0, second=0, microsecond=0
     )
@@ -111,16 +83,16 @@ def _utc_midnight(value: datetime) -> datetime:
 def resolve_window(
     range_key: Optional[str] = None, *, now: Optional[datetime] = None
 ) -> Window:
-    """Turn a range token into the current and previous windows.
+    """Преобразует токен диапазона в текущее и предыдущее окна.
 
-    Windows are aligned to UTC midnight so a window of ``N`` days is exactly
-    ``N`` calendar days — "today plus the N-1 days before it". That is what makes
-    the CSV's row count equal to the window's day count (a mid-day boundary would
-    straddle ``N+1`` dates and make the export's size depend on the hour the
-    operator clicked), and it keeps the previous window exactly as long.
+    Окна выровнены по полуночи UTC: окно из ``N`` дней — ровно ``N`` календарных
+    дней («сегодня плюс N−1 дней до него»). Тогда число строк CSV равно длине окна
+    в днях (граница в середине дня дала бы ``N+1`` дат и размер экспорта зависел бы
+    от часа клика), а предыдущее окно остаётся той же длины.
 
-    Raises ``ValueError`` for an unknown token — callers turn that into a 400
-    rather than silently analysing a window nobody asked for.
+    Raises:
+        ``ValueError`` для неизвестного токена — вызывающий код отдаёт 400,
+        а не молча анализирует чужое окно.
     """
     key = (range_key or DEFAULT_RANGE).strip()
     if key not in RANGE_DAYS:
@@ -139,7 +111,7 @@ def resolve_window(
 
 
 def window_from_bounds(start: datetime, end: datetime) -> Window:
-    """Explicit ``from``/``to`` (contract C4) -> window + equal-length previous."""
+    """Явные ``from``/``to`` (контракт C4) → окно и предыдущее той же длины."""
     span = end - start
     if span.total_seconds() <= 0:
         raise ValueError("`from` must be before `to`")
@@ -153,15 +125,15 @@ def window_from_bounds(start: datetime, end: datetime) -> Window:
 
 
 def locale_key(locale: Optional[str]) -> str:
-    """Map any request locale onto one of the two catalogs we ship."""
+    """Сопоставляет локаль запроса с одним из двух встроенных каталогов."""
     if locale and str(locale).lower().startswith("en"):
         return "en-US"
-    # Default Russian, including legacy zh-* Accept-Language and missing locale.
+    # По умолчанию русский, в т.ч. legacy zh-* Accept-Language и пустая локаль.
     return "ru-RU"
 
 
 def _pretty_days(days: Any) -> Any:
-    """Whole days print as integers; a fractional span keeps one decimal."""
+    """Целые дни — целым числом; дробный интервал — с одним знаком после запятой."""
     try:
         value = float(days)
     except (TypeError, ValueError):
@@ -170,10 +142,10 @@ def _pretty_days(days: Any) -> Any:
 
 
 def window_label(days: Any, locale: Optional[str] = None) -> str:
-    """The window in words: "за пред. 7 дн." / "vs previous 7 days"."""
+    """Окно словами: «за пред. 7 дн.» / «vs previous 7 days»."""
     template = WINDOW_LABELS[locale_key(locale)]
     if abs(float(days) - 1) < 1e-9:
-        # "1 day", not "1 days": the label is prose the operator reads.
+        # «1 day», не «1 days»: подпись — проза для оператора.
         template = template.replace("{days} days", "{days} day")
     return template.format(days=_pretty_days(days))
 
@@ -182,7 +154,7 @@ def window_label(days: Any, locale: Optional[str] = None) -> str:
 
 
 def _number(value: Any) -> Any:
-    """None becomes 0; integers stay integers; floats keep their value."""
+    """None → 0; целые остаются целыми; float сохраняет значение."""
     if value is None:
         return 0
     if isinstance(value, bool):
@@ -202,18 +174,16 @@ def _round(value: float) -> Any:
 
 
 def build_tile(current: Any, previous: Any, label: str) -> dict[str, Any]:
-    """The single tile builder: ``(current, previous, window_label)`` -> tile.
+    """Единственный сборщик плитки: ``(current, previous, window_label)`` → плитка.
 
-    Every tile in the console and every metric in the C4 dictionary goes through
-    this function, so the label can never be left off and the zero-previous case
-    can never turn into ``NaN`` or ``+Infinity%``.
+    Все плитки консоли и метрики словаря C4 проходят через эту функцию: подпись
+    окна не теряется, а при previous=0 не получается ``NaN`` или ``+Infinity%``.
     """
     current_value = _number(current)
     previous_value = _number(previous)
 
     if previous_value == 0:
-        # No baseline: a percentage would be a division by zero. Distinguish
-        # "nothing happened twice" from "something new happened".
+        # Нет базы: процент — деление на ноль. Различаем «дважды ничего» и «появилось новое».
         return {
             "value": current_value,
             "previous": previous_value,
@@ -235,7 +205,7 @@ def build_tile(current: Any, previous: Any, label: str) -> dict[str, Any]:
 
 
 def frozen_metric(tile: dict[str, Any]) -> dict[str, Any]:
-    """Project a tile onto the four keys contract C4 froze."""
+    """Проецирует плитку на четыре ключа, зафиксированные контрактом C4."""
     return {
         "value": tile["value"],
         "previous": tile["previous"],
@@ -248,7 +218,7 @@ def frozen_metric(tile: dict[str, Any]) -> dict[str, Any]:
 
 
 def human_handoff_predicate():
-    """SQL predicate: "a human was expected in this session" (#43's two axes)."""
+    """SQL-предикат: «в сессии ожидался человек» (две оси #43)."""
     return (
         (ChatSession.human_replied_at.isnot(None))
         | (ChatSession.status == "taken_over")
@@ -262,7 +232,7 @@ async def collect_metrics(
     start: datetime,
     end: datetime,
 ) -> dict[str, Any]:
-    """Every number the console shows for one window, from existing rows only."""
+    """Все числа консоли за одно окно — только из существующих строк."""
     ids = list(agent_ids) or ["__none__"]
     session_scope = (
         ChatSession.agent_id.in_(ids),
@@ -343,10 +313,9 @@ async def collect_metrics(
 
     return {
         "sessions": sessions,
-        # There is no "widget opened" row anywhere in the schema, and the ground
-        # rules forbid adding a counter a job must keep in sync, so the funnel's
-        # first step is the conversation that open actually produced. An open
-        # that never becomes a message leaves no trace and is not counted.
+        # В схеме нет строки «виджет открыт», счётчик, который должен синхронизировать
+        # job, запрещён — первый шаг воронки = сессия, которую открытие реально дало.
+        # Открытие без сообщения не оставляет следа и не считается.
         "widget_opens": sessions,
         "conversations": conversations,
         "visitors": visitors,
@@ -372,11 +341,10 @@ async def daily_series(
     start: datetime,
     end: datetime,
 ) -> list[dict[str, Any]]:
-    """One CSV row per day of the window.
+    """Одна строка CSV на каждый день окна.
 
-    Zero-filled on purpose: the row count is then the window length (so the
-    export's row count is checkable against the tile query's window) and a quiet
-    day is visible instead of simply missing.
+    Намеренно с нулями: число строк = длина окна (экспорт сверяется с плиткой),
+    тихий день виден, а не пропадает из выгрузки.
     """
     ids = list(agent_ids) or ["__none__"]
     day = func.date
@@ -441,9 +409,8 @@ async def daily_series(
         confidence_by_day[key] = (
             round(float(row[4]), 4) if row[4] is not None else None
         )
-    # "answered" is its own grouped query rather than `messages - unanswered`,
-    # because `messages` counts visitor turns too; keeping them separate means
-    # the two columns can never disagree through a Python approximation.
+    # `answered` — отдельный grouped-запрос, не `messages - unanswered`: в `messages`
+    # входят и ходы посетителя; раздельные колонки не расходятся из-за Python-арифметики.
     for row in (
         await db.execute(
             select(day(ChatMessage.created_at), func.count(ChatMessage.id))
@@ -488,11 +455,11 @@ async def outcome_split(
     start: datetime,
     end: datetime,
 ) -> dict[str, Any]:
-    """The classifier's verdict, split four ways, plus what is still unfinished.
+    """Вердикт классификатора в четырёх корзинах плюс то, что ещё не разобрано.
 
-    Only ``closed``/``resolved`` sessions are classifiable, so ``total`` is the
-    number of *finished* sessions in the window and ``unclassified`` is how many
-    of them the scheduler has not reached yet. A fresh install is all zero.
+    Классифицируются только сессии ``closed``/``resolved``; ``total`` — число
+    *завершённых* сессий в окне, ``unclassified`` — сколько scheduler ещё не дошёл.
+    Свежее окружение — все нули.
     """
     ids = list(agent_ids) or ["__none__"]
     finished = int(
@@ -538,12 +505,11 @@ async def top_unanswered(
     *,
     limit: int = 5,
 ) -> list[dict[str, Any]]:
-    """The most-asked unanswered questions — a pointer into #42's queue.
+    """Самые частые вопросы без ответа — указатель в очередь #42.
 
-    The row carries the queue's own coordinates plus the question text, and the
-    console links to ``/agents/<id>/sessions?unanswered=1``; nothing is
-    duplicated, the grouping key is the queue's own normaliser so the two
-    surfaces cannot disagree about "the same question".
+    Строка несёт координаты очереди и текст вопроса; консоль ведёт на
+    ``/agents/<id>/sessions?unanswered=1``. Без дублирования: ключ группировки —
+    тот же normaliser, что у очереди, чтобы поверхности не расходились.
     """
     from sqlalchemy.orm import aliased
 
@@ -563,9 +529,9 @@ async def top_unanswered(
         .correlate(assistant)
         .scalar_subquery()
     )
-    # Compute the previous visitor message before grouping. PostgreSQL rejects a
-    # correlated subquery inside GROUP BY when it reads an ungrouped outer column.
-    # SQLite accepted that query. The CTE keeps the same key and the same counts.
+    # Предыдущее сообщение посетителя считаем до GROUP BY: PostgreSQL не принимает
+    # коррелированный подзапрос в GROUP BY с не сгруппированной внешней колонкой.
+    # SQLite такой запрос принимал. CTE сохраняет тот же ключ и те же счётчики.
     rows = (
         select(
             assistant.id.label("message_id"),
@@ -613,7 +579,7 @@ async def top_unanswered(
 
 
 def funnel_summary(metrics: dict[str, Any]) -> dict[str, Any]:
-    """Open widget -> started a conversation -> left a lead, with conversions."""
+    """Открыл виджет → начал диалог → оставил лид, с конверсиями."""
     opens = int(metrics.get("widget_opens") or 0)
     conversations = int(metrics.get("conversations") or 0)
     leads = int(metrics.get("leads") or 0)
@@ -630,10 +596,10 @@ def funnel_summary(metrics: dict[str, Any]) -> dict[str, Any]:
 
 
 def csv_cell(value: Any) -> str:
-    """One CSV cell: formula-prefixed text is escaped with a leading apostrophe."""
+    """Одна ячейка CSV: текст с префиксом формулы экранируется ведущим апострофом."""
     text = "" if value is None else str(value)
     if text.startswith("'"):
-        # Already escaped once by a producer: do not stack apostrophes.
+        # Уже экранировано продюсером — апострофы не наслаиваем.
         return text
     if text[:1] in FORMULA_PREFIXES:
         return f"'{text}"
@@ -641,10 +607,10 @@ def csv_cell(value: Any) -> str:
 
 
 def build_csv(rows: Iterable[dict[str, Any]]) -> str:
-    """Render the frozen column set as CRLF CSV with a UTF-8 BOM.
+    """Рендер замороженного набора колонок в CRLF CSV с UTF-8 BOM.
 
-    The BOM is what makes Excel on Windows open a Chinese cell without
-    mojibake, so it must be the very first character of the body.
+    BOM нужен, чтобы Excel в Windows открыл ячейку с кириллицей без кракозябр;
+    он должен быть самым первым символом тела.
     """
     lines = [",".join(CSV_COLUMNS)]
     for row in rows:

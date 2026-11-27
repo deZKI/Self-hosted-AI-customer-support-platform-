@@ -1,19 +1,15 @@
-"""Lead capture (#41): one row per session, updated by a re-submit.
+"""Захват лидов (#41): одна строка на сессию, обновляется при повторной отправке.
 
-Two entry points write leads and they must not disagree:
+Две точки записи и они не должны расходиться:
 
-* the widget's offline form (`POST /api/v1/leads`), and
-* the prechat form, which stores the same identity on the session and upserts a
-  `source="prechat"` lead.
+* offline-форма виджета (`POST /api/v1/leads`);
+* prechat — та же идентичность на сессии и upsert с `source="prechat"`.
 
-**Idempotency is per session.** A double click, a retry after a lost response
-and a resubmit with corrected details all land on the same row, so the
-dashboard's lead count is the number of visitors who left contact details —
-not the number of HTTP requests. The key is `(agent_id, session_id)` where
-`session_id` is the **public** id the widget sends, which is the same pair the
-chat path already treats as one conversation (`uq_chat_sessions_active_session`).
-A submit with no `session_id` cannot be deduplicated that way and mints a fresh
-row each time on purpose: there is no session for it to be the same as.
+**Идемпотентность per session.** Двойной клик, ретрай после потери ответа и
+повтор с исправлениями попадают в одну строку: счётчик лидов — число посетителей,
+оставивших контакты, а не HTTP-запросов. Ключ `(agent_id, session_id)`, где
+`session_id` — **публичный** id виджета (как в `uq_chat_sessions_active_session`).
+Без `session_id` дедупликации нет — каждый раз новая строка: не с чем совпасть.
 """
 
 from __future__ import annotations
@@ -37,7 +33,7 @@ LEAD_SOURCES = frozenset({SOURCE_OFFLINE_FORM, SOURCE_PRECHAT, "trigger", "manua
 
 
 def normalize_source(value: Optional[str]) -> str:
-    """Coerce anything unrecognised to the offline form."""
+    """Нормализовать неизвестный source к offline-форме."""
     candidate = (value or "").strip()
     return candidate if candidate in LEAD_SOURCES else SOURCE_OFFLINE_FORM
 
@@ -55,11 +51,11 @@ async def upsert_lead(
     source: str = SOURCE_OFFLINE_FORM,
     commit: bool = True,
 ) -> tuple[Lead, bool]:
-    """Create or update this session's lead; mirror the contact on the session.
+    """Создать или обновить лид сессии; продублировать контакт на сессии.
 
-    Returns ``(lead, created)`` so the route can answer 201 for a new capture and
-    200 for "already had one, updated". A blank name/email on a re-submit never
-    erases a value the operator already has; only non-empty fields overwrite.
+    Returns:
+        ``(lead, created)`` — маршрут отвечает 201 на новый захват и 200 на обновление.
+        Пустые name/email при повторной отправке не затирают уже сохранённые значения.
     """
     cleaned_name = (name or "").strip() or None
     cleaned_email = (email or "").strip() or None
@@ -90,8 +86,7 @@ async def upsert_lead(
             existing.message = cleaned_message
         if cleaned_page:
             existing.page_url = cleaned_page
-        # A later offline-form submit upgrades a prechat capture's provenance:
-        # the visitor volunteered more than a name this time.
+        # Поздняя offline-форма повышает provenance prechat: посетитель оставил больше, чем имя.
         if resolved_source in (SOURCE_OFFLINE_FORM, "trigger"):
             existing.source = resolved_source
         existing.updated_at = now
@@ -113,8 +108,7 @@ async def upsert_lead(
         db.add(lead)
 
     if session is not None:
-        # The session carries the visitor's identity so the transcript email has
-        # a recipient and the console can show "who is this?" without a join.
+        # Идентичность на сессии — для email транскрипта и заголовка «кто это?» без join.
         if cleaned_email:
             session.contact_email = cleaned_email
         if cleaned_name:
@@ -129,7 +123,7 @@ async def upsert_lead(
 
 
 async def set_contacted(db: AsyncSession, lead: Lead, contacted: bool) -> Lead:
-    """Flip the operator's "contacted" mark (idempotent in both directions)."""
+    """Переключить отметку оператора «связались» (идемпотентно в обе стороны)."""
     lead.contacted = bool(contacted)
     lead.contacted_at = datetime.now(timezone.utc) if contacted else None
     await db.commit()
@@ -140,13 +134,12 @@ async def set_contacted(db: AsyncSession, lead: Lead, contacted: bool) -> Lead:
 async def touch_transcript_sent(
     db: AsyncSession, session_id: str
 ) -> tuple[bool, Optional[datetime]]:
-    """Claim the transcript send for `session_id`'s DB row, exactly once.
+    """Захватить отправку транскрипта для строки `session_id` ровно один раз.
 
-    `UPDATE ... WHERE transcript_sent_at IS NULL` is the guard: two concurrent
-    callers both run it, the database serialises them, and exactly one sees
-    `rowcount == 1`. The loser gets `(False, <existing timestamp>)` and must not
-    send. This is deliberately a conditional UPDATE rather than a read-then-write
-    in Python, which cannot be atomic across two processes.
+    Guard: `UPDATE ... WHERE transcript_sent_at IS NULL`. Два конкурентных вызова
+    сериализуются БД; ровно один получает `rowcount == 1`. Проигравший —
+    ``(False, existing_ts)`` и не шлёт. Условный UPDATE, не read-then-write в Python
+    (неатомарно между процессами).
     """
     now = datetime.now(timezone.utc)
     result = await db.execute(
@@ -167,11 +160,10 @@ async def touch_transcript_sent(
 
 
 async def release_transcript_claim(db: AsyncSession, session_id: str) -> None:
-    """Undo a claim after a failed send, so the operator can retry.
+    """Снять claim после сбоя отправки, чтобы оператор мог повторить.
 
-    Only ever called on the path where *this* request won the claim and then the
-    SMTP server refused the mail: leaving the stamp set would report "already
-    sent" forever for a message nobody received.
+    Только если этот запрос выиграл claim, а SMTP отказал: иначе «уже отправлено»
+    навсегда для письма, которого никто не получил.
     """
     await db.execute(
         update(ChatSession)

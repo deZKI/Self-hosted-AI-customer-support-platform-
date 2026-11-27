@@ -1,4 +1,6 @@
-"""Per-minute rate limit must not be bypassable by dropping `session_id` (LANE A / A3)."""
+"""
+Поминутный rate limit нельзя обойти, выбросив `session_id` (LANE A / A3).
+"""
 
 import pytest
 import pytest_asyncio

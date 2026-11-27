@@ -1,8 +1,8 @@
-"""`visitor_count` on the agent payload counts distinct visitors, not sessions.
+"""`visitor_count` в payload агента — уникальные посетители, не сессии.
 
-One agent, five sessions: three share a visitor id, one has a second id, one is
-anonymous (`visitor_id=None`). The counter must read 2 — a row count would read
-5, and an unfiltered distinct would read 3.
+Один агент, пять сессий: три с одним visitor_id, одна со вторым, одна анонимная
+(`visitor_id=None`). Счётчик должен быть 2 — подсчёт строк дал бы 5, голый
+distinct без фильтра — 3.
 """
 
 import app.core.database as database
@@ -55,5 +55,5 @@ async def test_visitor_count_counts_distinct_non_empty_visitors(setup_test_db):
         config = await build_agent_config_with_stats(agent, session)
 
     assert config["visitor_count"] == 2
-    # The two other counters keep their own meaning on the same payload.
+    # Два других счётчика сохраняют свой смысл в том же payload.
     assert config["active_session_count"] == 5

@@ -11,20 +11,19 @@ import { createPortal } from "react-dom";
 import { Icon } from "./Icon";
 
 /**
- * Row overflow menu.
+ * Overflow-меню строки списка.
  *
- * The list rows live inside `.list` / `.list-frame`, and both carry
- * `overflow: hidden` so the row hairlines stay inside the rounded corner. An
- * absolutely positioned menu inside a row is therefore clipped: measured in a
- * real browser, a 200×150 menu at y=500 against a `ul.list` ending at y=508
- * left exactly 8px visible — invisible on desktop too, for the last row.
+ * Строки внутри `.list` / `.list-frame` с `overflow: hidden`, чтобы разделители
+ * не вылезали за скругление. Абсолютное меню в строке обрезается: в браузере
+ * меню 200×150 при y=500 у `ul.list`, заканчивающегося на y=508, видно ~8px —
+ * на десктопе тоже незаметно для последней строки.
  *
- * So the panel is portalled into `document.body` and positioned `fixed` from
- * the trigger's rect, which removes it from the clipping context without
- * giving up the clip. Do not "fix" this by removing `overflow: hidden`.
+ * Панель в портале на `document.body` с `position: fixed` по rect триггера —
+ * вне контекста обрезки, clip на списке сохраняем. Не «чинить» снятием
+ * не снимать `overflow: hidden`.
  */
 
-/** Distance between the trigger and the panel (== var(--space-1)). */
+/** Distance between the trigger and панель (== var(--space-1)). */
 const MENU_GAP = 4;
 
 export interface MenuRect {
@@ -49,15 +48,14 @@ function clamp(value: number, max: number): number {
 }
 
 /**
- * Viewport-clamped placement for a `position: fixed` menu.
+ * Позиция `position: fixed` меню с прижатием к viewport.
  *
- * Vertically: prefer below the trigger; flip above it when the panel would run
- * past the bottom edge and there is room above; then clamp into the viewport.
- * Horizontally: `end` right-aligns to the trigger, `start` left-aligns, then
- * clamp so the panel never leaves the viewport.
+ * По вертикали: ниже триггера; выше, если снизу не влезает и сверху есть место;
+ * затем clamp в viewport. По горизонтали: `end` — по правому краю триггера,
+ * `start` — по левому, с clamp.
  *
- * Exported because jsdom has no layout engine — this is the measurable half of
- * the contract, the portal is the other.
+ * Экспорт для тестов: в jsdom нет layout — измеряемая половина контракта,
+ * портал — вторая.
  */
 export function computeMenuPosition(
 	trigger: MenuRect,
@@ -79,9 +77,8 @@ export function computeMenuPosition(
 }
 
 /**
- * One guard for every row-level click: a click that lands on a control (menu
- * trigger, a link, a menu item) belongs to that control and must not also
- * trigger the row's own navigation.
+ * Страховка клика по строке: попадание в контрол (триггер меню, ссылка, пункт)
+ * обрабатывается только им и не должно дублировать навигацию строки.
  */
 export function isRowControl(target: EventTarget | null): boolean {
 	if (!(target instanceof Element)) return false;
@@ -91,17 +88,17 @@ export function isRowControl(target: EventTarget | null): boolean {
 }
 
 export interface RowMenuProps {
-	/** Accessible name for the menu itself. */
+	/** Имя меню для a11y. */
 	label: string;
-	/** Accessible name for the trigger button. */
+	/** Имя кнопки-триггера для a11y. */
 	triggerLabel: string;
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
-	/** `end` (default) right-aligns the panel to the trigger. */
+	/** `end` (default) right-aligns панель to the trigger. */
 	align?: "start" | "end";
 	triggerTestId?: string;
 	menuTestId?: string;
-	/** Inline overrides for the trigger, e.g. the 44px mobile hit area. */
+	/** Inline-стили триггера, напр. touch target 44px на мобилке. */
 	triggerStyle?: CSSProperties;
 	children: ReactNode;
 }
@@ -121,8 +118,8 @@ export default function RowMenu({
 	const menuRef = useRef<HTMLDivElement | null>(null);
 	const [position, setPosition] = useState<MenuPosition | null>(null);
 
-	// The listeners below must not re-attach on every parent render just because
-	// the callback is inline. The ref keeps the newest one without the churn.
+	// Слушатели не переподписываем на каждый рендер из‑за inline-колбэка — ref
+	// хранит актуальный обработчик.
 	const onOpenChangeRef = useRef(onOpenChange);
 	onOpenChangeRef.current = onOpenChange;
 
@@ -150,8 +147,8 @@ export default function RowMenu({
 		);
 	}, [align]);
 
-	// Measure once the panel is in the DOM (its size is only known then) and
-	// again on scroll/resize: `position: fixed` does not follow the trigger.
+	// Считаем позицию после mount панели (размер известен только в DOM) и при
+	// scroll/resize: `position: fixed` не едет за триггером.
 	useLayoutEffect(() => {
 		if (!open) {
 			setPosition(null);
@@ -173,8 +170,7 @@ export default function RowMenu({
 			const target = event.target as Node | null;
 			if (!target) return;
 			if (menuRef.current?.contains(target)) return;
-			// The trigger owns its own toggle; closing here would reopen it in the
-			// same click.
+			// Триггер сам переключает меню — закрытие здесь откроет его в том же клике.
 			if (triggerRef.current?.contains(target)) return;
 			close();
 		};
@@ -221,8 +217,7 @@ export default function RowMenu({
 						style={{
 							top: position ? position.top : 0,
 							left: position ? position.left : 0,
-							// The first frame has no measurement yet; keep it out of the a11y
-							// tree and out of sight until the position is known.
+							// До первого измерения — скрыто и вне a11y-дерева.
 							visibility: position ? "visible" : "hidden",
 						}}
 						onClick={(event) => {

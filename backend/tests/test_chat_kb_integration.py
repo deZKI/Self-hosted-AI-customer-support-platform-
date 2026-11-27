@@ -1,17 +1,10 @@
-"""Integration test: chat endpoint retrieves from KB after content indexing.
+"""Интеграция: chat после индексации KB.
 
-This test validates the full flow:
-1. Agent has kb_id bound
-2. KB has documents indexed in Qdrant
-3. Chat query retrieves relevant content
-4. Response includes KB-grounded context
-
-Since the KB-decoupling change the scope of a retrieval is the KB id alone: there
-is no `tenant_id` argument on `KbRetrievalService.retrieve` and no tenant column in
-the Qdrant payload. The tests below pin that: the retrieval seam is checked by
-recording `QdrantKbService.search_kb`, and the chat seam by inspecting what the
-endpoint passes to `KbRetrievalService.retrieve`.
+Поток: kb_id → документы в Qdrant → retrieval → KB-контекст в ответе.
+После decoupling scope = kb_id: нет tenant в retrieve и в payload Qdrant.
+Проверки: `search_kb` и что chat передаёт в `KbRetrievalService.retrieve`.
 """
+
 
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -113,24 +106,24 @@ async def test_playground_chat_uses_kb_context_after_indexing():
                     chat_request, mock_http_request, mock_session
                 )
 
-                # Verify the retrieval was called with correct parameters
+                # Проверить, что retrieval вызван с правильными параметрами
                 mock_kb_svc.retrieve.assert_called_once()
                 call_args = mock_kb_svc.retrieve.call_args[1]
                 assert call_args["agent_id"] == "agent_with_kb"
                 assert call_args["top_k"] == 3
                 assert call_args["threshold"] == 0.04
-                # The KB id is the whole scope: no tenant is threaded through.
+                # KB id — весь scope: tenant нигде не прокидывается.
                 assert "tenant_id" not in call_args
                 assert set(call_args) == {"agent_id", "query", "top_k", "threshold"}
 
-                # Verify system message includes KB context
+                # Проверить, что system message включает контекст БЗ
                 messages = result.get("messages", [])
                 assert len(messages) > 0
                 system_msg = messages[0]
                 assert system_msg["role"] == "system"
                 system_content = system_msg["content"]
 
-                # The unique test phrase should be in the system message
+                # Уникальная тестовая фраза должна быть в system message
                 assert "BasjooPlaygroundTestPhrase" in system_content
                 assert "knowledge-verified-2024" in system_content
                 assert "справочн" in system_content.lower() or "источник" in system_content.lower() or "background" in system_content.lower()
@@ -342,15 +335,15 @@ async def test_kb_ingestion_to_retrieval_regression_path():
                     chat_request, mock_http_request, mock_session
                 )
 
-                # Verify the retrieval was called with correct parameters
+                # Проверить, что retrieval вызван с правильными параметрами
                 mock_kb_svc.retrieve.assert_called_once()
                 call_args = mock_kb_svc.retrieve.call_args[1]
                 assert call_args["agent_id"] == "agent_ingestion_regression"
-                # The scope is the KB binding; no tenant is threaded through.
+                # Scope — привязка KB; tenant не прокидывается.
                 assert "tenant_id" not in call_args
                 assert call_args["threshold"] == 0.04
 
-                # Verify system message includes KB context
+                # Проверить, что system message включает контекст БЗ
                 messages = result.get("messages", [])
                 assert len(messages) > 0
 

@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""Compile every i18n/locales/*/LC_MESSAGES/messages.po into a tracked .mo file.
+"""Скомпилировать все i18n/locales/*/LC_MESSAGES/messages.po в отслеживаемый .mo.
 
-There is no ``msgfmt`` on the build hosts or in the runtime image and the .mo
-files are committed, so this stdlib-only compiler keeps them in sync:
+На сборочных хостах и в runtime-образе нет ``msgfmt``, а .mo коммитятся,
+поэтому этот компилятор только на stdlib держит их синхронными:
 
     python3 scripts/compile_mo.py
 
-Format written (GNU gettext .mo, little-endian):
-magic 0x950412de, revision, message count, offset of the msgid table, offset of
-the msgstr table, hash-table size (0 = none), hash-table offset, then the two
-sorted string tables and the NUL-terminated string pool they point into.
+Формат (GNU gettext .mo, little-endian):
+magic 0x950412de, revision, число сообщений, смещение таблицы msgid, смещение
+таблицы msgstr, размер hash-таблицы (0 = нет), смещение hash-таблицы, затем две
+отсортированные таблицы строк и пул строк с NUL-терминаторами.
 """
 
 import re
@@ -26,13 +26,13 @@ def _unquote(value: str) -> str:
     value = value.strip()
     if len(value) >= 2 and value[0] == '"' and value[-1] == '"':
         value = value[1:-1]
-    # Ceiling: only the C-ish escapes gettext actually emits. Escapes beyond
-    # this set are passed through verbatim rather than decoded to codepoints.
+    # Потолок: только C-подобные escape, которые реально выдаёт gettext. Остальные
+    # проходят как есть, без декодирования в кодпоинты.
     return re.sub(r"\\(.)", lambda m: _ESCAPES.get(m.group(1), m.group(1)), value)
 
 
 def parse_po(text: str) -> dict[str, str]:
-    """Parse msgid/msgstr blocks (multi-line strings joined; plurals unsupported)."""
+    """Разобрать блоки msgid/msgstr (склейка многострочных строк; мн. число не поддерживается)."""
     messages: dict[str, str] = {}
     msgid: list[str] | None = None
     msgstr: list[str] | None = None
@@ -64,7 +64,7 @@ def parse_po(text: str) -> dict[str, str]:
 
 
 def compile_mo(messages: dict[str, str]) -> bytes:
-    """Return the .mo byte string for a msgid -> msgstr mapping."""
+    """Вернуть байты .mo для отображения msgid -> msgstr."""
     messages = dict(messages)
     messages.setdefault("", "Content-Type: text/plain; charset=UTF-8\n")
 

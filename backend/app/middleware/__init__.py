@@ -1,4 +1,4 @@
-"""Middleware package."""
+"""Пакет middleware."""
 
 from app.middleware.rate_limit import (
     RateLimitMiddleware,

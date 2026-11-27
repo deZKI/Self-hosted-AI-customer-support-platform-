@@ -1,13 +1,10 @@
-"""Visitor chat attachments (#71) — upload and read back one attachment.
+"""Вложения чата посетителя (#71) — загрузка и чтение метаданных.
 
-Both routes are **public**, exactly like their siblings under ``/api/v1/chat``:
-the agent must exist and be live, the widget origin whitelist applies, and the
-visitor must own the session the file belongs to. Nothing here reads an admin
-token.
+Оба маршрута **публичные**, как соседи под ``/api/v1/chat``: агент живой,
+whitelist origin виджета, посетитель владеет сессией файла. Admin token не читается.
 
-The metadata row is ``models.ChatAttachment``; the bytes live on disk under
-``<CHAT_ATTACHMENTS_ROOT>/<session_id>/``. Parsed document text is prompt
-material only and is never returned by an endpoint here.
+Строка — ``models.ChatAttachment``; байты — ``<CHAT_ATTACHMENTS_ROOT>/<session_id>/``.
+Текст разобранного документа только для промпта, эндпоинты его не возвращают.
 """
 
 from __future__ import annotations
@@ -52,8 +49,8 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/v1", tags=["attachments"])
 
-#: The visitor-facing rejection copy: one readable sentence per rule, so a client
-#: that only renders `detail` still tells the visitor what to change.
+#: Текст отказа для посетителя: одно предложение на правило, если клиент
+#: рендерит только `detail`.
 TOO_MANY_FILES_DETAIL = f"At most {ATTACHMENT_MAX_FILES} files per conversation"
 FILE_TOO_LARGE_DETAIL = (
     f"Each file must be {ATTACHMENT_MAX_FILE_BYTES // (1024 * 1024)}MB or smaller"
@@ -67,7 +64,7 @@ UNSUPPORTED_TYPE_DETAIL = (
 SESSION_NOT_FOUND_DETAIL = "Session not found"
 
 async def _load_live_agent(db: AsyncSession, agent_id: str) -> Agent:
-    """The agent must exist, not be deleted, and be active — like every sibling."""
+    """Агент существует, не удалён и активен — как у соседних маршрутов."""
     agent = (
         await db.execute(select(Agent).where(Agent.id == agent_id))
     ).scalar_one_or_none()
@@ -84,20 +81,18 @@ async def _load_live_agent(db: AsyncSession, agent_id: str) -> Agent:
 @router.post("/chat/attachments", response_model=ChatAttachmentPayload)
 async def upload_chat_attachment(
     request: Request,
-    file: UploadFile = File(..., description="One file: png/jpg/jpeg/pdf/docx/xlsx/txt/md/html"),
-    agent_id: str = Query(..., description="Agent the visitor is talking to"),
-    visitor_id: Optional[str] = Query(None, description="Owning visitor"),
+    file: UploadFile = File(..., description="Один файл: png/jpg/jpeg/pdf/docx/xlsx/txt/md/html"),
+    agent_id: str = Query(..., description="Агент, с которым говорит посетитель"),
+    visitor_id: Optional[str] = Query(None, description="Посетитель-владелец"),
     session_id: Optional[str] = Query(
-        None, description="Owning public session id; minted when absent"
+        None, description="Публичный id сессии-владельца; создаётся, если не передан"
     ),
     db: AsyncSession = Depends(get_db),
 ):
-    """Store one visitor file and return its metadata row.
+    """Сохранить файл посетителя и вернуть строку метаданных.
 
-    One file per request: the widget uploads sequentially, which is what lets a
-    single over-size file be rejected with its own readable sentence instead of
-    failing the whole batch. Every rejection is a 4xx that says why — an
-    attachment is never dropped silently.
+    Один файл на запрос: виджет грузит по очереди — перегруз отклоняется
+    своим 4xx, не валит всю пачку. Каждый отказ с причиной — без тихого drop.
     """
     agent = await _load_live_agent(db, agent_id)
     enforce_signed_visitor_identity(agent, visitor_id)
@@ -109,15 +104,14 @@ async def upload_chat_attachment(
             status_code=status.HTTP_400_BAD_REQUEST, detail=UNSUPPORTED_TYPE_DETAIL
         )
 
-    # Lazy import: chat.router is heavy and must not load during module import.
+    # Ленивый import: chat.router тяжёлый, не тянуть при import модуля.
     from app.modules.chat.router import (
         get_or_create_chat_session,
         resolve_public_chat_session,
     )
 
-    # The session is resolved through the chat path's own helpers, so an upload
-    # before the first message mints the same kind of row the first turn would
-    # have created, and a foreign `session_id` is never adopted.
+    # Сессия через хелперы чата: upload до первого сообщения — та же строка, что
+    # создал бы первый ход; чужой `session_id` не усыновляется.
     session = None
     if session_id:
         session = await resolve_public_chat_session(db, session_id)
@@ -155,8 +149,7 @@ async def upload_chat_attachment(
             detail=FILE_TOO_LARGE_DETAIL,
         )
 
-    # Per-conversation ceiling, read from the rows themselves so five uploads
-    # that each passed are still refused on the sixth.
+    # Потолок на беседу по строкам в БД — пять прошедших не спасают шестую.
     already_stored = int(
         await db.scalar(
             select(func.count(ChatAttachment.id)).where(
@@ -189,10 +182,10 @@ async def upload_chat_attachment(
     return _payload(stored, session.session_id)
 
 def _payload(attachment: ChatAttachment, public_session_id: str) -> ChatAttachmentPayload:
-    """The client payload, carrying the PUBLIC session id the visitor knows.
+    """Payload для клиента с ПУБЛИЧНЫМ session id посетителя.
 
-    ``ChatAttachment.session_id`` is the internal row id; echoing it would hand
-    the client an id its next chat turn cannot use (and reveal an internal key).
+    ``ChatAttachment.session_id`` — внутренний PK; отдача его сломала бы следующий
+    ход чата и раскрыла внутренний ключ.
     """
     payload = ChatAttachmentPayload.model_validate(attachment)
     payload.session_id = public_session_id
@@ -202,14 +195,13 @@ def _payload(attachment: ChatAttachment, public_session_id: str) -> ChatAttachme
 async def get_chat_attachment(
     attachment_id: str,
     request: Request,
-    visitor_id: Optional[str] = Query(None, description="Owning visitor"),
+    visitor_id: Optional[str] = Query(None, description="Посетитель-владелец"),
     db: AsyncSession = Depends(get_db),
 ):
-    """One attachment's metadata, scoped to the session that owns it.
+    """Метаданные вложения в scope сессии-владельца.
 
-    A missing id and somebody else's id answer the same 404, so the endpoint
-    never confirms that an attachment exists — the rule ``/chat/messages``
-    already follows for sessions.
+    Нет id и чужой id — один 404; endpoint не подтверждает существование —
+    как у ``/chat/messages`` для сессий.
     """
     attachment = (
         await db.execute(
@@ -239,8 +231,8 @@ async def get_chat_attachment(
             status_code=status.HTTP_404_NOT_FOUND, detail="Attachment not found"
         )
 
-    # #46: the signed-identity gate first (it explains a stale hash), then the
-    # ownership 404 — the same order `/chat/messages` uses.
+    # #46: сначала gate подписанной identity (stale hash), затем ownership 404 —
+    # как в `/chat/messages`.
     enforce_signed_visitor_identity(agent, visitor_id)
     if session.visitor_id and session.visitor_id != (visitor_id or ""):
         raise HTTPException(

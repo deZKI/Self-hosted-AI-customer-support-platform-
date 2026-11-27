@@ -9,14 +9,13 @@ if [ "$(id -u)" -ne 0 ] && command -v sudo >/dev/null 2>&1; then
   SUDO=sudo
 fi
 
-# /proc/swaps exists on every Linux and BusyBox swapon has no --show flag.
+# /proc/swaps есть на любом Linux; у BusyBox swapon нет флага --show.
 has_swap() {
   [ -r /proc/swaps ] && [ "$(wc -l < /proc/swaps)" -gt 1 ]
 }
 
-# Swap is an optimisation for the frontend image build, never a requirement: on hosts
-# where swapon is not permitted (containers, restricted VMs) the deploy must still
-# proceed.
+# Swap — оптимизация сборки frontend-образа, не требование: на хостах без
+# права swapon (контейнеры, ограниченные VM) деплой всё равно продолжается.
 ensure_swap() {
   if ! has_swap; then
     printf '%s\n' '==> No swap detected. Creating 2GB swap file for the frontend build...' || true
@@ -33,7 +32,7 @@ ensure_swap() {
         ${SUDO} swapon /swapfile || true
       fi
     else
-      # Disable CoW on Btrfs before allocation (no-op on other filesystems)
+      # Отключить CoW на Btrfs перед аллокацией (на других ФС — no-op)
       ${SUDO} touch /swapfile 2>/dev/null || true
       ${SUDO} chattr +C /swapfile 2>/dev/null || true
       ${SUDO} dd if=/dev/zero of=/swapfile bs=1M count=2048 || true

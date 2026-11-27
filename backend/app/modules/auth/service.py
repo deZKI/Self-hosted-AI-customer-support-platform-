@@ -15,29 +15,29 @@ pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
 
 class AuthError(Exception):
-    """Base authentication error."""
+    """Базовая ошибка аутентификации."""
     def __init__(self, message: str):
         self.message = message
         super().__init__(message)
 
 
 class TokenExpiredError(AuthError):
-    """Token has expired."""
+    """Срок действия токена истёк."""
     pass
 
 
 class TokenInvalidError(AuthError):
-    """Token is malformed or has an invalid signature."""
+    """Токен повреждён или подпись неверна."""
     pass
 
 
 class AdminNotFoundError(AuthError):
-    """Admin user does not exist."""
+    """Администратор не найден."""
     pass
 
 
 class AdminDeactivatedError(AuthError):
-    """Admin account is deactivated."""
+    """Учётная запись администратора деактивирована."""
     pass
 
 

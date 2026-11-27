@@ -1,9 +1,9 @@
-"""SSE helpers for streaming endpoints."""
+"""Вспомогательные функции SSE для streaming-эндпоинтов."""
 
 import json
 from typing import Any
 
 
 def sse_event(event: str, data: dict[str, Any]) -> str:
-    """Format a Server-Sent Events payload."""
+    """Сформировать payload Server-Sent Events."""
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"

@@ -270,7 +270,7 @@ describe("KnowledgeBases view", () => {
 		await waitFor(() =>
 			expect(screen.getByTestId("kb-row-kb_bound")).toBeInTheDocument(),
 		);
-		// The unbind lives in the bound-agent cell, not in the row menu (the menu
+		// The unbind lives in the bound-agent cell, not in меню строки (the menu
 		// keeps bind/reset/delete only).
 		const boundRow = screen.getByTestId("kb-row-kb_bound");
 		await openRowMenu(boundRow);
@@ -415,7 +415,7 @@ describe("KnowledgeBases view", () => {
 		await waitFor(() =>
 			expect(screen.getByTestId("kb-row-kb_free")).toBeInTheDocument(),
 		);
-		// §16: the expandable detail panel and its `details` trigger are gone.
+		// §16: the expandable detail panel and its `details` trigger убраны.
 		expect(screen.queryByTestId("kb-detail-panel")).not.toBeInTheDocument();
 		expect(
 			screen.queryByRole("button", {
@@ -431,7 +431,7 @@ describe("KnowledgeBases view", () => {
 			expect(screen.getByTestId("kb-row-kb_free")).toBeInTheDocument(),
 		);
 		// §16: the name is the only navigation affordance; the separate
-		// 管理来源 (manage sources) action no longer exists.
+		// 管理来源 (manage sources) action больше не exists.
 		expect(
 			screen.queryByRole("link", {
 				name: "knowledgeBases.actions.sources",

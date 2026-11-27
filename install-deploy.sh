@@ -1,8 +1,8 @@
 #!/bin/sh
 set -eu
 
-# No upstream default: when not run from a checkout, the operator must set an
-# explicit fork URL. REPO_URL is accepted as an alias for BASJOO_REPO_URL.
+# Upstream по умолчанию нет: вне checkout оператор обязан задать URL форка.
+# REPO_URL — алиас для BASJOO_REPO_URL.
 BASJOO_REPO_URL=${BASJOO_REPO_URL:-${REPO_URL:-}}
 BASJOO_BRANCH=${BASJOO_BRANCH:-main}
 BASJOO_FORCE_CLEAN=${BASJOO_FORCE_CLEAN:-1}
@@ -58,10 +58,10 @@ BASJOO_DIR=${BASJOO_DIR:-$DEFAULT_BASJOO_DIR}
 APT_CMD=
 APT_UPDATED=0
 
-# Prefer the plain `docker` binary when this user can already reach the daemon
-# (docker group, rootless, or root). Falling back to sudo unconditionally breaks
-# hosts where the Compose plugin is only installed for the invoking user
-# (~/.docker/cli-plugins), because sudo then sees a docker without compose.
+# Предпочитаем обычный `docker`, если пользователь уже достучится до демона
+# (docker group, rootless или root). Безусловный fallback на sudo ломает хосты,
+# где Compose-плагин стоит только у вызывающего пользователя
+# (~/.docker/cli-plugins): sudo видит docker без compose.
 if docker info >/dev/null 2>&1; then
 	DOCKER_BIN=docker
 elif [ -n "$SUDO" ]; then
@@ -98,7 +98,7 @@ detect_platform() {
 	fi
 
 	if [ -z "$APT_CMD" ]; then
-		# Unknown distro: only continue when the machine already has what we need.
+		# Неизвестная ОС: продолжаем только если нужное ПО уже установлено.
 		if have_cmd docker && compose_ok; then
 			log "Non-Debian system (${PRETTY_NAME:-${ID:-unknown}}) with Docker already installed — skipping package setup"
 			return 0
@@ -118,7 +118,7 @@ apt_install() {
 }
 
 ensure_base_dependencies() {
-	# Non-Debian hosts have no package manager here, so just require the tools.
+	# На не-Debian нет apt — просто требуем наличие утилит.
 	if [ -z "$APT_CMD" ]; then
 		for cmd in git python3; do
 			have_cmd "$cmd" || fail "$cmd is required but missing. Install it with your distribution's package manager and re-run."
@@ -126,9 +126,9 @@ ensure_base_dependencies() {
 		return 0
 	fi
 
-	# Everything below is only needed if it is actually missing. A host with a
-	# working toolchain must not be blocked by a broken apt mirror — that is a
-	# common state behind corporate proxies and in offline/air-gapped setups.
+	# Ниже ставим только то, чего реально нет. Рабочий toolchain не должен
+	# блокироваться сломанным apt-зеркалом — типично за корпоративным proxy
+	# и в offline/air-gapped окружениях.
 	missing=
 	for cmd in git python3 curl; do
 		have_cmd "$cmd" || missing="$missing $cmd"
@@ -166,9 +166,9 @@ download_file() {
 	fail "Neither curl nor wget is available for downloading required files."
 }
 
-# Both probes must test the same binary the deploy step will use (DOCKER_BIN),
-# otherwise a user-scoped Compose plugin looks "missing" under sudo and triggers a
-# pointless reinstall.
+# Обе проверки смотрят на тот же бинарник, что и deploy (DOCKER_BIN),
+# иначе user-scoped Compose под sudo кажется «отсутствующим» и начинается
+# лишняя переустановка.
 compose_ok() {
 	$DOCKER_BIN compose version >/dev/null 2>&1
 }
@@ -192,8 +192,8 @@ ensure_docker() {
 		run_root service docker start >/dev/null 2>&1 || true
 	fi
 
-	# systemd may be absent (containers, WSL without systemd) — what matters is that
-	# the daemon actually answers, not that a unit was enabled.
+	# systemd может отсутствовать (контейнеры, WSL без systemd) — важен ответ
+	# демона, а не enabled unit.
 	have_cmd docker || fail "Docker CLI is still unavailable after installation."
 	for _ in 1 2 3 4 5 6 7 8 9 10; do
 		$DOCKER_BIN info >/dev/null 2>&1 && break
@@ -214,9 +214,9 @@ ensure_repo_dir_ready() {
 	fi
 }
 
-# git refuses to operate on a repo owned by another user. Running this script as
-# `sudo sh install-deploy.sh` inside your own checkout makes git run as root on a
-# user-owned tree, so every call goes through this wrapper.
+# git отказывается работать с репозиторием другого владельца. Запуск
+# `sudo sh install-deploy.sh` в своём checkout делает git root на user-дереве,
+# поэтому все вызовы идут через эту обёртку.
 gitc() {
 	git -c safe.directory="$BASJOO_DIR" -c safe.directory="$SCRIPT_DIR" "$@"
 }
@@ -242,8 +242,8 @@ clone_repo() {
 }
 
 sync_repo() {
-	# Already inside this project's tree: use the checkout as-is, never reset it
-	# to a remote (that would wipe local fork changes).
+	# Уже внутри дерева проекта: используем checkout как есть, без reset
+	# на remote (иначе сотрутся локальные правки форка).
 	if [ "$IS_REPO_SCRIPT" -eq 1 ]; then
 		log "Using local repository checkout at $BASJOO_DIR"
 		return 0
@@ -412,7 +412,7 @@ print_summary() {
 		key_path=1
 	fi
 
-	# Compute admin URL
+	# URL админ-консоли
 	admin_url=
 	if [ -n "$server_domain" ]; then
 		if [ -n "$cert_path" ] && [ -n "$key_path" ]; then
@@ -442,7 +442,7 @@ print_summary() {
 	printf 'Status command: %s\n' "$DOCKER_BIN compose --project-directory $BASJOO_DIR --profile prod ps"
 	printf 'Log command: %s\n' "$DOCKER_BIN compose --project-directory $BASJOO_DIR --profile prod logs -f backend-prod nginx"
 
-	# Best-effort auto-open in background (skip if BASJOO_AUTO_OPEN=0 or placeholder URL)
+	# Best-effort открытие браузера в фоне (пропуск при BASJOO_AUTO_OPEN=0 или placeholder URL)
 	if [ "${BASJOO_AUTO_OPEN:-1}" != "0" ] && [ "$admin_url" != "http://<server-ip-or-domain>" ]; then
 		if [ -n "${DISPLAY:-}" ] || [ -n "${WAYLAND_DISPLAY:-}" ]; then
 			if command -v xdg-open >/dev/null 2>&1; then
@@ -451,7 +451,7 @@ print_summary() {
 				(xdg-open "$admin_url" >/dev/null 2>&1 || true) &
 			fi
 		elif command -v open >/dev/null 2>&1; then
-			# macOS fallback (unlikely on Ubuntu/Debian but harmless)
+			# Fallback для macOS (на Ubuntu/Debian редко, но безопасно)
 			printf '%s\n' ''
 			printf '%s\n' 'Attempting to open admin dashboard in browser...'
 			(open "$admin_url" >/dev/null 2>&1 || true) &

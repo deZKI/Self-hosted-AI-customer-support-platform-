@@ -4,8 +4,8 @@ import { ensureBoundKb } from '../fixtures/e2e-context';
 const ADMIN_EMAIL = process.env.ADMIN_EMAIL || 'test@example.com';
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'testpassword123';
 const API_BASE = process.env.API_BASE_URL || 'http://localhost:8000';
-// Origin the widget page is actually served from; used for the real
-// allowed_widget_origins config so the backend whitelist matches the page.
+// Origin, с которого реально отдаётся страница виджета; used for the real
+// allowed_widget_origins, чтобы whitelist бэкенда совпал the page.
 const WIDGET_ORIGIN = process.env.BASE_URL || 'http://localhost:3000';
 const JINA_API_KEY = process.env.E2E_JINA_API_KEY || '';
 const SILICONFLOW_API_KEY = process.env.E2E_SILICONFLOW_API_KEY || '';
@@ -279,7 +279,7 @@ test.describe('Recent commit regressions', () => {
   test('widget renderer does not execute malicious markdown-like content in welcome message', async ({ page, request }) => {
     const maliciousWelcome = '[<img src=x onerror=alert(1)>](javascript:alert(1)) <script>alert(2)</script>';
 
-    // Real backend write. No mocking: the agent is configured through the API
+    // Реальная запись в backend. Без моков: the agent is configured through the API
     // under test and the value is read back from the real public config route.
     await updateAgent(request, token, agent.id, {
       allowed_widget_origins: [WIDGET_ORIGIN],
@@ -310,12 +310,12 @@ test.describe('Recent commit regressions', () => {
     await expect(page.locator('#basjoo-widget-button')).toBeVisible({ timeout: 10_000 });
     await page.locator('#basjoo-widget-button').click();
 
-    // The real configured welcome text must render — proving the widget loaded
-    // THIS agent's config from the isolated backend, not its built-in default.
+    // Должен отрендериться реальный welcome из конфига — proving the widget loaded
+    // THIS agent's config from the isolated backend, а не встроенный default.
     const welcome = page.locator('#basjoo-widget-container .basjoo-message-assistant .basjoo-message-content').first();
     await expect(welcome).toContainText(maliciousWelcome, { timeout: 10_000 });
 
-    // ...and it must be inert text, not markup.
+    // ...текст без разметки.
     const renderedHtml = await welcome.innerHTML();
     expect(renderedHtml).toContain('&lt;img');
     expect(renderedHtml).toContain('&lt;script&gt;');

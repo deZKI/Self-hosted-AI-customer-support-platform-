@@ -1,4 +1,4 @@
-"""Tests for agent API key fallback to environment variable."""
+"""Тесты fallback API-ключа агента на переменную окружения."""
 
 from unittest.mock import MagicMock, patch
 
@@ -29,7 +29,7 @@ class TestGetAgentPlaintextKeys:
         return "sk-env-api-key-from-env"
 
     def test_returns_decrypted_key_when_agent_has_valid_key(self, mock_agent):
-        """Should return decrypted key when agent has a valid stored key."""
+        """Возвращает расшифрованный ключ при валидном сохранённом ключе."""
         with patch("app.modules.agents.deps.decrypt_api_key") as mock_decrypt:
             mock_decrypt.return_value = "sk-valid-agent-key"
 
@@ -39,7 +39,7 @@ class TestGetAgentPlaintextKeys:
             mock_decrypt.assert_called_once_with("enc:encrypted_key_value")
 
     def test_returns_none_for_non_default_agent_with_empty_key(self, mock_agent):
-        """Should return None for non-default agent with empty/invalid key."""
+        """None для не-default агента с пустым/неверным ключом."""
         with (
             patch("app.modules.agents.deps.decrypt_api_key") as mock_decrypt,
             patch("app.modules.agents.deps.settings") as mock_settings,
@@ -55,7 +55,7 @@ class TestGetAgentPlaintextKeys:
     def test_returns_env_key_for_default_agent_with_empty_stored_key(
         self, mock_agent, default_agent_id, env_api_key
     ):
-        """Should return env key for default agent when stored key is empty/invalid."""
+        """Env-ключ для default-агента при пустом/неверном сохранённом."""
         mock_agent.id = default_agent_id
 
         with (
@@ -71,7 +71,7 @@ class TestGetAgentPlaintextKeys:
             assert result == env_api_key
 
     def test_returns_stored_key_when_both_exist(self, mock_agent, default_agent_id):
-        """Should prefer stored key over env key when both exist."""
+        """Сохранённый ключ важнее env при наличии обоих."""
         mock_agent.id = default_agent_id
 
         with (
@@ -88,7 +88,7 @@ class TestGetAgentPlaintextKeys:
             assert result == "sk-stored-key"
 
     def test_returns_none_when_no_keys_available(self, mock_agent):
-        """Should return None when no keys are available."""
+        """None, если ключей нет."""
         with (
             patch("app.modules.agents.deps.decrypt_api_key") as mock_decrypt,
             patch("app.modules.agents.deps.settings") as mock_settings,

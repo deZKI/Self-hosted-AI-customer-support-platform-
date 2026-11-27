@@ -1,8 +1,8 @@
-"""Safe loader for built-in chat prompt templates.
+"""Безопасная загрузка встроенных шаблонов промптов чата.
 
-Templates live next to this package (`prompts/*.md`), never under cwd.
-Only whitelisted names can be loaded — no path traversal from caller input.
-User / RAG content is concatenated in Python; it is never format-injected.
+Шаблоны лежат рядом с пакетом (`prompts/*.md`), не зависят от cwd.
+Загружаются только имена из whitelist — без path traversal по вводу вызывающего.
+Текст пользователя / RAG склеивается в Python; через format-подстановку не проходит.
 """
 
 from __future__ import annotations
@@ -29,7 +29,7 @@ CHAT_TEMPLATE_NAMES = frozenset(
 
 
 class _FormatDict(dict):
-    """Leave unknown `{placeholders}` untouched instead of raising KeyError."""
+    """Неизвестные `{placeholders}` оставляет как есть вместо KeyError."""
 
     def __missing__(self, key: str) -> str:
         return "{" + key + "}"
@@ -58,22 +58,22 @@ def load_prompt(
     whitelist: frozenset[str] | None = None,
     params: Mapping[str, object] | None = None,
 ) -> str:
-    """Load a whitelisted `.md` template and optionally substitute `{params}`."""
+    """Загрузить шаблон из whitelist `.md` и при необходимости подставить `{params}`."""
     directory = directory or _PROMPTS_DIR
     whitelist = whitelist or CHAT_TEMPLATE_NAMES
     path = _resolve_path(name, directory, whitelist)
     text = _read_template(str(path))
     if not params:
         return text
-    # Only substitute known keys; unknown braces stay literal (safe for prose).
+    # Подставляем только известные ключи; неизвестные скобки остаются буквальным текстом.
     return text.format_map(_FormatDict({k: str(v) for k, v in params.items()}))
 
 
 def load_chat_prompt(name: str, **params: object) -> str:
-    """Load a chat-pipeline template from `chat/prompts/`."""
+    """Загрузить шаблон конвейера чата из `chat/prompts/`."""
     return load_prompt(name, params=params or None)
 
 
 def clear_prompt_cache() -> None:
-    """Drop cached template text (tests / hot-reload)."""
+    """Сбросить кэш текста шаблонов (тесты / hot-reload)."""
     _read_template.cache_clear()

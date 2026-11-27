@@ -1,11 +1,6 @@
 /**
- * #43 handoff affordances in the widget.
- *
- * The widget is a plain class that builds DOM imperatively, so these tests drive
- * the real `init()` against a jsdom document and assert on the rendered DOM plus
- * the requests the widget makes. `fetch` is stubbed: the assertions are about
- * the widget's contract with `/config:public`, `/chat/escalate` and
- * `/chat/release`, not about the backend (covered in backend/tests/test_handoff.py).
+ * #43 — handoff в виджете: DOM + контракт с `/config:public`, `/chat/escalate`,
+ * `/chat/release` (fetch заглушен). Бэкенд: test_handoff.py.
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
@@ -44,7 +39,7 @@ function jsonResponse(body: unknown, status = 200): Response {
   } as unknown as Response;
 }
 
-/** Route every fetch the widget makes to a deterministic response. */
+/** Детерминированные ответы на все fetch виджета. */
 function installFetch(config: Record<string, unknown>) {
   const calls: Array<{ url: string; body?: unknown }> = [];
 
@@ -117,7 +112,7 @@ describe('BasjooWidget human handoff (#43)', () => {
 
     const widget = makeWidget('en-US');
     await widget.init();
-    // The widget only escalates an existing session, so seed one.
+    // Escalate только при существующей session — подсаживаем.
     widget.sessionId = 'sess_1';
     window.localStorage.setItem('basjoo_session_agent-1', 'sess_1');
 
@@ -139,7 +134,7 @@ describe('BasjooWidget human handoff (#43)', () => {
     expect(notice.textContent).toContain('Continue with AI');
     expect(notice.textContent).toContain('human agent');
 
-    // The header affordance is hidden while a human is expected.
+    // Кнопка handoff скрыта, пока ждём оператора.
     expect((document.querySelector('.basjoo-human') as HTMLButtonElement).hidden).toBe(true);
 
     const continueButton = document.querySelector('.basjoo-continue-ai') as HTMLButtonElement;
@@ -150,7 +145,7 @@ describe('BasjooWidget human handoff (#43)', () => {
     expect(releaseCall).toBeTruthy();
     expect(releaseCall?.body).toMatchObject({ session_id: 'sess_1', agent_id: 'agent-1' });
 
-    // Back to AI: the notice is hidden and the affordance returns.
+    // Возврат к ИИ: notice скрыт, handoff снова виден.
     expect((document.querySelector('.basjoo-notice') as HTMLElement).hidden).toBe(true);
     expect((document.querySelector('.basjoo-human') as HTMLButtonElement).hidden).toBe(false);
 
@@ -196,7 +191,7 @@ describe('BasjooWidget human handoff (#43)', () => {
 
       expect((document.querySelector('.basjoo-input-area') as HTMLElement).hidden).toBe(false);
 
-      // The closing time passes server-side; the next poll must pick it up.
+      // Сервер стал offline — следующий poll подхватывает.
       online = false;
       await vi.advanceTimersByTimeAsync(60_000);
 

@@ -1,4 +1,4 @@
-"""Configuration presets for known OpenAI-compatible providers.
+"""Пресеты конфигурации известных OpenAI-compatible провайдеров.
 
 Differences between these providers are only base URL, default model and a few
 flags — they all share OpenAICompatibleProvider.
@@ -97,7 +97,7 @@ PROVIDER_PRESETS: Dict[str, ProviderPreset] = {
 
 
 def normalize_google_openai_base(api_base: Optional[str]) -> str:
-    """Normalise a user-supplied Google API base to the OpenAI-compatible surface."""
+    """Нормализовать Google API base к OpenAI-compatible поверхности."""
     if not api_base:
         return GOOGLE_OPENAI_BASE_URL
 

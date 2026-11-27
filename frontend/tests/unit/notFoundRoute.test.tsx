@@ -49,8 +49,8 @@ describe("catch-all route", () => {
 		(path: string) => {
 			renderAt(path);
 
-			// react-i18next is not initialised in the unit suite, so `t` echoes
-			// the key: the title is the `notFound.title` string, never prose
+			// react-i18next в unit-сьюте не инициализирован, so `t` echoes
+			// the key: заголовок — это `notFound.title` string, никогда prose
 			// baked into the view.
 			const title = screen.getByRole("heading", { level: 1 });
 			expect(title).toHaveClass("page-title");

@@ -1,25 +1,21 @@
-"""A webhook failure never delays or fails the chat request (#47).
+"""Сбой webhook не задерживает и не ломает chat-запрос (#47).
 
-The acceptance sentence is "A webhook failure never delays or fails the chat
-request". Three separate properties have to hold, and each is asserted on a real
-artefact rather than on a helper's return value:
+Критерий приёмки: сбой webhook не задерживает и не валит chat-запрос.
+Три свойства, каждое проверяется на реальном артефакте, а не на return хелпера:
 
-1. **Nothing is posted on the request path.** ``httpx``'s transport is replaced by
-   one that raises (and records) if it is ever used, so a chat turn against a
-   subscriber whose server is a black hole still returns promptly and the
-   transport's call log is empty.
-2. **The delivery row commits with the domain change.** A ``session.created``
-   turn leaves exactly one ``webhook_deliveries`` row with ``status='pending'``
-   and ``attempts=0``; there is no window in which the session exists and the
-   event is lost.
-3. **The scheduler drains it, signed, with a bounded number of attempts.** The
-   HMAC in ``X-Basjoo-Signature`` is compared against a value computed locally
-   from the stored (encrypted) secret and the exact bytes on the wire, and a
-   failing endpoint is retried three times with exponential backoff — never
-   inline.
+1. **На request-path ничего не постится.** ``httpx``-transport подменён так, что
+   при вызове падает и запоминает вызов; ход чата с «чёрной дырой» у подписчика
+   всё равно отвечает быстро, log transport пуст.
+2. **Строка доставки коммитится вместе с доменным изменением.** Ход
+   ``session.created`` оставляет ровно одну строку ``webhook_deliveries`` со
+   ``status='pending'`` и ``attempts=0``; нет окна, где сессия есть, а событие
+   потеряно.
+3. **Планировщик дренирует, с подписью, с ограниченными ретраями.** HMAC в
+   ``X-Basjoo-Signature`` сверяется с локально пересчитанным значением;
+   при падении — до трёх попыток с backoff, не inline.
 
-Every write assertion reads the ``webhook_deliveries`` table itself, so "no
-inline delivery" cannot be satisfied by a code path that merely logs.
+Утверждения читают таблицу ``webhook_deliveries``: «без inline» нельзя
+закрыть путём, который только логирует.
 """
 
 import hashlib
@@ -214,7 +210,7 @@ async def test_session_created_row_commits_with_the_session(
     assert payload["agent_id"] == default_agent_id
     assert payload["data"]["session_id"] == session_public_id
     assert payload["timestamp"], "the C5 payload carries an iso8601 timestamp"
-    # The session itself exists, in the same committed state.
+    # Сама сессия существует в том же закоммиченном состоянии.
     async with database.AsyncSessionLocal() as session:
         row = (
             await session.execute(
@@ -253,7 +249,7 @@ async def test_scheduler_delivers_a_signed_payload(
     assert str(request.url) == WEBHOOK_URL
     assert request.method == "POST"
 
-    # The signature is recomputed here from the plaintext secret and compared
+    # Подпись пересчитывается из plaintext-секрета и сравнивается
     # with the header the receiver would actually see.
     expected = (
         "sha256="
@@ -265,7 +261,7 @@ async def test_scheduler_delivers_a_signed_payload(
         "the delivered signature must verify against the locally computed HMAC"
     )
 
-    # The body is exactly the stored payload, so retries are byte-identical.
+    # Тело совпадает с сохранённым payload — ретраи байт-в-байт.
     async with database.AsyncSessionLocal() as session:
         row = await session.get(WebhookDelivery, delivery_id)
         assert row.status == "delivered"
@@ -278,7 +274,7 @@ async def test_scheduler_delivers_a_signed_payload(
 async def test_failed_delivery_retries_three_times_with_backoff(
     default_agent_id, install_transport
 ):
-    """A dead endpoint gets 3 attempts spaced by exponential backoff, then fails."""
+    """Мёртвый эндпоинт: 3 попытки с exponential backoff, затем сбой."""
     agent = await _agent_with_webhook(default_agent_id)
 
     async with database.AsyncSessionLocal() as session:
@@ -330,7 +326,7 @@ async def test_failed_delivery_retries_three_times_with_backoff(
 
 @pytest.mark.asyncio
 async def test_batch_is_bounded(default_agent_id):
-    """One tick drains at most `WEBHOOK_BATCH_SIZE` rows."""
+    """Один tick дренирует не больше `WEBHOOK_BATCH_SIZE` строк."""
     agent = await _agent_with_webhook(default_agent_id)
     async with database.AsyncSessionLocal() as session:
         for index in range(webhook_service.WEBHOOK_BATCH_SIZE + 5):
@@ -356,7 +352,7 @@ async def test_batch_is_bounded(default_agent_id):
 
 @pytest.mark.asyncio
 async def test_no_agent_endpoint_means_no_rows(default_agent_id):
-    """An installation without webhooks writes nothing at all."""
+    """Установка без webhooks ничего не пишет."""
     async with database.AsyncSessionLocal() as session:
         agent = await session.get(Agent, default_agent_id)
         agent.webhook_url = None

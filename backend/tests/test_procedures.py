@@ -1,10 +1,6 @@
-"""Issue #39 — procedures run ONE step per turn; an unavailable action skips all.
-
-State lives on `ChatSession.active_procedure_id` / `procedure_step`, so the step
-advances deterministically. The second rule is the counter-intuitive one: a
-procedure that needs an action this channel lacks is *never* injected — no partial
-execution, no stray step 1.
+"""#39 — один шаг/ход; unavailable action → skip всей процедуры.
 """
+
 
 import pytest
 from sqlalchemy import select, update
@@ -48,7 +44,7 @@ def _system(result) -> str:
 async def test_two_step_procedure_advances_one_step_per_turn(
     client, default_agent_id, fake_qa_index
 ):
-    """Assertion 6: step 1, then step 2 (pointer = 2), then both fields clear."""
+    """Проверка 6: шаг 1, шаг 2 (pointer=2), поля очищаются."""
     created = await client.post(
         f"/api/v1/agents/{default_agent_id}/procedures",
         json={"name": "退款流程", "steps": TWO_STEPS},
@@ -91,7 +87,7 @@ async def test_two_step_procedure_advances_one_step_per_turn(
 async def test_procedure_with_unavailable_action_is_never_injected(
     client, default_agent_id, fake_qa_index, caplog
 ):
-    """Assertion 7: step 1 needs `phone` — the whole procedure is skipped."""
+    """Проверка 7: шаг 1 требует `phone` — процедура целиком пропускается."""
     created = await client.post(
         f"/api/v1/agents/{default_agent_id}/procedures",
         json={
@@ -125,7 +121,7 @@ async def test_procedure_with_unavailable_action_is_never_injected(
 async def test_unavailable_action_in_a_later_step_also_skips_everything(
     client, default_agent_id, fake_qa_index
 ):
-    """The rule is per-procedure, not per-step: step 2 needing a phone still blocks."""
+    """Правило на процедуру: step 2 с phone всё равно блокирует."""
     created = await client.post(
         f"/api/v1/agents/{default_agent_id}/procedures",
         json={
@@ -144,7 +140,7 @@ async def test_unavailable_action_in_a_later_step_also_skips_everything(
 
 @pytest.mark.asyncio
 async def test_link_and_form_actions_are_available(client, default_agent_id, fake_qa_index):
-    """`link` is always available; `form` is available when configured (#41 owns it)."""
+    """`link` всегда доступен; `form` — если настроен (#41)."""
     created = await client.post(
         f"/api/v1/agents/{default_agent_id}/procedures",
         json={
@@ -179,7 +175,7 @@ async def test_disabled_procedure_is_not_injected(
 async def test_only_the_first_enabled_procedure_is_used(
     client, default_agent_id, fake_qa_index
 ):
-    """Selection is the oldest enabled procedure, deterministically."""
+    """Берётся старейшая enabled procedure."""
     first = await client.post(
         f"/api/v1/agents/{default_agent_id}/procedures",
         json={"name": "第一个流程", "steps": [{"text": "第一步。", "requires_action": None}]},
@@ -255,7 +251,7 @@ async def test_procedure_routes_404_for_unknown_ids_and_cross_agent_access(
     )
     procedure_id = created.json()["id"]
 
-    # The other agent cannot see or mutate this agent's procedure.
+    # Другой агент не видит и не меняет процедуру этого агента.
     foreign = await client.put(
         f"/api/v1/agents/{other_id}/procedures/{procedure_id}",
         json={"name": "劫持"},

@@ -1,4 +1,6 @@
-"""`chat/messages` must be scoped to the visitor that owns the session (LANE A / A2)."""
+"""
+`chat/messages` должен быть ограничен посетителем — владельцем сессии (LANE A / A2).
+"""
 
 import pytest
 import pytest_asyncio

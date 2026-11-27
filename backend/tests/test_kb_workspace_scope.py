@@ -1,12 +1,6 @@
-"""Workspace scoping and one-to-one binding for the KB data layer.
-
-A knowledge base is scoped to a workspace (`KnowledgeBase.workspace_id` is
-authoritative) and bound to at most one agent at a time — enforced both in
-`KbService.bind_agent` and by a unique index on `agents.kb_id`.
-
-Everything here drives the service directly (no HTTP), and KB rows are created
-through `KbService.create_knowledge_base` so the production code path is exercised.
+"""Workspace + 1:1 bind; прогон через KbService.
 """
+
 
 from unittest.mock import AsyncMock
 
@@ -177,7 +171,7 @@ async def test_delete_knowledge_base_is_workspace_scoped(setup_test_db, fake_qdr
         assert await session.get(KnowledgeBase, kb_a) is not None
     assert not [c for c in fake_qdrant if c == ("delete", kb_a)]
 
-    # The owning workspace can delete it.
+    # Владеющий workspace может удалить.
     await KbService().delete_knowledge_base(kb_a, workspace_a)
     async with database.AsyncSessionLocal() as session:
         assert await session.get(KnowledgeBase, kb_a) is None
@@ -459,7 +453,7 @@ async def test_agents_kb_id_has_a_unique_index(setup_test_db):
 
 @pytest.mark.asyncio
 async def test_multiple_agents_can_stay_unbound(setup_test_db):
-    """The unique index is partial: NULL kb_id must not collide."""
+    """Частичный unique: NULL kb_id не конфликтует."""
     workspace_id = await _create_workspace("partial@example.com")
     await _create_agent(workspace_id, "Unbound 1")
     await _create_agent(workspace_id, "Unbound 2")

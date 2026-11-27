@@ -1,8 +1,8 @@
-"""Encryption utilities for sensitive data like API keys.
+"""Шифрование чувствительных данных (например API keys).
 
-This module handles encryption/decryption of API keys with support for:
-1. Environment variable ENCRYPTION_KEY
-2. Auto-generated key stored in a file (preferred for production)
+Источники ключа:
+1. Переменная окружения ENCRYPTION_KEY
+2. Автосгенерированный ключ в файле (предпочтительно в проде)
 """
 import os
 import base64
@@ -20,51 +20,47 @@ from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 
 logger = logging.getLogger(__name__)
 
-# Marker to identify encrypted values
+# Префикс-маркер зашифрованных значений
 ENCRYPTION_MARKER = "enc:"
 
-# Default path for auto-generated encryption key
+# Путь по умолчанию для автосгенерированного ключа
 DEFAULT_KEY_FILE = "/app/data/.encryption_key"
 
 
 def _get_key_file_path() -> str:
-    """Get the path to the encryption key file.
+    """Путь к файлу ключа шифрования.
 
-    Uses ENCRYPTION_KEY_FILE env var if set, otherwise uses default path.
+    Берёт ENCRYPTION_KEY_FILE, иначе путь по умолчанию.
     """
     return os.environ.get("ENCRYPTION_KEY_FILE", DEFAULT_KEY_FILE)
 
 
 def _generate_and_save_key(key_file: str) -> str:
-    """Generate a new encryption key and save it to a file.
+    """Сгенерировать ключ шифрования и сохранить в файл.
 
     Args:
-        key_file: Path to the key file.
+        key_file: путь к файлу ключа.
 
     Returns:
-        The generated key.
+        Сгенерированный ключ.
     """
-    # Generate a new Fernet key
     key = Fernet.generate_key().decode()
 
-    # Ensure directory exists
     key_path = Path(key_file)
     key_path.parent.mkdir(parents=True, exist_ok=True)
 
-    # Write key to file with restricted permissions (owner read/write only)
+    # Права 600: читать/писать может только владелец файла
     with open(key_file, 'w') as f:
         f.write(key)
 
-    # Set file permissions to 600 (owner read/write only)
     os.chmod(key_file, stat.S_IRUSR | stat.S_IWUSR)
 
     logger.info("Сгенерирован новый ключ шифрования и сохранён в %s", key_file)
     return key
 
 
-# Per-installation stable salt, derived from the encryption key source.
-# This avoids the old fixed salt without making encrypted values unreadable
-# after a process restart.
+# Стабильная per-installation соль из источника ключа.
+# Без фиксированной соли и без потери читаемости ciphertext после рестарта.
 _per_install_salt: Optional[bytes] = None
 
 
@@ -78,19 +74,19 @@ def _get_per_install_salt() -> bytes:
         _per_install_salt = hashlib.sha256(key.encode()).digest()[:16]
         return _per_install_salt
 
-    # Last-resort fallback for plaintext mode; encryption is unavailable anyway.
+    # Fallback для plaintext-режима; шифрование всё равно недоступно.
     _per_install_salt = b"basjoo_plaintext!"
     return _per_install_salt
 
 
 def _load_key_from_file(key_file: str) -> Optional[str]:
-    """Load encryption key from file.
+    """Загрузить ключ шифрования из файла.
 
     Args:
-        key_file: Path to the key file.
+        key_file: путь к файлу ключа.
 
     Returns:
-        The key if file exists and is readable, None otherwise.
+        Ключ, если файл есть и читается; иначе None.
     """
     try:
         if os.path.exists(key_file):
@@ -106,31 +102,31 @@ def _load_key_from_file(key_file: str) -> Optional[str]:
 
 @lru_cache(maxsize=1)
 def _get_or_create_encryption_key() -> Optional[str]:
-    """Get encryption key from environment or file, creating one if needed.
+    """Ключ шифрования: env → файл → автогенерация.
 
-    This function is cached to avoid repeated file reads.
+    Результат кэшируется, чтобы не читать файл повторно.
 
-    Priority:
-    1. ENCRYPTION_KEY environment variable
-    2. Existing key file
-    3. Generate new key file (if writable)
+    Приоритет:
+    1. ENCRYPTION_KEY
+    2. Существующий файл ключа
+    3. Новый файл (если каталог доступен для записи)
 
     Returns:
-        The encryption key, or None if encryption cannot be enabled.
+        Ключ шифрования или None, если шифрование включить нельзя.
     """
-    # 1. Check environment variable first
+    # 1. Переменная окружения
     env_key = os.environ.get("ENCRYPTION_KEY")
     if env_key:
         logger.debug("Используется ключ шифрования из переменной ENCRYPTION_KEY")
         return env_key
 
-    # 2. Try to load from file
+    # 2. Файл
     key_file = _get_key_file_path()
     file_key = _load_key_from_file(key_file)
     if file_key:
         return file_key
 
-    # 3. Try to generate and save a new key
+    # 3. Автогенерация
     try:
         return _generate_and_save_key(key_file)
     except Exception as e:
@@ -145,35 +141,33 @@ def _get_or_create_encryption_key() -> Optional[str]:
 
 
 class ApiKeyEncryption:
-    """Handles encryption and decryption of API keys."""
+    """Шифрование и расшифровка API keys."""
 
     def __init__(self, encryption_key: Optional[str] = None):
         """
-        Initialize encryption with a key.
+        Инициализация шифрования.
 
         Args:
-            encryption_key: Base64-encoded encryption key or password.
-                           If not provided, uses auto-detection logic.
+            encryption_key: ключ Fernet (base64) или пароль.
+                           Если не задан — автоопределение/генерация.
         """
-        # Use provided key, or auto-detect/generate
         key = encryption_key or _get_or_create_encryption_key()
 
         if not key:
-            # No encryption available - will store in plaintext
+            # Без ключа — хранение plaintext
             self._fernet: Optional[Fernet] = None
             return
 
-        # If key is already a valid Fernet key (32 bytes base64-encoded, 44 chars)
+        # Уже готовый Fernet-ключ (44 символа base64 от 32 байт)
         if len(key) == 44:
             try:
-                # Validate it's valid base64
                 base64.urlsafe_b64decode(key)
                 self._fernet = Fernet(key.encode())
                 return
             except Exception:
                 pass
 
-        # Derive key from password using PBKDF2 with per-installation salt
+        # Иначе — PBKDF2 от пароля с per-installation солью
         kdf = PBKDF2HMAC(
             algorithm=hashes.SHA256(),
             length=32,
@@ -185,23 +179,22 @@ class ApiKeyEncryption:
 
     def encrypt(self, plaintext: Optional[str]) -> Optional[str]:
         """
-        Encrypt a plaintext string.
+        Зашифровать строку.
 
         Args:
-            plaintext: The string to encrypt.
+            plaintext: исходная строка.
 
         Returns:
-            Encrypted string with marker prefix, or original if encryption not available.
+            Ciphertext с префикс-маркером или оригинал, если шифрования нет.
         """
         if not plaintext:
             return plaintext
 
-        # Already encrypted
         if plaintext.startswith(ENCRYPTION_MARKER):
             return plaintext
 
         if self._fernet is None:
-            # Encryption not available — warn so operators know keys are stored in plaintext.
+            # Предупреждаем оператора: ключи уйдут в БД открытым текстом.
             logger.warning(
                 "API-ключ сохраняется в открытом виде: шифрование не настроено. "
                 "Задайте ENCRYPTION_KEY или убедитесь, что файл ключа существует."
@@ -213,23 +206,22 @@ class ApiKeyEncryption:
             return f"{ENCRYPTION_MARKER}{encrypted.decode()}"
         except Exception as e:
             logger.error("Шифрование не удалось: %s", safe_error_message(e))
-            # Fall back to plaintext rather than lose data
+            # Лучше plaintext, чем потерять данные
             return plaintext
 
     def decrypt(self, ciphertext: Optional[str]) -> Optional[str]:
         """
-        Decrypt an encrypted string.
+        Расшифровать строку.
 
         Args:
-            ciphertext: The string to decrypt (may or may not have marker).
+            ciphertext: строка (с маркером или без).
 
         Returns:
-            Decrypted string, or original if not encrypted or decryption fails.
+            Plaintext; оригинал, если не зашифровано; None при сбое расшифровки.
         """
         if not ciphertext:
             return ciphertext
 
-        # Not encrypted (no marker)
         if not ciphertext.startswith(ENCRYPTION_MARKER):
             return ciphertext
 
@@ -238,7 +230,7 @@ class ApiKeyEncryption:
                 "Невозможно расшифровать API-ключ — ключ шифрования недоступен. "
                 "Задайте ENCRYPTION_KEY или убедитесь, что файл ключа существует."
             )
-            # Return ciphertext without marker so caller knows it's encrypted
+            # Без маркера — вызывающий видит, что значение всё ещё ciphertext
             return ciphertext[len(ENCRYPTION_MARKER):]
 
         try:
@@ -250,16 +242,16 @@ class ApiKeyEncryption:
             return None
 
     def is_encrypted(self, value: Optional[str]) -> bool:
-        """Check if a value is encrypted."""
+        """Проверить, зашифровано ли значение."""
         return bool(value and value.startswith(ENCRYPTION_MARKER))
 
 
-# Global encryption instance
+# Глобальный экземпляр
 _encryption_instance: Optional[ApiKeyEncryption] = None
 
 
 def get_encryption() -> ApiKeyEncryption:
-    """Get the global encryption instance."""
+    """Глобальный экземпляр шифрования."""
     global _encryption_instance
     if _encryption_instance is None:
         _encryption_instance = ApiKeyEncryption()
@@ -267,20 +259,20 @@ def get_encryption() -> ApiKeyEncryption:
 
 
 def encrypt_api_key(plaintext: Optional[str]) -> Optional[str]:
-    """Encrypt an API key."""
+    """Зашифровать API key."""
     return get_encryption().encrypt(plaintext)
 
 
 def decrypt_api_key(ciphertext: Optional[str]) -> Optional[str]:
-    """Decrypt an API key."""
+    """Расшифровать API key."""
     return get_encryption().decrypt(ciphertext)
 
 
 def is_api_key_encrypted(value: Optional[str]) -> bool:
-    """Check if an API key is encrypted."""
+    """Проверить, зашифрован ли API key."""
     return get_encryption().is_encrypted(value)
 
 
 def generate_encryption_key() -> str:
-    """Generate a new encryption key."""
+    """Сгенерировать новый ключ шифрования."""
     return Fernet.generate_key().decode()

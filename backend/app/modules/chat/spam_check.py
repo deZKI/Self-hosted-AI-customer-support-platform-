@@ -1,20 +1,15 @@
-"""Sampled spam screening (#44).
+"""Выборочная антиспам-проверка (#44).
 
-There was no spam check in the codebase before this file — `grep -rn 'spam'
-backend/` only hits the `#44` comments on `ChatSession.ai_turn_count` and one
-test that happens to use the word as a message body. So this module is the
-check: a stdlib heuristic plus the sampling rule that decides *when* it runs.
+До этого файла отдельной проверки не было — модуль *есть* проверка: эвристика
+на stdlib и правило сэмплинга *когда* её вызывать.
 
-Why sampling: screening every message costs a full pass (and, in a hosted
-moderation setup, a network round trip) on the majority of turns that are
-obviously fine. Chatbase screens messages 2, 4, 8, 16 — exponential per
-session — which catches a harness-bot early (it starts flooding immediately)
-while a 16-message session pays for at most 4 checks.
+Зачем сэмплинг: каждое сообщение — полный проход (у hosted moderation ещё и сеть);
+большинство ходов явно нормальные. Chatbase проверяет 2, 4, 8, 16 — экспонента
+на сессию: бот ловится рано, сессия на 16 ходов платит максимум за 4 проверки.
 
-A hit pauses the session (contract C3) instead of answering: `should_ai_answer`
-already refuses a `paused` row, so the visitor message is stored and the bot
-stays silent. Pausing is per session — a *new* session for the same visitor
-starts `active`.
+Попадание ставит `paused` (контракт C3) вместо ответа: `should_ai_answer` уже
+отказывает `paused` — сообщение сохраняется, бот молчит. Пауза на сессию;
+*новая* сессия того же посетителя снова `active`.
 """
 
 from __future__ import annotations
@@ -27,23 +22,21 @@ from app.modules.chat.session_state import should_ai_answer
 
 logger = logging.getLogger(__name__)
 
-# Contract C3: `paused` is the cost-control state, distinct from `closed`.
+# Контракт C3: `paused` — контроль затрат, не то же, что `closed`.
 PAUSED_STATUS = "paused"
 
-# The answered-turn indices that get screened. Exponential, capped — the issue
-# names 2/4/8/16 and "and so on", so the ladder keeps doubling until it reaches
-# a cap, after which a long session is never screened again (a 200-turn
-# conversation is clearly not a bot).
+# Индексы *отвеченных* ходов для проверки. Экспонента с потолком — после cap
+# длинная сессия больше не проверяется (200 ходов — не бот).
 SPAM_CHECK_BASE = 2
 SPAM_CHECK_MAX_TURN = 64
 
 _URL_RE = re.compile(r"https?://", re.IGNORECASE)
-# A phone-shaped run: 11+ digits in a row (a CN mobile is 11).
+# Телефоноподобная последовательность: 11+ цифр подряд (CN mobile — 11).
 _PHONE_RUN_RE = re.compile(r"\d{11,}")
-# The same character twelve or more times in a row ("aaaaaaaaaaaaaa").
+# Один символ 12+ раз подряд.
 _REPEAT_RUN_RE = re.compile(r"(.)\1{11,}", re.DOTALL)
 
-# Promotional / scam vocabulary. Latin and Chinese, lower-cased before compare.
+# Промо/скам лексика. Латиница и китайский, сравнение после lower.
 _PROMO_TERMS = (
     "代刷",
     "刷单",
@@ -71,14 +64,13 @@ _PROMO_TERMS = (
     "work from home",
 )
 
-# A message this short can never carry enough signal to be judged.
+# Короче — недостаточно сигнала для суждения.
 _MIN_LENGTH = 8
 
 def spam_check_indices(max_turn: int = SPAM_CHECK_MAX_TURN) -> List[int]:
-    """The answered-turn indices that are screened, up to `max_turn` (inclusive).
+    """Индексы отвеченных ходов для проверки до `max_turn` включительно.
 
-    `spam_check_indices(16) == [2, 4, 8, 16]` — the ladder the issue names, and
-    the bound a 16-message session is asserted against.
+    `spam_check_indices(16) == [2, 4, 8, 16]` — лестница из issue.
     """
     if max_turn < SPAM_CHECK_BASE:
         return []
@@ -90,30 +82,28 @@ def spam_check_indices(max_turn: int = SPAM_CHECK_MAX_TURN) -> List[int]:
     return indices
 
 def is_sampled_turn(turn_number: int) -> bool:
-    """True when the `turn_number`-th answered turn is screened.
+    """True, если `turn_number`-й отвеченный ход попадает под проверку.
 
-    `turn_number` is 1-based: the first answered turn of a session is 1, so it
-    is never screened and a visitor's opening line is always answered.
+    `turn_number` с 1: первый отвеченный ход сессии — 1, не проверяется
+    (первое сообщение посетителя всегда получает ответ).
     """
     if turn_number < SPAM_CHECK_BASE or turn_number > SPAM_CHECK_MAX_TURN:
         return False
     return turn_number in spam_check_indices(SPAM_CHECK_MAX_TURN)
 
 def next_answered_turn(session) -> int:
-    """The 1-based index of the turn about to be answered.
+    """1-based индекс хода, который вот-вот будет отвечен.
 
-    `ai_turn_count` counts turns that were *already* answered, so the turn being
-    prepared is one past it. Rows written before the column existed read as 0.
+    `ai_turn_count` — уже отвеченные; готовится +1. Старые строки без колонки → 0.
     """
     answered = getattr(session, "ai_turn_count", None) or 0
     return int(answered) + 1
 
 def classify_message(text: str) -> Optional[str]:
-    """Return why `text` looks like abuse, or ``None`` when it is fine.
+    """Причина, по которой `text` похож на abuse, или ``None`` если норма.
 
-    Deliberately conservative and dependency-free. A wrong positive pauses a
-    real visitor's session, which is far worse than letting one junk message
-    through, so every rule needs strong evidence on its own.
+    Консервативно и без зависимостей. Ложное срабатывание паузит реального
+    посетителя — хуже пропущенного спама; каждое правило — сильное evidence.
     """
     body = (text or "").strip()
     if len(body) < _MIN_LENGTH:
@@ -142,7 +132,7 @@ def classify_message(text: str) -> Optional[str]:
     return None
 
 def is_spam(text: str) -> bool:
-    """True when `text` should pause the session."""
+    """True, если сессию нужно поставить на паузу."""
     return classify_message(text) is not None
 
 async def screen_answered_turn(
@@ -150,17 +140,15 @@ async def screen_answered_turn(
     message: str,
     db,
 ) -> Optional[str]:
-    """Screen `message` when the turn is sampled, and pause the session on a hit.
+    """Проверить `message` на sampled-ходе и при hit поставить сессию на паузу.
 
-    Returns the reason (`"url_flood"`, …) when the session was paused, else
-    ``None``. The caller treats a paused session exactly like any other
-    no-answer state: store the visitor message, answer nothing. The row is
-    committed here so the pause survives a later failure in the request.
+    Returns:
+        Причина (`"url_flood"`, …) при паузе, иначе ``None``. Вызывающий как для
+        любого no-answer: сохранить сообщение, не отвечать. Commit здесь — пауза
+        переживёт сбой позже в запросе.
     """
-    # A session the bot does not answer anyway (paused, taken over, resolved,
-    # closed, or in human mode) is never screened: its `ai_turn_count` is frozen,
-    # so it would sit on the same ladder rung and be re-screened on every
-    # message for no reason.
+    # Сессии, где бот всё равно не отвечает (paused, taken over, …) не проверяем:
+    # `ai_turn_count` заморожен — иначе один и тот же rung лестницы на каждом сообщении.
     if not should_ai_answer(session):
         return None
 

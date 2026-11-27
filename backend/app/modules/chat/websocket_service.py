@@ -1,4 +1,4 @@
-"""WebSocket connection manager with Redis pub/sub for cross-worker broadcasting."""
+"""Менеджер WebSocket-соединений с Redis pub/sub для рассылки между воркерами."""
 
 import asyncio
 import json
@@ -15,7 +15,7 @@ ADMIN_CHANNEL = "admin_chat_updates"
 
 
 class ConnectionManager:
-    """Manages active admin WebSocket connections on this worker."""
+    """Активные admin WebSocket-соединения на этом воркере."""
 
     def __init__(self):
         self._connections: Set[WebSocket] = set()
@@ -34,7 +34,7 @@ class ConnectionManager:
         logger.info("Admin WebSocket отключён, всего: %s", len(self._connections), extra={"event": "websocket.admin.disconnected"})
 
     async def broadcast_local(self, message: dict):
-        """Send a message to all connections on this worker."""
+        """Отправить сообщение всем соединениям на этом воркере."""
         dead: list[WebSocket] = []
         for ws in self._connections:
             try:
@@ -45,7 +45,7 @@ class ConnectionManager:
             self._connections.discard(ws)
 
     async def publish(self, message: dict):
-        """Publish a message via Redis so all workers receive it."""
+        """Опубликовать сообщение через Redis, чтобы его получили все воркеры."""
         try:
             from app.integrations.redis.service import get_redis
 
@@ -56,7 +56,7 @@ class ConnectionManager:
             await self.broadcast_local(message)
 
     async def _redis_listener(self):
-        """Background task: subscribe to Redis and forward to local connections."""
+        """Фоновая задача: подписка на Redis и пересылка локальным соединениям."""
         try:
             from app.integrations.redis.service import get_redis
 

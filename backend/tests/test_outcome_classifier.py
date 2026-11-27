@@ -1,24 +1,6 @@
-"""Issue #45 acceptance box 3 — a classifier failure never affects live chat.
-
-The hard rule is the acceptance criterion, so the proof is a named test:
-`test_classifier_failure_never_affects_live_chat` below monkeypatches the
-classifier to raise, runs exactly one scheduler tick, and then asserts
-
-    (a) the tick returns normally (the exception is contained, not re-raised),
-    (b) `POST /chat/stream` still answers 200 with a real reply,
-    (c) no session row was corrupted — the batch was rolled back as a unit.
-
-Everything else here pins the surrounding guarantees:
-
-* it runs over `closed`/`resolved` sessions only, and only after
-  `CLASSIFY_QUIET_MINUTES` of quiet — an active conversation is never touched;
-* each batch has its own transaction, so one bad batch cannot roll back or
-  corrupt anything the chat path wrote;
-* the classifier is a plain callable, so a test injects a fake and no test ever
-  calls a real LLM;
-* a provider-gated classifier on an install with no LLM key is skipped with ONE
-  log line, not a traceback every tick.
+"""#45 box 3 — classifier never breaks chat; batch tx.
 """
+
 
 import json
 import logging
@@ -43,7 +25,7 @@ from app.modules.chat.outcome_classifier import (
     requires_provider,
 )
 
-# ------------------------------------------------------------------ helpers
+# ------------------------------------------------------------------ вспомогательные
 
 async def _insert_session(
     agent_id: str,
@@ -115,7 +97,7 @@ def _parse_sse(body: str) -> list[tuple[str, dict]]:
 # ------------------------------------------------------- the shipped classifier
 
 def test_shipped_classifier_is_deterministic_and_needs_no_provider():
-    """The default is a plain async callable and declares no provider."""
+    """Дефолт — async callable без провайдера."""
     assert DEFAULT_CLASSIFIER is classify_snapshot
     assert requires_provider(DEFAULT_CLASSIFIER) is False
 
@@ -218,7 +200,7 @@ async def test_a_tick_writes_outcomes_and_topics_on_finished_sessions(
 
 @pytest.mark.asyncio
 async def test_active_sessions_are_never_touched(default_agent_id, monkeypatch):
-    """An in-flight conversation is not the classifier's business."""
+    """Активный диалог classifier не трогает."""
     tick = _scheduler(monkeypatch)
     active = await _insert_session(
         default_agent_id, "sess_still_active", status="active"
@@ -343,7 +325,7 @@ async def test_classifier_failure_never_affects_live_chat(
         assert row.topic == original_topic
         assert row.status in ("closed", "resolved", "active")
 
-    # The messages the chat path wrote are still exactly what they were.
+    # Сообщения, которые писал chat-path, не изменились.
     async with database.AsyncSessionLocal() as session:
         contents = (
             await session.execute(

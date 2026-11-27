@@ -14,12 +14,8 @@ interface Message {
 }
 
 /**
- * Read-along admin chat view for one session (`/chat/:sessionId`).
- *
- * Restyle (spec §20): the page is now the shared `page` scaffold and the
- * bubbles use token surfaces instead of the old hard-coded grey / blue fills.
- * The WebSocket connect/reconnect/close lifecycle, the message list state and
- * the scroll behaviour are untouched.
+ * Чат админа по сессии (`/chat/:sessionId`).
+ * Рестайл (§20): `page` и токены для пузырей. WebSocket и скролл без изменений.
  */
 export default function Chat() {
   const { t } = useTranslation('common')
@@ -111,7 +107,7 @@ export default function Chat() {
       isConnectingRef.current = false
       console.log('WebSocket disconnected (code: %d)', event.code)
       if (!isMountedRef.current) return
-      // Normal closure or policy close should not trigger reconnect.
+      // Нормальное/политическое закрытие — без reconnect.
       if (event.code === NORMAL_CLOSE_CODE || event.code === GOING_AWAY_CLOSE_CODE) return
 
       const clampedAttempt = Math.min(reconnectAttemptRef.current, MAX_RECONNECT_ATTEMPT)

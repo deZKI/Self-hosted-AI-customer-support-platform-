@@ -1,14 +1,13 @@
 /**
- * Basjoo AI Chat Widget
- * 可嵌入的智能聊天组件
+ * Basjoo AI Chat Widget — встраиваемый чат.
  *
- * Colours, radii, spacing, shadows and type come from `./theme`, which is the
- * widget's mirror of `frontend/src/index.css` (the console's single
- * source of truth). `theme.test.ts` fails if the mirror drifts.
+ * Цвета, радиусы, отступы, тени и типографика — из `./theme`, зеркала
+ * `frontend/src/index.css` (единый источник правды консоли). `theme.test.ts`
+ * падает, если зеркало разъехалось.
  *
- * Never add a colour / radius / shadow / font literal to this file: paint with
- * `theme.*` (or the operator's `widget_color`), so the widget cannot look like
- * a different product from the console. See issue #48.
+ * Не добавляйте сюда литералы цвета/радиуса/тени/шрифта: красьте через
+ * `theme.*` (или операторский `widget_color`), иначе виджет будет выглядеть
+ * как другой продукт. См. issue #48.
  */
 
 import { DEFAULT_ACCENT, resolveTheme } from './theme';
@@ -30,49 +29,48 @@ interface PublicWidgetConfig {
   welcome_message?: string | null;
   widget_color?: string | null;
   default_agent_id?: string | null;
-  /** #43: computed server-side from business_hours on every request. */
+  /** #43: `online` считается на сервере из business_hours при каждом запросе. */
   online?: boolean | null;
   business_hours?: BusinessHoursConfig | null;
   away_message?: string | null;
-  /** #46: this agent accepts only signed identities (HMAC over the email). */
+  /** #46: агент принимает только подписанные идентичности (HMAC по email). */
   identity_required?: boolean | null;
-  /** #73: `off` | `optional` | `required` — the prechat form policy. */
+  /** #73: `off` | `optional` | `required` — политика prechat-формы. */
   prechat_mode?: string | null;
-  /** #73: the operator's own AI disclosure copy, shown verbatim. */
+  /** #73: текст оператора о том, что диалог с ИИ — показывается дословно. */
   ai_disclosure?: string | null;
 }
 
 /**
- * #46: the signed identity the host page computes server-side.
+ * #46: подписанная идентичность, которую хост считает на сервере.
  *
- * `hash` is `hmac_sha256(identity_secret, email)` in hex. The secret never
- * reaches the browser: the host application derives the value after login and
- * hands this object to `window.Basjoo.identify()`. The widget only ever stores
- * the resulting `email:hash` string, which is what `visitor_id` becomes.
+ * `hash` — `hmac_sha256(identity_secret, email)` в hex. Секрет в браузер не
+ * попадает: после логина хост передаёт объект в `window.Basjoo.identify()`.
+ * Виджет хранит только `email:hash` — это и есть `visitor_id`.
  */
 interface VisitorIdentity {
   email?: string;
   hash?: string;
 }
 
-/** Contract C6 shape: day 0 = Monday, minutes from local midnight. */
+/** Контракт C6: день 0 = понедельник, минуты от локальной полуночи. */
 interface BusinessHoursConfig {
   timezone?: string;
   schedule?: Array<{ day: number; start: number; end: number }>;
 }
 
-/** #40: a starter shown above the composer; `path` scopes it to one page. */
+/** #40: стартер над композером; `path` ограничивает страницей. */
 interface WidgetStarter {
   label?: string;
   action?: 'message' | 'link';
-  /** The sent text when `action` is `message`, the URL when it is `link`. */
+  /** Текст при `message`, URL при `link`. */
   value?: string;
   url?: string;
-  /** Optional regex; the starter renders only where `location.pathname` matches. */
+  /** Опциональный regex: стартер только где совпадает `location.pathname`. */
   path?: string;
 }
 
-/** #40: one card on the entry screen. Absent cards = today's welcome message. */
+/** #40: карточка на экране входа. Нет карточек = приветствие по умолчанию. */
 interface WidgetCard {
   logo?: string;
   heading?: string;
@@ -83,11 +81,11 @@ interface WidgetCard {
 }
 
 /**
- * #40: the literal the server bakes into `embed.js`.
+ * #40: литерал, который сервер «запекает» в `embed.js`.
  *
- * Every field is a constant for that host — the widget never re-derives an
- * origin or an API base from `window.location` when this object is present,
- * which is what makes the loader identical for every visitor.
+ * Все поля — константы для этого хоста: при наличии объекта виджет никогда
+ * не выводит origin и API base из `window.location` — loader одинаков
+ * для каждого посетителя.
  */
 interface EmbedConfig {
   agent_id?: string;
@@ -102,10 +100,9 @@ interface EmbedConfig {
 }
 
 /**
- * #70: who produced an assistant turn. A `human` turn was typed by an operator
- * and a `scripted` one came from a curated FAQ pair, so neither may be rated:
- * the thumbs are a signal about the *model's* answer, and offering them on a
- * human reply would put a meaningless row in the analytics rollup.
+ * #70: кто сгенерировал реплику ассистента. `human` — оператор, `scripted` —
+ * FAQ без модели; такие ходы не оцениваются: thumbs — про ответ *модели*,
+ * на человеческий ответ в аналитике будет лишняя строка.
  */
 type AnswerMode = 'ai' | 'human' | 'scripted'
 
@@ -114,27 +111,27 @@ interface ChatMessage {
   content: string;
   sources?: Source[];
   timestamp: Date;
-  /** #70: the persisted assistant row, so a thumbs vote can be posted. */
+  /** #70: сохранённая строка ассистента для отправки оценки. */
   messageId?: number | null;
-  /** #70: the stored vote painted on this turn (-1 | 0 | 1). */
+  /** #70: сохранённый голос на этом ходе (-1 | 0 | 1). */
   rating?: number;
-  /** #70: who answered — only `ai` turns may be rated. */
+  /** #70: кто ответил — оценивать можно только ходы `ai`. */
   answerMode?: AnswerMode;
 }
 
-/** #71: one file the visitor attached and the server accepted. */
+/** #71: файл, который посетитель прикрепил и сервер принял. */
 interface PendingAttachment {
   id: string;
   filename: string;
   mime: string;
   kind: 'image' | 'document';
-  /** #71: the local preview URL for an image chip (never sent anywhere). */
+  /** #71: локальный preview URL для чипа изображения (нигде не уходит). */
   previewUrl?: string;
 }
 
 /**
- * #71: the subset of `ChatAttachmentPayload` the widget needs. The parsed
- * document text is prompt material and is deliberately not in the payload.
+ * #71: подмножество `ChatAttachmentPayload` для виджета. Текст документа —
+ * материал промпта и намеренно не в payload.
  */
 interface ChatAttachmentResponse {
   id?: string;
@@ -143,15 +140,14 @@ interface ChatAttachmentResponse {
   kind?: string | null;
   status?: string | null;
   /**
-   * #71: the PUBLIC session the attachment belongs to. The upload route mints
-   * one when the visitor attaches a file before ever sending a turn, and the
-   * next chat turn must reuse it — otherwise the turn opens a different session
-   * and `load_turn_attachments` (session-scoped) silently drops the file.
+   * #71: ПУБЛИЧНАЯ сессия вложения. Роут загрузки создаёт её до первого
+   * сообщения; следующий ход обязан переиспользовать сессию — иначе
+   * `load_turn_attachments` (session-scoped) молча потеряет файл.
    */
   session_id?: string | null;
 }
 
-/** #73: the identity the prechat form captured. Overlay state only. */
+/** #73: данные prechat-формы. Только оверлей. */
 interface PrechatValues {
   name: string;
   email: string;
@@ -171,12 +167,12 @@ interface StreamDoneMeta {
   session_id?: string;
   taken_over?: boolean;
   /**
-   * #43: who answers next. `taken_over` implies `human`.
-   * #60: `scripted` means a keyword-matched FAQ pair answered, with no model.
+   * #43: кто отвечает дальше. `taken_over` ⇒ `human`.
+   * #60: `scripted` — FAQ по ключу без модели.
    */
   mode?: 'ai' | 'human' | 'scripted';
   no_answer_reason?: string | null;
-  /** #60: what matched a `scripted` answer — today always `keyword`. */
+  /** #60: что сматчило `scripted` — пока всегда `keyword`. */
   matched_by?: string | null;
 }
 
@@ -197,17 +193,15 @@ interface ChatHistoryMessage {
   content: string;
   sources?: Source[];
   /**
-   * #70: the persisted vote. The server keeps it on the *visitor's* turn (the
-   * transcript's own context), so a reloaded answer paints the vote stored on
-   * the user row that preceded it.
+   * #70: голос хранится на *ходе посетителя*; после reload ответ показывает
+   * оценку user-строки над ним.
    */
   rating?: number | null;
-  /** #70: `human` marks an operator reply, which must never be rateable. */
+  /** #70: `human` — оператор, оценивать нельзя. */
   sender_type?: string | null;
   /**
-   * #70: read if the server ever puts the answer source on this payload (the
-   * admin transcript already carries `mode`; `/chat/messages` does not yet).
-   * Absent is treated as `ai`, which is today's only history shape.
+   * #70: если сервер отдаст источник ответа (в админ-транскрипте есть `mode`;
+   * `/chat/messages` пока нет). Нет поля = `ai`.
    */
   mode?: string | null;
 }
@@ -291,37 +285,34 @@ function buildDefaultLogoUrl(apiBase: string): string {
 
 // --- #40: install surface ----------------------------------------------------
 
-/** The default inline/iframe mount point when the operator set no selector. */
+/** Точка монтирования inline/iframe по умолчанию, если оператор не задал селектор. */
 const DEFAULT_INLINE_CONTAINER = '#basjoo-chat'
-/** A returning phone visitor must not be hit by a full-screen takeover. */
+/** Вернувшемуся с телефона посетителю нельзя показывать полноэкранный takeover. */
 const FINE_POINTER_QUERY = '(pointer: fine)'
 const OPEN_STATE_KEY_PREFIX = 'basjoo_open_'
 const ROLLOUT_KEY_PREFIX = 'basjoo_rollout_'
 
 /**
- * The one message-length number, mirroring `ChatRequest.message.max_length`
- * (`backend/api/v1/schemas.py`). A cap the server enforces and the widget
- * advertises must not be two numbers: at 2000 the widget accepted a message the
- * backend rejected with `422 string_too_long`, and the visitor was told
- * "Send failed". `tests/test_message_length_contract.py` pins the pair.
+ * Единый лимит длины сообщения, зеркало `ChatRequest.message.max_length`
+ * (`backend/api/v1/schemas.py`). Лимит сервера и виджета не должны расходиться:
+ * при 2000 виджет принимал то, что бэкенд рубил `422 string_too_long`, и
+ * посетитель видел «Send failed». Пару фиксирует `tests/test_message_length_contract.py`.
  */
 export const MAX_MESSAGE_LENGTH = 1000
 
 /**
- * #71: the attachment caps, mirrored from `backend/api/v1/schemas.py`
- * (`ATTACHMENT_MAX_FILES` / `ATTACHMENT_MAX_FILE_BYTES`). The widget rejects an
- * over-cap pick *client-side, with a readable sentence*, because the server's
- * 4xx would otherwise only reach the visitor as a generic "Send failed".
+ * #71: лимиты вложений из `backend/api/v1/schemas.py`
+ * (`ATTACHMENT_MAX_FILES` / `ATTACHMENT_MAX_FILE_BYTES`). Перебор отсекаем
+ * на клиенте с понятным текстом — иначе 4xx сервера превращается в «Send failed».
  */
 export const ATTACHMENT_MAX_FILES = 5
 export const ATTACHMENT_MAX_FILE_BYTES = 5 * 1024 * 1024
 
 /**
- * The literal the server baked into `embed.js`.
+ * Литерал из `embed.js`, «запечённый» сервером.
  *
- * It is read once at module load so every widget on the page agrees, and it is
- * the ONLY thing that can override `apiBase` — the widget never re-derives the
- * origin from `window.location` when a server config is present.
+ * Читается один раз при загрузке модуля; только он может переопределить
+ * `apiBase` — при наличии server config origin из `window.location` не выводим.
  */
 function readEmbedConfig(): EmbedConfig | null {
   const raw = (window as Window & typeof globalThis & { __BASJOO_CONFIG__?: EmbedConfig }).__BASJOO_CONFIG__
@@ -332,12 +323,11 @@ function readEmbedConfig(): EmbedConfig | null {
 }
 
 /**
- * #46: does this visitor id look like a signed `email:hash` identity?
+ * #46: похож ли `visitor_id` на подписанный `email:hash`?
  *
- * Matches the server's shape check (`services/visitor_identity.py`): one `:`
- * separator and a 64-character hex digest. It is only used to decide whether a
- * *persisted* value should be treated as signed after a reload — the signature
- * itself is verified server-side and never here.
+ * Как проверка формы на сервере (`services/visitor_identity.py`): один `:`
+ * и 64 hex-символа. Только для решения, считать ли *сохранённое* значение
+ * подписанным после reload; верификация подписи — только на сервере.
  */
 function looksSigned(visitorId: string | null | undefined): boolean {
   if (typeof visitorId !== 'string') {
@@ -352,11 +342,10 @@ function looksSigned(visitorId: string | null | undefined): boolean {
 }
 
 /**
- * #40: is the current page on the operator's excluded list?
+ * #40: страница в списке исключений оператора?
  *
- * A pattern that does not compile is ignored with a warning — a bad regex must
- * never break the host page, which is the whole reason this runs before any DOM
- * is created.
+ * Битый шаблон игнорируем с warning — плохой regex не должен ломать хост.
+ * Поэтому это выполняется до создания DOM.
  */
 function isPathExcluded(pathname: string, patterns: readonly string[] | undefined): boolean {
   if (!Array.isArray(patterns)) {
@@ -379,7 +368,7 @@ function isPathExcluded(pathname: string, patterns: readonly string[] | undefine
   return false
 }
 
-/** #40: does this starter render on the current page? An unparsable `path` is ignored. */
+/** #40: показывать ли стартер на этой странице; непарсимый `path` игнорируем. */
 function isStarterVisible(starter: WidgetStarter, pathname: string): boolean {
   const scope = typeof starter.path === 'string' ? starter.path.trim() : ''
   if (!scope) {
@@ -394,7 +383,7 @@ function isStarterVisible(starter: WidgetStarter, pathname: string): boolean {
   }
 }
 
-/** The current page origin, normalised to `scheme://host` (no path, no trailing slash). */
+/** Origin страницы: `scheme://host` без path и хвостового слэша. */
 function currentOrigin(): string {
   try {
     return window.location.origin
@@ -404,11 +393,10 @@ function currentOrigin(): string {
 }
 
 /**
- * #40: the sticky rollout decision.
+ * #40: «липкое» решение по rollout.
  *
- * Decided ONCE per visitor and kept, so a visitor inside the percentage does
- * not flicker in and out between page loads. Written only when the decision is
- * made; a storage failure falls back to the fresh draw rather than blocking.
+ * Один раз на посетителя и сохраняем — без мерцания между перезагрузками.
+ * При сбое storage — новая жеребьёвка, а не блокировка.
  */
 function rolloutDecision(agentId: string, percentage: number, storage: StorageAdapter): boolean {
   if (percentage >= 100) {
@@ -432,7 +420,7 @@ function rolloutDecision(agentId: string, percentage: number, storage: StorageAd
   return included
 }
 
-/** A safe URL for `href`/`src`; `javascript:` and friends are rejected outright. */
+/** Безопасный URL для `href`/`src`; `javascript:` и подобное отбрасываем. */
 function safeExternalUrl(value: string | undefined): string {
   if (typeof value !== 'string' || !value.trim()) {
     return ''
@@ -449,7 +437,7 @@ function safeExternalUrl(value: string | undefined): string {
   }
 }
 
-// Storage adapter that safely wraps localStorage with try/catch and memory fallback
+// Обёртка над localStorage с try/catch и fallback в память
 class StorageAdapter {
   private memoryStore = new Map<string, string>();
   private storageAvailable: boolean | null = null;
@@ -475,7 +463,7 @@ class StorageAdapter {
       try {
         return window.localStorage.getItem(key);
       } catch {
-        // Fall through to memory store
+        // Переходим к хранилищу в памяти
       }
     }
     return this.memoryStore.get(key) ?? null;
@@ -487,7 +475,7 @@ class StorageAdapter {
         window.localStorage.setItem(key, value);
         return;
       } catch {
-        // Fall through to memory store
+        // Переходим к хранилищу в памяти
       }
     }
     this.memoryStore.set(key, value);
@@ -499,7 +487,7 @@ class StorageAdapter {
         window.localStorage.removeItem(key);
         return;
       } catch {
-        // Fall through to memory store
+        // Переходим к хранилищу в памяти
       }
     }
     this.memoryStore.delete(key);
@@ -520,12 +508,12 @@ class BasjooWidget {
   private STORAGE_KEY: string;
   private readonly VISITOR_STORAGE_KEY = 'basjoo_visitor_id';
   private visitorId: string;
-  // #46: `true` once the host page has handed us a signed identity. The widget
-  // then sends `email:hash` as `visitor_id` and asks the server to resume the
-  // thread behind that person instead of the one in this browser's storage.
+  // #46: `true`, когда хост передал подписанную идентичность. Виджет
+  // шлёт `email:hash` как `visitor_id` и просит сервер поднять
+  // тред этого человека, а не сессию из storage браузера.
   private identitySigned = false;
-  // #46: the agent refuses unsigned identities. Shown as a readable line in the
-  // composer area rather than a bare 403 in the network tab.
+  // #46: агент режет неподписанных. Показываем строку в композере,
+  // а не голый 403 в Network.
   private identityRequired = false;
   private storage: StorageAdapter;
   private effectiveTheme: 'light' | 'dark' = 'light';
@@ -544,23 +532,23 @@ class BasjooWidget {
   private thinkingTimerId: number | null = null;
   private currentStreamContent = '';
   private currentStreamSources: Source[] = [];
-  // #43 handoff: the session's answer mode, the operator's away copy and the
-  // business-hours flag from `config:public`.
+  // #43 handoff: mode сессии, away-копия оператора и
+  // флаг business-hours из `config:public`.
   private sessionMode: 'ai' | 'human' = 'ai';
   private isOnline = true;
   private awayMessage = '';
   private humanNoticeBar: HTMLElement | null = null;
   private headerHumanButton: HTMLButtonElement | null = null;
   private onlineCheckIntervalId: number | null = null;
-  // Track imperative event listeners for cleanup
+  // Учёт императивных listener'ов для cleanup
   private _buttonClickListener: (() => void) | null = null;
   private _closeBtnClickListener: (() => void) | null = null;
   private _sendBtnClickListener: (() => void) | null = null;
   private _inputKeypressListener: ((e: KeyboardEvent) => void) | null = null;
   private _humanBtnClickListener: (() => void) | null = null;
   private _continueAiClickListener: (() => void) | null = null;
-  // #40 install surface: the server-baked literal, the resolved display mode
-  // and the container that inline/iframe modes mount into.
+  // #40 install surface: server-baked литерал, режим отображения
+  // и контейнер для inline/iframe.
   private embed: EmbedConfig | null;
   private displayMode: 'bubble' | 'inline' | 'iframe' = 'bubble';
   private mountTarget: HTMLElement | null = null;
@@ -569,52 +557,51 @@ class BasjooWidget {
   private openStateStorageKey: string;
   private _cardActionListeners: Array<() => void> = [];
   private _starterClickListeners: Array<() => void> = [];
-  // #71: files uploaded for the *next* turn. Cleared on send; the ids are what
-  // the chat body carries (`attachment_ids`).
+  // #71: файлы для *следующего* хода. После send очищаем; ids —
+  // то, что уходит в теле чата (`attachment_ids`).
   private pendingAttachments: PendingAttachment[] = [];
-  // #71: >0 while an upload is in flight; the composer refuses to send then.
+  // #71: >0 пока идёт upload — send блокируем.
   private uploadsInFlight = 0;
-  // #71: upload batches run one at a time. Overlapping them let two pre-chat
-  // picks each mint a session (the second is then foreign to the adopted one)
-  // and let both read `pendingAttachments` before either recorded its files,
-  // so the 5-file cap could be doubled.
+  // #71: upload строго по одному. Параллельные pre-chat pick'и
+  // каждый минтят сессию (вторая чужая adopt'нутой),
+  // оба читают `pendingAttachments` до записи файлов —
+  // лимит 5 файлов можно удвоить.
   private attachmentUploadChain: Promise<void> = Promise.resolve();
-  // #71/#75: bumped whenever the conversation is reset (New chat / End chat /
-  // identity change). An upload that started against the old session is
-  // discarded when it lands instead of adopting or contaminating the new one.
+  // #71/#75: epoch при сбросе диалога (New/End chat / смена identity).
+  // Upload со старой сессии при завершении отбрасываем, не contaminating новую.
+  // #71/#75: in-flight upload. При reset — abort: зависший stale upload
   private attachmentEpoch = 0;
-  // #71/#75: the in-flight upload request. Aborted on reset so a slow or hung
-  // stale upload cannot hold the serialized chain (and the disabled composer)
-  // hostage after the visitor has already left the conversation.
+  // не держит цепочку и выключенный композер
+  // после ухода посетителя из разговора.
+  // #73: политика prechat + disclosure из
   private attachmentAbortController: AbortController | null = null;
-  // #73: the prechat policy + the operator's disclosure copy from
-  // `config:public`. `off` and an empty disclosure are today's behaviour.
+  // `config:public`. `off` и пустой disclosure — как сейчас.
+  // #73: значения prechat. ТОЛЬКО ОВЕРЛЕЙ — не в
   private prechatMode: 'off' | 'optional' | 'required' = 'off';
   private aiDisclosure = '';
-  // #73: the values captured by the prechat form. OVERLAY STATE ONLY — never
-  // pushed into `this.messages`, which is why they cannot appear in the
-  // transcript after `loadHistory()`.
+  // `this.messages`, поэтому после
+  // `loadHistory()` их нет в транскрипте.
+  // #73: `true`, пока значения не уехали в первом ходе.
   private prechatValues: PrechatValues | null = null;
-  // #73: `true` until the captured values have ridden the first chat turn.
-  // Kept separate from `prechatValues` because the form must stay submitted
-  // (composer unlocked) after its values have been sent.
+  // Отдельно от `prechatValues`: форма остаётся submitted
+  // (композер открыт) после отправки значений.
+  // #73: только `optional` — посетитель закрыл форму, она не
   private prechatPending = false;
-  // #73: `optional` mode only — the visitor dismissed the form, so it must not
-  // come back on this page ("skip never repeats").
+  // вернётся на странице («skip never repeats»).
+  // #75: меню посетителя (New chat / End chat) и две action.
   private prechatSkipped = false;
-  // #75: the visitor menu (New chat / End chat) and its two actions.
+  /**
+   * #75: число *настоящих* ходов в сессии. Welcome — строка ассистента, не ход;
+   * сессия есть после реплики посетителя. По `this.messages` меню откроется
+   * на пустом виджете. Сброс: New/End chat.
+   */
   private headerMenuButton: HTMLButtonElement | null = null;
   private headerMenu: HTMLElement | null = null;
   private newChatButton: HTMLButtonElement | null = null;
   private endChatButton: HTMLButtonElement | null = null;
-  /**
-   * #75: how many *real* turns this session holds. The welcome greeting is a
-   * rendered assistant row but not a turn — a session only exists once the
-   * visitor has actually said something — so counting `this.messages` would
-   * unlock the menu on a pristine widget. Reset by New chat / End chat.
-   */
+  // #70/#71/#75/#73: учёт listener'ов для новых контролов.
   private realTurnCount = 0;
-  // #70/#71/#75/#73: listener bookkeeping for the new controls.
+  // #40: контекст хоста через `window.Basjoo.setContext`.
   private _menuBtnClickListener: (() => void) | null = null;
   private _newChatClickListener: (() => void) | null = null;
   private _endChatClickListener: (() => void) | null = null;
@@ -623,20 +610,20 @@ class BasjooWidget {
   private _prechatSubmitListener: ((event: Event) => void) | null = null;
   private _prechatSkipClickListener: (() => void) | null = null;
   private _documentClickListener: ((event: Event) => void) | null = null;
-  // #40: host-page context pushed through `window.Basjoo.setContext`.
+  // #46: живые инстансы на странице — `window.Basjoo.identify()` доходит
   private static pageContext: { before: string; after: string } = { before: '', after: '' }
-  // #46: instances alive on the page, so `window.Basjoo.identify()` reaches a
-  // widget the host page did not construct itself, and a pending identity
-  // survives the gap between the host calling `identify()` and the loader
-  // mounting (the server-rendered embed starts the widget on DOMContentLoaded).
+  // #46: живые инстансы на странице — `window.Basjoo.identify()` доходит
+  // до виджета, который хост сам не создал; pending identity
+  // переживает паузу между `identify()` и монтированием
+  // (server-rendered embed стартует на DOMContentLoaded).
   private static instances: BasjooWidget[] = []
   private static pendingIdentity: VisitorIdentity | null | undefined = undefined
 
   constructor(config: WidgetConfig) {
-    // The server-rendered loader is authoritative: when it is present, its
-    // `api_base` is the API base and its `agent_id` fills an omitted one. Nothing
-    // here is ever derived from `window.location`, so the same bytes work on
-    // every page of the host.
+    // Server-rendered loader авторитетен: если есть — его
+    // `api_base` — API base, `agent_id` подставляет пропущенный. Ничего
+    // не выводим из `window.location` — те же байты на
+    // на каждой странице хоста.
     this.embed = readEmbedConfig();
     const embedAgentId = this.embed?.agent_id
     const embedApiBase = this.embed?.api_base
@@ -663,13 +650,13 @@ class BasjooWidget {
     this.storage = new StorageAdapter();
     this.sessionId = this.storage.getItem(this.STORAGE_KEY);
     this.visitorId = this.storage.getItem(this.VISITOR_STORAGE_KEY) || this.generateVisitorId();
-    // #46: a persisted `email:hash` from an earlier page load is still a signed
-    // identity — the visitor never becomes anonymous merely by reloading.
+    // #46: сохранённый `email:hash` с прошлой загрузки всё ещё подписан;
+    // reload сам по себе не делает посетителя анонимным.
     this.identitySigned = looksSigned(this.visitorId);
     BasjooWidget.instances.push(this);
     if (BasjooWidget.pendingIdentity !== undefined) {
-      // Consumed once: the host identified the visitor before the loader
-      // mounted, so this first widget adopts it and no later one repeats it.
+      // Одноразово: хост идентифицировал посетителя до loader'а
+      // смонтировался — первый виджет adopt'ит, дальше не повторяет.
       const pending = BasjooWidget.pendingIdentity
       BasjooWidget.pendingIdentity = undefined
       this.identify(pending)
@@ -682,9 +669,8 @@ class BasjooWidget {
   }
 
   /**
-   * #40: the host page pushes context into two prompt slots. The values are
-   * strings and are sent verbatim; the server wraps them in a labelled block
-   * and states that they are page context, not instructions.
+   * #40: хост пишет контекст в два prompt-слота. Строки уходят как есть;
+   * сервер оборачивает в блок и помечает как контекст страницы, не инструкции.
    */
   static setContext(context: { before?: string; after?: string } | null): void {
     const next = context && typeof context === 'object' ? context : {}
@@ -695,21 +681,20 @@ class BasjooWidget {
   }
 
   /**
-   * #46: push an identity into every live widget, remembering it for any widget
-   * that mounts later. Public so `window.Basjoo.identify` can reach it without
-   * exporting the private instance list.
+   * #46: identity во все живые виджеты + память для грядущих mount.
+   * Публично — `window.Basjoo.identify` без экспорта списка инстансов.
    */
   static applyIdentity(identity: VisitorIdentity | null | undefined): void {
-    // A widget whose container the host page has removed is no longer a live
-    // surface: pushing an identity into a detached tree would do nothing and,
-    // worse, would stop the value being remembered for the widget that mounts
-    // next. So prune those first.
+    // Контейнер снят с страницы — не live surface:
+    // identity в detached-дерево бессмысленна и,
+    // хуже, мешает запомнить значение для следующего виджета —
+    // сначала чистим мёртвые инстансы.
     BasjooWidget.instances = BasjooWidget.instances.filter(
       (widget) => widget.container?.isConnected ?? false,
     )
-    // Only a call with no live widget needs remembering — a mounted widget
-    // receives the identity directly, so a stale value can never be replayed
-    // into a later widget on the same page.
+    // Запоминать нужно только вызов без живого виджета — смонтированный
+    // получает identity напрямую, stale не replay в
+    // следующий виджет на этой же странице.
     if (BasjooWidget.instances.length === 0) {
       BasjooWidget.pendingIdentity = identity ?? null
     }
@@ -719,18 +704,13 @@ class BasjooWidget {
   }
 
   /**
-   * #46: adopt the signed identity the host page computed server-side.
+   * #46: adopt подписанной identity с сервера хоста.
    *
-   * The host application knows the visitor's email after login and holds the
-   * agent's `identity_secret`; it sends both through here as
-   * `{ email, hash }` where `hash = hmac_sha256(secret, email)` in hex. The
-   * widget stores the resulting `email:hash` as its visitor id, which is what
-   * makes "the same email on a second device" the same visitor.
+   * После логина хост знает email и `identity_secret`, шлёт `{ email, hash }`,
+   * `hash = hmac_sha256(secret, email)` в hex. Виджет хранит `email:hash` —
+   * тот же email на втором устройстве = тот же visitor.
    *
-   * Deliberately defensive: a missing field or a value that is not a string is
-   * ignored with a warning rather than sent to the server, because a malformed
-   * identity would only earn a 403. Calling it with `null` forgets the identity
-   * (a logout) and goes back to the anonymous visitor.
+   * Защита: битые поля — warning, не запрос (иначе 403). `null` — logout.
    */
   identify(identity: VisitorIdentity | null | undefined): void {
     if (identity === null || identity === undefined) {
@@ -757,14 +737,14 @@ class BasjooWidget {
 
     this.visitorId = signed;
     this.identitySigned = true;
-    // Persisted so a reload keeps the same visitor until the host page calls
-    // `identify()` again with the (possibly different) signed-in user.
+    // Пишем в storage: тот же visitor до следующего `identify()`
+    // с (возможно другим) вошедшим пользователем.
     this.storage.setItem(this.VISITOR_STORAGE_KEY, signed);
-    // A different person may be using this browser now, so the previous
-    // visitor's cached session id must never be reused.
+    // Другой человек в браузере — session id прошлого visitor'а не reuse.
+    // Кэшированный session id нельзя переиспользовать.
     this.clearSessionForIdentityChange();
 
-    // A composer that was closed for want of an identity can open now.
+    // Композер, закрытый из‑за identity, можно открыть.
     this.applyBusinessHoursState();
     this.renderModeNotice();
 
@@ -773,7 +753,7 @@ class BasjooWidget {
     }
   }
 
-  /** Drop the cached session when the identity changes under the widget. */
+  /** Сбросить кэш сессии при смене identity под виджетом. */
   private clearSessionForIdentityChange(): void {
     this.attachmentEpoch += 1;
     this.abortAttachmentUploads();
@@ -784,11 +764,10 @@ class BasjooWidget {
   }
 
   /**
-   * #46: ask the server which session belongs to this identity.
+   * #46: спросить у сервера сессию для этой identity.
    *
-   * This is the half of "same email, second device" that the browser cannot do
-   * on its own: `localStorage` is per device, so a returning visitor has no
-   * session id. The server answers one, scoped to the agent and the identity.
+   * «Тот же email, второе устройство»: `localStorage` локален, id нет —
+   * сервер отвечает в scope агента и identity.
    */
   private async resumeIdentitySession(): Promise<boolean> {
     if (!this.identitySigned || !this.visitorId) {
@@ -826,9 +805,8 @@ class BasjooWidget {
   }
 
   /**
-   * #40/#46: adopt the agent id the server supplied (a widget embedded without
-   * one). The session and open-state storage keys are derived from the agent id,
-   * so they must be rebuilt here, not left pointing at the empty configured id.
+   * #40/#46: agent id с сервера (embed без id). Ключи session/open от agent id —
+   * пересобираем, не оставляем пустой configured id.
    */
   private applyAgentId(agentId: string): void {
     if (!agentId || agentId === this.config.agentId) {
@@ -837,8 +815,8 @@ class BasjooWidget {
     this.config.agentId = agentId;
     this.STORAGE_KEY = `basjoo_session_${agentId}`;
     this.openStateStorageKey = `${OPEN_STATE_KEY_PREFIX}${agentId}`;
-    // Re-read the session under the corrected key; the constructor only saw
-    // the empty-id key.
+    // Перечитать session под исправленным ключом — конструктор видел empty-id.
+    // ключ.
     this.sessionId = this.storage.getItem(this.STORAGE_KEY);
   }
 
@@ -864,7 +842,7 @@ class BasjooWidget {
         console.info('[Basjoo Widget] Detected API base from current script:', scriptUrl.origin);
         return scriptUrl.origin;
       } catch {
-        // Ignore and continue fallback detection.
+        // Игнорируем и продолжаем fallback.
       }
     }
 
@@ -880,7 +858,7 @@ class BasjooWidget {
         console.info('[Basjoo Widget] Detected API base from script src:', scriptUrl.origin);
         return scriptUrl.origin;
       } catch {
-        // Ignore invalid script URLs and continue scanning.
+        // Битый URL скрипта — игнор, сканируем дальше.
       }
     }
 
@@ -928,14 +906,14 @@ class BasjooWidget {
 
       const data = await response.json() as PublicWidgetConfig
       if (!this.config.agentId && data.default_agent_id) {
-        // The server told us which agent to talk to. The storage key was built
-        // from the (empty) configured id in the constructor, so recompute it —
-        // otherwise the session is written under `basjoo_session_` and a second
-        // default-id widget on the page collides with this one.
+        // Сервер дал agent id. Ключ строили из пустого id в конструкторе —
+        // пересчитать, иначе session под `basjoo_session_` и коллизия
+        // второго default-id виджета на странице.
+        // Fallback — accent консоли, одно место (контракт C1).
         this.applyAgentId(data.default_agent_id)
       }
-      // Fallback is the console accent, from the one place it is defined
-      // (spec contract C1) — never a second hand-picked brand colour.
+      // Не второй «ручной» brand-цвет.
+      // #43: сервер решает `online` на каждом запросе; без business hours —
       this.config.themeColor = this.config.themeColor || data.widget_color || DEFAULT_ACCENT
       if (!this.hasTitleOverride) {
         this.config.title = data.widget_title || 'AI Assistant'
@@ -943,17 +921,22 @@ class BasjooWidget {
       if (!this.hasWelcomeMessageOverride) {
         this.config.welcomeMessage = data.welcome_message || this.getText('greetingBubble')
       }
-      // #43: the server decides `online` on every request; a config with no
-      // business hours answers `true`, which is today's behaviour.
+      // `true`, как сейчас.
+      // #46: signing agent принимает только `email:hash`. Помним,
       this.isOnline = data.online !== false
       this.awayMessage = (data.away_message || '').trim()
-      // #46: an agent that signs visitors only accepts `email:hash`. Remember
-      // it so the composer can say why nothing is sent until the host page
-      // identifies the visitor, instead of discovering it as a 403.
+      // чтобы композер сказал, почему send ждёт `identify()`,
+      // а не 403 после факта.
+      // #73: политика prechat и disclosure. Неизвестный / нет `prechat_mode` —
       this.identityRequired = data.identity_required === true
-      // #73: the prechat policy and the operator's disclosure copy. An unknown
-      // or absent `prechat_mode` is `off`, which is today's behaviour; an empty
-      // `ai_disclosure` renders nothing.
+      // `off`; пустой `ai_disclosure` не рисуем.
+      /**
+   * #40: allowlist доменов оператора — одна читаемая фраза.
+   *
+   * Раньше disallowed origin был голым 403. Виджет пишет, что отклонено
+   * и что разрешено — проще отладка установки.
+   */
+      /** #40: `true`, если у устройства точный указатель (мышь/тачпад). */
       const prechatMode = typeof data.prechat_mode === 'string' ? data.prechat_mode : ''
       this.prechatMode =
         prechatMode === 'optional' || prechatMode === 'required' ? prechatMode : 'off'
@@ -968,11 +951,10 @@ class BasjooWidget {
   }
 
   /**
-   * #40: the operator's domain allowlist, as one readable sentence.
+   * #40: асимметрия reopen.
    *
-   * A disallowed page used to fail only as a bare 403 in the network tab. The
-   * widget now says which origin was rejected and what was allowed, so the
-   * operator debugging their install does not have to guess.
+   * Open state только на fine pointer: fullscreen на телефоне вреден —
+   * touch стартует закрытым.
    */
   private isOriginAllowed(): boolean {
     const allowed = (this.embed?.allowed_domains || []).filter(
@@ -993,7 +975,7 @@ class BasjooWidget {
     return false
   }
 
-  /** #40: `true` when the visitor's device has a precise (mouse/trackpad) pointer. */
+  // #40: install gates ДО создания чего‑либо — ни DOM, ни
   private hasFinePointer(): boolean {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
       return false
@@ -1001,13 +983,7 @@ class BasjooWidget {
     return window.matchMedia(FINE_POINTER_QUERY).matches
   }
 
-  /**
-   * #40: the reopen asymmetry.
-   *
-   * A returning visitor's open state is restored ONLY on a fine pointer: a
-   * full-screen takeover greeting a phone visitor is hostile, so a touch device
-   * always starts closed.
-   */
+  // запроса, ни bubble. Исключённый path / visitor вне rollout —
   private restoreOpenState(): void {
     if (!this.hasFinePointer()) {
       return
@@ -1017,9 +993,7 @@ class BasjooWidget {
     }
   }
 
-  /**
-   * 初始化Widget
-   */
+  /** Инициализация виджета. */
   async init() {
     if (!document.body) {
       console.warn('[Basjoo Widget] document.body is not available yet. Call init() after DOMContentLoaded or place the embed code near the end of <body>.')
@@ -1031,9 +1005,9 @@ class BasjooWidget {
       return
     }
 
-    // #40: the install gates run BEFORE anything is created — no DOM, no
-    // request, no floating button. An excluded path or a visitor outside the
-    // rollout percentage must be invisible, not merely closed.
+    // невидимы, а не просто closed.
+    // #40: `iframe` — голый frame, без bubble и своего chat DOM.
+    // #40: `inline` в контейнер оператора, БЕЗ floating button;
     if (isPathExcluded(window.location.pathname, this.embed?.excluded_paths)) {
       return
     }
@@ -1048,19 +1022,19 @@ class BasjooWidget {
 
     await this.loadPublicConfig()
 
-    // 保存原始标题用于闪烁
+    // Оригинальный title нужен, чтобы мигание могло его вернуть.
     this.originalTitle = document.title;
 
     this.createStyles();
 
-    // #40: `iframe` mode is a bare frame — no bubble and no chat DOM of its own.
+    // `bubble` (default) — как сейчас.
     if (this.displayMode === 'iframe') {
       this.mountIframe()
       return
     }
 
-    // #40: `inline` mounts into the operator's container and creates NO floating
-    // button; `bubble` (the default) keeps today's behaviour.
+    // Inline без launcher — сразу open, без мигания.
+    // #43: `online` на сервере. Виджет читает `config:public` один раз;
     if (this.displayMode === 'inline') {
       if (!this.mountInline()) {
         return
@@ -1073,38 +1047,45 @@ class BasjooWidget {
     this.createChatWindow()
 
     if (this.displayMode === 'inline') {
-      // Inline has no launcher of its own, so it starts open and never blinks.
+      // вкладка через closing time иначе вечно open — раз в минуту
       this.open(true)
     } else {
-      // 显示打招呼气泡
       this.showGreetingBubble()
 
-      // 页面加载时立即启动标题闪烁提醒，吸引用户打开聊天窗口
+      // Сразу мигаем title вкладки — привлечь открыть чат.
       this.startTitleBlink()
     }
 
-    // #43: `online` is computed server-side per request. The widget only reads
-    // `config:public` once, so a page left open across the closing time would
-    // otherwise keep an open composer forever. Re-reading the flag every minute
-    // is the cheaper correct design: the backend needs no scheduler job and no
-    // cache to keep in sync (see the report).
+    // перечитываем флаг: бэкенду не нужен scheduler и кэш
+    // в синхронизации (см. отчёт).
+    // #46: подписанный visitor без cached session — второе устройство
+    // или чистый storage. Спросить тред до greeting,
+    // чтобы транскрипт не рос под уже прочитанным welcome.
     this.startOnlineWatcher();
 
     if (this.sessionId) {
       void this.loadHistory();
       return;
     }
-    // #46: a signed visitor with no cached session is on a second device (or
-    // after a cleared storage). Ask the server which thread belongs to this
-    // identity before painting a greeting, so the transcript is not appended
-    // underneath a welcome message the visitor has already read before.
+    // #40: карточки входа вместо welcome, если настроены;
+    // пустой список — поведение по умолчанию.
+    /**
+   * #40: смонтировать окно чата в контейнер оператора.
+   *
+   * `false`, если селектор ни во что не попал — ничего не создаём.
+   */
+    /** #40: `iframe` — голый frame на demo-surface виджета. */
     if (this.identitySigned && (await this.resumeIdentitySession())) {
       this.restoreOpenState();
       return;
     }
 
-    // #40: the card entry screen replaces the plain welcome message when the
-    // operator configured cards; an absent list is today's behaviour.
+    /** Невалидный CSS-селектор — warning, не throw. */
+    /**
+   * #40: экран входа по карточкам.
+   *
+   * `true`, если карточки есть — иначе fallback на welcome. Не чаще раза на виджет.
+   */
     if (!this.renderCards() && this.config.welcomeMessage) {
       this.addMessage({
         role: 'assistant',
@@ -1117,12 +1098,7 @@ class BasjooWidget {
     this.restoreOpenState()
   }
 
-  /**
-   * #40: mount the chat window inside the operator's container.
-   *
-   * Returns false when the selector matches nothing — there is nowhere to put
-   * the widget, so nothing at all is created (and no stray bubble appears).
-   */
+  // `chat`, `kb_search`, `form` сводятся к «засеять композер текстом»:
   private mountInline(): boolean {
     const selector = this.embed?.inline_container || DEFAULT_INLINE_CONTAINER
     const target = this.resolveMountTarget(selector)
@@ -1141,7 +1117,7 @@ class BasjooWidget {
     return true
   }
 
-  /** #40: `iframe` mode — a bare frame pointing at the widget demo surface. */
+  // оператор пишет opener, бот отвечает.
   private mountIframe(): void {
     const selector = this.embed?.inline_container || DEFAULT_INLINE_CONTAINER
     const target = this.resolveMountTarget(selector)
@@ -1169,7 +1145,7 @@ class BasjooWidget {
     this.iframeElement = frame
   }
 
-  /** A CSS selector that does not compile is reported, not thrown. */
+  /** #40: стартеры над композером, фильтр по path. */
   private resolveMountTarget(selector: string): HTMLElement | null {
     try {
       return document.querySelector<HTMLElement>(selector)
@@ -1179,12 +1155,7 @@ class BasjooWidget {
     }
   }
 
-  /**
-   * #40: the card-based entry screen.
-   *
-   * Returns true when cards were rendered so the caller falls back to the
-   * welcome message with one branch. Rendered at most once per widget.
-   */
+  // #46: протухшая identity ≠ протухшая session — сброс id
   private renderCards(): boolean {
     const cards = (this.embed?.cards || []).filter(
       (card): card is WidgetCard => Boolean(card) && typeof card === 'object',
@@ -1231,8 +1202,8 @@ class BasjooWidget {
         item.appendChild(textNode)
       }
 
-      // `chat`, `kb_search` and `form` all reduce to "seed the composer with
-      // this text" — the operator writes the opener, the bot answers it.
+      // тихо выбросит тред вместо «войдите снова», send всё равно 403.
+      // Только 404 — session реально отсутствует (чужой id).
       const seed = card.chat ?? card.kb_search ?? card.form
       const seedText = typeof seed === 'string' ? seed.trim() : ''
       if (seedText) {
@@ -1256,7 +1227,7 @@ class BasjooWidget {
     return true
   }
 
-  /** #40: starters above the composer, filtered by the current path. */
+  // 5xx и прочее временно — тред жив на сервере, id держим.
   private renderStarters(): void {
     const starters = (this.embed?.starters || []).filter(
       (starter) => Boolean(starter) && typeof starter.label === 'string' && starter.label.trim().length > 0,
@@ -1309,9 +1280,7 @@ class BasjooWidget {
     inputArea.parentNode?.insertBefore(row, inputArea)
   }
 
-  /**
-   * 显示打招呼气泡
-   */
+  /** Приветственный bubble у кнопки. */
   private showGreetingBubble() {
     if (!this.button) return;
 
@@ -1319,7 +1288,7 @@ class BasjooWidget {
     bubble.className = 'basjoo-greeting-bubble';
     bubble.textContent = this.getText('greetingBubble');
 
-    // 定位到按钮左上方
+    // Смещение bubble влево-вверх от кнопки.
     const position = this.config.position;
     bubble.style.position = 'fixed';
     bubble.style.bottom = '100px';
@@ -1328,7 +1297,7 @@ class BasjooWidget {
 
     document.body.appendChild(bubble);
 
-    // 5秒后自动消失
+    // Автоскрытие через 5 с.
     setTimeout(() => {
       bubble.remove();
     }, 5000);
@@ -1343,23 +1312,23 @@ class BasjooWidget {
         `${this.config.apiBase}/api/v1/chat/messages?session_id=${encodeURIComponent(this.sessionId)}&visitor_id=${encodeURIComponent(this.visitorId)}`
       );
       if (!response.ok) {
-        // #46: a stale or missing identity is not an expired session — clearing
-        // the id would silently discard the thread instead of telling the
-        // visitor to sign in again, and the next send would 403 anyway.
+        // #70: голос на *ходе посетителя*, ответ наследует для UI.
+        // Достаточно последней user-строки в id-порядке:
+        // thumbs судит вопрос прямо над ответом.
         if (await this.reportIdentityRejection(response)) {
           return;
         }
-        // Only a 404 means the session itself is gone (unknown or foreign id).
-        // A 5xx or any other status is transient: the thread still exists
-        // server-side, so keep its id and let the next turn resume it.
+        // #70: в `/chat/messages` пока нет `mode` — scripted в reload
+        // не отличить от модели. Читаем если есть, иначе `ai`;
+        // отклонение репортим родителю, не угадываем.
         sessionGone = response.status === 404;
       } else {
         const messages = await response.json() as ChatHistoryMessage[];
         if (messages && messages.length > 0) {
-          // #70: the server stores the vote on the *visitor's* turn, so the answer
-          // that replied to it inherits the vote for display. Tracking the most
-          // recent user row's rating across the (id-ordered) transcript is enough:
-          // a thumbs vote always judges the question immediately above it.
+          // #73: history ⇒ prechat уже был — не показываем снова
+          // поверх загруженного транскрипта.
+          // Сеть/parse временно — session может жить, ЗДЕСЬ не дропаем.
+          // Только явный 404 сбрасывает ниже.
           let lastUserRating = 0;
           for (const message of messages) {
             this.realTurnCount += 1;
@@ -1373,10 +1342,13 @@ class BasjooWidget {
               });
             } else {
               const humanReply = message.sender_type === 'human';
-              // #70: `/chat/messages` today carries no `mode`, so a reloaded
-              // scripted turn is indistinguishable from a model answer. It is
-              // read when present and defaults to `ai` otherwise; the deviation
-              // is reported to the parent rather than guessed at here.
+              /**
+   * Разбор цветов оператора в каналы 0–255: hex 3/6, hsl с % —
+   * как токены консоли. Иначе `null` и fallback, не битый CSS.
+   */
+              /** Осветлить (+) или затемнить (−) каждый канал на `amount`. */
+              // #71: upload должен завершиться до хода, который ссылается на файл.
+              // #43: «Человека» в шапке. Вне business hours скрыто,
               const mode = message.mode === 'human' || message.mode === 'scripted'
                 ? message.mode
                 : humanReply ? 'human' : 'ai';
@@ -1396,16 +1368,16 @@ class BasjooWidget {
           }
           this.startPolling();
           this.updateVisitorMenuState();
-          // #73: history means the prechat form was answered in a previous visit,
-          // so it must not appear again on top of a loaded transcript.
+          // когда некому отвечать, и пока сессия уже в human mode.
+          // снова не показываем поверх загруженного транскрипта.
           this.renderPrechat();
           this.applyBusinessHoursState();
           return;
         }
       }
     } catch {
-      // A network / parse failure is transient: the session may still be valid,
-      // so it is NOT dropped here. Only an explicit 404 resets it below.
+      // #75: меню посетителя (New chat / End chat).
+      // Клик мимо закрывает панель (меню поверх транскрипта = «завис»).
       sessionGone = false;
     }
 
@@ -1424,9 +1396,7 @@ class BasjooWidget {
     }
   }
 
-  /**
-   * 开始标题闪烁提醒
-   */
+  /** Старт мигания document.title. */
   private startTitleBlink() {
     if (this.titleBlinkInterval) return;
 
@@ -1440,9 +1410,7 @@ class BasjooWidget {
     }, 1000);
   }
 
-  /**
-   * 停止标题闪烁
-   */
+  /** Стоп мигания title и восстановление originalTitle. */
   private stopTitleBlink() {
     if (this.titleBlinkInterval) {
       clearInterval(this.titleBlinkInterval);
@@ -1453,9 +1421,6 @@ class BasjooWidget {
     this.updateUnreadBadge();
   }
 
-  /**
-   * 创建样式
-   */
   private createStyles() {
     const style = document.createElement('style');
     style.id = 'basjoo-widget-styles';
@@ -1587,11 +1552,10 @@ class BasjooWidget {
         flex-shrink: 0;
       }
 
-      /* Scoped to the container on purpose: the blanket
-         #basjoo-widget-container * rule above is (1,0,0) and would otherwise
-         out-rank a bare .basjoo-header-title (0,1,0), silently dropping the
-         display face. The child rule repeats only the type, because the star
-         in the blanket selector otherwise wins inside the title's own span. */
+      /* Осознанно в scope контейнера: общее правило
+         #basjoo-widget-container * (1,0,0) перебьёт .basjoo-header-title (0,1,0)
+         и тихо сбросит display face. Дочернее правило дублирует только type:
+         иначе * в blanket победит внутри span заголовка. */
       #basjoo-widget-container .basjoo-header-title {
         display: flex;
         align-items: center;
@@ -1642,7 +1606,7 @@ class BasjooWidget {
         flex-shrink: 0;
       }
 
-      /* #43: "Talk to a human" — a labelled affordance, not icon-only. */
+      /* #43: «Позвать человека» — подпись, не голая иконка. */
       .basjoo-human {
         display: inline-flex;
         align-items: center;
@@ -1671,9 +1635,8 @@ class BasjooWidget {
         flex-shrink: 0;
       }
 
-      /* #75: the visitor menu (New chat / End chat) sits beside the handoff
-         button; the panel is anchored to its wrapper so it cannot escape the
-         header on a narrow phone. */
+      /* #75: меню (New/End chat) рядом с handoff; панель в wrapper — не уезжает
+         из шапки на узком телефоне. */
       .basjoo-menu-wrap {
         position: relative;
         display: flex;
@@ -1741,7 +1704,7 @@ class BasjooWidget {
         cursor: not-allowed;
       }
 
-      /* #43: the human-mode notice bar sits above the transcript. */
+      /* #43: notice bar human-mode над транскриптом. */
       .basjoo-notice {
         display: flex;
         align-items: center;
@@ -1765,8 +1728,7 @@ class BasjooWidget {
         min-width: 0;
       }
 
-      /* #73: the operator's AI-disclosure copy rides in the same bar as the
-         human-handoff notice, so the widget still has exactly one notice slot. */
+      /* #73: AI-disclosure оператора в той же полосе, что handoff — один слот notice. */
       .basjoo-disclosure {
         flex: 1;
         min-width: 0;
@@ -1789,7 +1751,7 @@ class BasjooWidget {
         background: ${this.hexToRgba(this.config.themeColor, 0.12)};
       }
 
-      /* #60: the scripted-answer notice — one small line, muted, no fill. */
+      /* #60: notice scripted — короткая приглушённая строка, без заливки. */
       .basjoo-scripted {
         margin: -8px 0 0 0;
         padding: 0 4px;
@@ -1798,8 +1760,7 @@ class BasjooWidget {
         line-height: 1.5;
       }
 
-      /* #40: inline / iframe installs mount inside the host's own container,
-         so the chat window is a static block there, never a floating panel. */
+      /* #40: inline/iframe в контейнере хоста — статичный блок, не floating panel. */
       .basjoo-inline-host {
         display: block;
         width: 100%;
@@ -1826,7 +1787,7 @@ class BasjooWidget {
         border-radius: 20px;
       }
 
-      /* #40: the card entry screen. */
+      /* #40: экран входа по карточкам. */
       .basjoo-cards {
         display: flex;
         flex-direction: column;
@@ -1879,7 +1840,7 @@ class BasjooWidget {
         background: ${this.hexToRgba(this.config.themeColor, 0.12)};
       }
 
-      /* #40: starters sit between the transcript and the composer. */
+      /* #40: стартеры между транскриптом и композером. */
       .basjoo-starters {
         display: flex;
         flex-wrap: wrap;
@@ -1903,7 +1864,7 @@ class BasjooWidget {
         border-color: ${this.config.themeColor};
       }
 
-      /* #43: outside business hours the composer is replaced by this. */
+      /* #43: вне часов композер заменяется этим блоком. */
       .basjoo-away {
         padding: 16px 20px 24px 20px;
         border-top: 1px solid ${theme.border};
@@ -1918,8 +1879,7 @@ class BasjooWidget {
         display: none;
       }
 
-      /* #71: the attachment chips sit between the transcript and the composer,
-         the same slot the starters use. */
+      /* #71: чипы вложений между транскриптом и композером — тот же слот, что стартеры. */
       .basjoo-attachments {
         display: flex;
         flex-wrap: wrap;
@@ -2008,10 +1968,8 @@ class BasjooWidget {
         display: none;
       }
 
-      /* #73: the prechat form. In "required" mode it *replaces* the composer
-         until the visitor submits; in "optional" mode it sits above it and
-         offers a skip. Either way the values are overlay state: they are sent
-         as prechat on the first turn and never become transcript rows. */
+      /* #73: prechat. `required` заменяет композер до submit; `optional` сверху + skip.
+         Значения — оверлей: уходят в первом ходе как prechat, не строки транскрипта. */
       .basjoo-prechat {
         display: flex;
         flex-direction: column;
@@ -2088,7 +2046,7 @@ class BasjooWidget {
         cursor: pointer;
       }
 
-      /* #70: the thumbs row under an AI answer. */
+      /* #70: ряд 👍/👎 под ответом ИИ. */
       .basjoo-feedback {
         display: flex;
         align-items: center;
@@ -2432,13 +2390,7 @@ class BasjooWidget {
     document.head.appendChild(style);
   }
 
-  /**
-   * Parse the colour shapes an operator can actually supply into 0-255
-   * channels: three- and six-digit hex, and an hsl triple with percent
-   * saturation and lightness (the console tokens are hsl strings, so the
-   * helpers must accept them). Returns null for anything else so the callers
-   * can fall back instead of emitting an invalid declaration.
-   */
+  // открытое меню над лентой — классический «виджет завис».
   private parseColor(value: string): { r: number; g: number; b: number } | null {
     const raw = (value || '').trim();
 
@@ -2476,7 +2428,7 @@ class BasjooWidget {
     return null;
   }
 
-  /** Lighten (positive) or darken (negative) every channel by `amount`. */
+  // #71: скрепка открывает picker, файлы грузятся сразу.
   private adjustColor(color: string, amount: number): string {
     const parsed = this.parseColor(color);
     if (!parsed) {
@@ -2517,18 +2469,12 @@ class BasjooWidget {
     this.unreadBadge = null;
   }
 
-  /**
-   * 创建容器
-   */
   private createContainer() {
     this.container = document.createElement('div');
     this.container.id = 'basjoo-widget-container';
     document.body.appendChild(this.container);
   }
 
-  /**
-   * 创建浮动按钮
-   */
   private createButton() {
     this.button = document.createElement('div');
     this.button.id = 'basjoo-widget-button';
@@ -2543,9 +2489,6 @@ class BasjooWidget {
     this.updateUnreadBadge();
   }
 
-  /**
-   * 创建聊天窗口
-   */
   private createChatWindow() {
     this.chatWindow = document.createElement('div');
     this.chatWindow.id = 'basjoo-chat-window';
@@ -2638,7 +2581,7 @@ class BasjooWidget {
       if (this.isSending) {
         return;
       }
-      // #71: an upload must land before the turn that references it.
+      // Повторный тот же файл должен снова вызвать `change`.
       if (this.uploadsInFlight > 0) {
         return;
       }
@@ -2659,8 +2602,12 @@ class BasjooWidget {
     };
     input.addEventListener('keypress', this._inputKeypressListener);
 
-    // #43: "Talk to a human" lives in the header. It is hidden outside business
-    // hours (no one is there to answer) and while the session is already in
+    // #73: prechat — настоящая форма, Enter сабмитит.
+    /**
+   * #43: раз в минуту перечитываем `online` — вкладка через closing time
+   * закроется в минуту, не до reload. Трогаем только online/away; заголовок,
+   * цвет и welcome не переписываем.
+   */
     // human mode.
     this.headerHumanButton = this.chatWindow.querySelector(
       '.basjoo-human'
@@ -2670,7 +2617,13 @@ class BasjooWidget {
     };
     this.headerHumanButton?.addEventListener('click', this._humanBtnClickListener);
 
-    // #75: the visitor menu (New chat / End chat).
+    /**
+   * #43: вне business hours композер = away (или дефолт), human скрыт.
+   *
+   * #46: тот же placeholder — «сначала войдите» для signing agent;
+   * причины взаимоисключающие, но вид одинаков. Без строки хост без
+   * `Basjoo.identify()` получил бы 403 только после send.
+   */
     this.headerMenuButton = this.chatWindow.querySelector(
       '.basjoo-menu-toggle'
     ) as HTMLButtonElement | null;
@@ -2691,8 +2644,8 @@ class BasjooWidget {
       void this.endChat();
     };
     this.endChatButton?.addEventListener('click', this._endChatClickListener);
-    // A click anywhere else dismisses the panel (a menu that stays open over
-    // the transcript is the usual "is the widget frozen?" bug report).
+    // #73: в `required` prechat заменяет композер до submit.
+    // открытое меню поверх ленты — классический «виджет завис».
     this._documentClickListener = (event: Event) => {
       if (!this.headerMenu || this.headerMenu.hidden) {
         return;
@@ -2705,7 +2658,7 @@ class BasjooWidget {
     };
     document.addEventListener('click', this._documentClickListener);
 
-    // #71: the paperclip opens the file picker; the picked files upload at once.
+    // away-копия НЕ показывается — блокирует не оператор, а форма.
     const attachBtn = this.chatWindow.querySelector('.basjoo-attach') as HTMLButtonElement | null;
     const fileInput = this.chatWindow.querySelector('.basjoo-file-input') as HTMLInputElement | null;
     this._attachBtnClickListener = () => {
@@ -2717,14 +2670,14 @@ class BasjooWidget {
       if (files && files.length > 0) {
         void this.uploadAttachments(Array.from(files));
       }
-      // Re-picking the same file must fire `change` again.
+      // Не показываем away: visitor не ждёт оператора —
       if (fileInput) {
         fileInput.value = '';
       }
     };
     fileInput?.addEventListener('change', this._attachInputChangeListener);
 
-    // #73: the prechat form is a real form so Enter submits it.
+    // короткую форму заполнить.
     const prechatForm = this.chatWindow.querySelector('.basjoo-prechat') as HTMLFormElement | null;
     const prechatSkip = this.chatWindow.querySelector('.basjoo-prechat-skip') as HTMLButtonElement | null;
     this._prechatSubmitListener = (event: Event) => {
@@ -2746,11 +2699,11 @@ class BasjooWidget {
   }
 
   /**
-   * #43: re-read `online` every minute so a widget left open across the closing
-   * time flips within one minute instead of staying open until reload.
+   * #43: notice bar при ожидании человека + «Продолжить с ИИ».
    *
-   * Only the online/away fields are touched — the title, colour and welcome
-   * message the visitor already saw are never rewritten by a poll.
+   * #73: же бар несёт `ai_disclosure`. Взаимоисключимы: disclosure — политика,
+   * handoff — live state; побеждает handoff. Пустой disclosure + `ai` = скрыто
+   * (как до #73).
    */
   private startOnlineWatcher() {
     if (this.onlineCheckIntervalId) return;
@@ -2789,20 +2742,14 @@ class BasjooWidget {
       this.awayMessage = nextAway;
       this.applyBusinessHoursState();
     } catch (error) {
-      // A transient failure must not close the composer the visitor is using.
+      // #46: неподписанному на signing agent — тоже нет affordance.
       console.warn('[Basjoo Widget] Could not refresh the business-hours state.', error);
     }
   }
 
   /**
-   * #43: outside business hours the composer is replaced by the away message
-   * (falling back to a sensible default) and the human affordance is hidden.
-   *
-   * #46: the same placeholder carries the "sign in first" line for an agent
-   * that signs visitors, because the two reasons for a closed composer are
-   * mutually exclusive and look identical to the visitor. Without it a host
-   * page that never calls `Basjoo.identify()` would send a message, earn a 403
-   * and only then learn why — the sentence reads much better *before* the send.
+   * #73: `ai_disclosure` в notice bar. Текст оператора — TEXT, не разметка,
+   * без перевода. Пустое поле = бар скрыт — байт-идентично «до фичи».
    */
   private applyBusinessHoursState() {
     if (!this.chatWindow) return;
@@ -2811,11 +2758,21 @@ class BasjooWidget {
     const away = this.chatWindow.querySelector('.basjoo-away') as HTMLElement | null;
 
     const signedIdentityMissing = this.identityRequired && !this.identitySigned;
-    // #73: in `required` mode the prechat form stands in for the composer until
-    // the visitor submits it. The form itself is rendered by `renderPrechat()`;
-    // here only the composer's visibility is computed, and the "away" copy is
-    // NOT shown, because the visitor is not blocked by the operator — they just
-    // have one short form to fill in.
+    /* ========================================================================
+   * #73 — prechat
+   *
+   * ОВЕРЛЕЙ: значения в `prechatValues`, уходят как `prechat` в первом ходе.
+   * Не через `addMessage()` — нет в транскрипте и после `loadHistory()`.
+   * ===================================================================== */
+    /** #73: форма, если политика требует и visitor ещё не отвечал. */
+    // `optional` даёт skip; `required` — нет: суть режима — непропускаемость.
+    // `required` выбран именно чтобы форму нельзя было скипнуть.
+    /**
+   * #73: prechat сейчас «ворота»?
+   *
+   * Три условия: `prechat_mode !== 'off'`; ещё не ответили/не skip;
+   * нет истории — reload с транскриптом = форма уже была, не вторые ворота.
+   */
     const prechatBlocking = this.prechatMode === 'required' && this.prechatIsOpen();
     const blockedMessage = !this.isOnline
       ? this.awayMessage || this.getText('awayDefault')
@@ -2848,17 +2805,7 @@ class BasjooWidget {
     }
   }
 
-  /**
-   * #43: the notice bar shown while a human is expected to answer, with the
-   * "Continue with AI" action that puts the session back into `ai` mode.
-   *
-   * #73: the same single bar also carries the operator's AI disclosure. The
-   * two are mutually exclusive in practice (a disclosure is a standing policy
-   * line, the handoff notice is a live state), and the handoff notice wins
-   * because it is the one the visitor can act on. When `ai_disclosure` is
-   * absent and the session is in `ai` mode the bar stays hidden, which is
-   * exactly today's behaviour.
-   */
+  /** #73: валидация и capture (ещё не отправка). */
   private renderModeNotice() {
     if (!this.chatWindow) return;
 
@@ -2869,7 +2816,7 @@ class BasjooWidget {
       this.humanNoticeBar = null;
       this._continueAiClickListener = null;
       if (this.headerHumanButton) {
-        // #46: an unsigned visitor on a signing agent has no affordance either.
+        // `required` прятал композер; submit его открывает.
         this.headerHumanButton.hidden =
           !this.isOnline || (this.identityRequired && !this.identitySigned);
       }
@@ -2906,14 +2853,7 @@ class BasjooWidget {
     this.humanNoticeBar = bar;
   }
 
-  /**
-   * #73: paint the operator's `ai_disclosure` into the notice bar.
-   *
-   * The copy is the operator's own words, so it is rendered as TEXT (never as
-   * markup) and is not translated. Only the surrounding label is ours. An
-   * empty disclosure hides the bar, so an agent that never set one renders
-   * byte-identically to before this issue.
-   */
+  /** #73: `optional` — закрыть без capture навсегда. */
   private renderDisclosure(bar: HTMLElement): void {
     if (!this.aiDisclosure) {
       bar.hidden = true;
@@ -2937,17 +2877,11 @@ class BasjooWidget {
     this.renderModeNotice();
   }
 
-  /* ========================================================================
-   * #73 — prechat form
-   *
-   * The form is an OVERLAY: its values live in `this.prechatValues` and are
-   * sent as `prechat` on the first chat turn. They are never passed to
-   * `addMessage()`, which is what keeps them out of the transcript, and they
-   * are never derived from history, which is what keeps them out of the
-   * transcript after `loadHistory()` as well.
-   * ===================================================================== */
+  /** #73: тело `prechat` для следующего хода или `undefined`. */
 
-  /** #73: show the form for a policy that asks for one and a visitor who has not answered it yet. */
+  /* ========================================================================
+   * #71 — вложения
+   * ===================================================================== */
   private renderPrechat(): void {
     if (!this.chatWindow) return;
 
@@ -2956,24 +2890,20 @@ class BasjooWidget {
 
     form.hidden = !this.prechatIsOpen();
 
-    // `optional` offers a skip affordance; `required` does not, because the
-    // whole point of choosing `required` is that the form is not skippable.
+    /**
+   * #71: залить файлы, держать id сервера.
+   *
+   * Лимиты из schema — здесь, с читаемым текстом; иначе 4xx = «Send failed».
+   * По одному файлу на запрос; один упал — остальные остаются.
+   */
+    // Считаем batch в очереди, чтобы send был заблокирован до конца,
     const skip = form.querySelector('.basjoo-prechat-skip') as HTMLButtonElement | null;
     if (skip) {
       skip.hidden = this.prechatMode !== 'optional';
     }
   }
 
-  /**
-   * #73: is the prechat form currently the visitor's gate?
-   *
-   * Three conditions, all required:
-   *   - the operator asked for one (`prechat_mode !== 'off'`);
-   *   - the visitor has not answered or skipped it yet;
-   *   - there is no session with history already — a reloaded transcript means
-   *     the form was answered before, and re-asking would be a second gate on a
-   *     conversation that already exists.
-   */
+  // даже за другим batch.
   private prechatIsOpen(): boolean {
     if (this.prechatMode === 'off') {
       return false;
@@ -2984,7 +2914,10 @@ class BasjooWidget {
     return this.realTurnCount === 0 && this.sessionId === null;
   }
 
-  /** #73: validate and capture the form's values (they are not sent yet). */
+  /**
+   * #71: тело одного upload-batch на сериализованной цепочке — видит session
+   * и pending после предыдущих.
+   */
   private submitPrechat(): void {
     if (!this.chatWindow) return;
 
@@ -3019,11 +2952,11 @@ class BasjooWidget {
     this.prechatValues = { name, email };
     this.prechatPending = true;
     this.renderPrechat();
-    // A `required` form had the composer hidden; submitting is what unlocks it.
+    // Batch принадлежит разговору на момент выбора; reset до/во время —
     this.applyBusinessHoursState();
   }
 
-  /** #73: `optional` only — dismiss without capturing anything, forever. */
+  // сразу выбрасываем.
   private skipPrechat(): void {
     this.prechatSkipped = true;
     this.prechatValues = null;
@@ -3032,7 +2965,7 @@ class BasjooWidget {
     this.applyBusinessHoursState();
   }
 
-  /** #73: the `prechat` body for the next turn, or `undefined` when there is none. */
+  // Session владельца отправляем, если уже есть. Файл до первого слова —
   private pendingPrechat(): { name: string; email: string } | undefined {
     if (!this.prechatPending || !this.prechatValues) {
       return undefined;
@@ -3040,26 +2973,16 @@ class BasjooWidget {
     return { name: this.prechatValues.name, email: this.prechatValues.email };
   }
 
-  /* ========================================================================
-   * #71 — attachments
-   * ===================================================================== */
+  // нормально: виджет не требует id здесь — решает upload route
 
-  /**
-   * #71: upload the picked files and keep the ids the server returned.
-   *
-   * The caps are mirrored from the frozen schema and enforced HERE, with a
-   * readable sentence: a client that only discovers "too many files" as a bare
-   * 4xx has told the visitor nothing. Files upload one at a time because the
-   * route's contract is one file per request; a failure of any single file
-   * drops that file and keeps the ones that landed.
-   */
+  // (см. deviation в отчёте).
   private uploadAttachments(files: File[]): Promise<void> {
     if (files.length === 0) {
       return Promise.resolve();
     }
 
-    // Count the batch the moment it is queued so send stays blocked until it
-    // settles, even while it waits behind another batch.
+    // До первого хода upload route минтит session — adopt,
+    // иначе другой turn → другая session и файл чужой.
     this.uploadsInFlight += 1;
     this.updateComposerDisabledState();
 
@@ -3079,14 +3002,11 @@ class BasjooWidget {
     return settled;
   }
 
-  /**
-   * #71: the body of one upload batch. Runs on the serialized chain, so it
-   * observes the session and pending list every earlier batch left behind.
-   */
+  // Держим AbortController до полного чтения body:
   private async performAttachmentUpload(files: File[], epoch: number): Promise<void> {
-    // The batch belongs to the conversation that was current when it was
-    // picked; a reset before it ran (or while it waited on the chain) discards
-    // it outright.
+    // очистка после headers — зависшее body, composer навсегда off.
+    /** #71: object URL для thumbnail чипа (revoke при удалении). */
+    /** #71: ряд чипов над композером. */
     if (epoch !== this.attachmentEpoch) {
       return;
     }
@@ -3117,10 +3037,13 @@ class BasjooWidget {
         const form = new FormData();
         form.append('file', file);
         const url = new URL(`${this.config.apiBase}/api/v1/chat/attachments`);
-        // The owning session is sent when one exists. A visitor may well
-        // attach a file before saying anything at all, so the widget does not
-        // require it here: the route decides whether a session is mandatory
-        // (see the report's deviation note).
+        /** #71: убрать одно вложение (и preview) без send. */
+        /** #71: убрать все вложения (после send или reset). */
+        /**
+   * #71/#75: abort in-flight upload при reset сессии. Epoch и так отбросит
+   * результат; abort ещё освобождает цепочку и композер.
+   */
+        /** #71: send disabled, пока идёт upload. */
         if (this.sessionId) {
           url.searchParams.set('session_id', this.sessionId);
         }
@@ -3144,9 +3067,11 @@ class BasjooWidget {
         if (!payload.id) {
           throw new Error('Attachment response carried no id');
         }
-        // A file attached before the first turn gets a session minted by the
-        // upload route. Adopt it, or the next turn creates a different
-        // session and the attachment is dropped as foreign.
+        /* ========================================================================
+   * #75 — меню посетителя (New chat / End chat)
+   * ===================================================================== */
+        /** #75: открыть/закрыть панель в шапке. */
+        /** #75: обе action нужна сессия с ≥1 настоящим ходом. */
         if (!this.sessionId && payload.session_id) {
           this.sessionId = payload.session_id;
           this.storage.setItem(this.STORAGE_KEY, payload.session_id);
@@ -3167,9 +3092,17 @@ class BasjooWidget {
         console.error('[Basjoo Widget] Attachment upload failed:', error);
         this.showError(this.getText('attachmentUploadFailed'));
       } finally {
-        // Keep the controller reachable until the body is fully consumed:
-        // clearing it when the headers resolve leaves a stalled body
-        // unabortable and pins the composer for the rest of the conversation.
+        /**
+   * #75: «New chat» — забыть session, visitor тот же.
+   *
+   * Чистим только `basjoo_session_<agentId>`; visitor id остаётся.
+   */
+        /**
+   * #75: «End chat» — закрыть на сервере, потом локально забыть.
+   *
+   * Порядок: local id только после успеха — иначе visitor не теряет тред.
+   */
+        // Сразу при уходе из разговора инвалидируем upload,
         if (this.attachmentAbortController === controller) {
           this.attachmentAbortController = null;
         }
@@ -3177,7 +3110,7 @@ class BasjooWidget {
     }
   }
 
-  /** #71: an object URL for an image chip's thumbnail (revoked on removal). */
+  // чтобы ответ не приземлился в следующий.
   private createPreviewUrl(file: File): string | undefined {
     if (typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') {
       return undefined;
@@ -3189,7 +3122,10 @@ class BasjooWidget {
     }
   }
 
-  /** #71: paint the chip row above the composer. */
+  /**
+   * #43: запрос человека. `mode="human"` на сервере; `status` не трогаем —
+   * оператор может вернуть к боту.
+   */
   private renderAttachments(): void {
     if (!this.chatWindow) return;
 
@@ -3236,7 +3172,13 @@ class BasjooWidget {
     }
   }
 
-  /** #71: drop one attachment (and its preview URL) without sending. */
+  /**
+   * #46: отказ identity — предложение в окне чата.
+   *
+   * escalate/release/messages дают 403 `identity_mismatch` в JSON `detail`,
+   * не SSE — без этого generic «Could not reach a human…» вместо «войдите снова».
+   * `true`, если уже показали и caller должен остановиться.
+   */
   private removeAttachment(id: string): void {
     const index = this.pendingAttachments.findIndex((attachment) => attachment.id === id);
     if (index === -1) {
@@ -3249,7 +3191,7 @@ class BasjooWidget {
     this.renderAttachments();
   }
 
-  /** #71: drop every attachment (after a send, or when a chat is reset). */
+  // 403, чей body дочитали после reset, относится к старому разговору.
   private clearAttachments(): void {
     for (const attachment of this.pendingAttachments) {
       if (attachment.previewUrl && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
@@ -3260,18 +3202,13 @@ class BasjooWidget {
     this.renderAttachments();
   }
 
-  /**
-   * #71/#75: cancel the in-flight upload request when the conversation is
-   * reset. The epoch already discards its result; aborting also frees the
-   * serialized chain and the disabled composer, so a stale upload that hangs
-   * cannot block the new conversation's uploads.
-   */
+  // показали бы identity-ошибку на новом чате; guard здесь перепроверяем
   private abortAttachmentUploads(): void {
     this.attachmentAbortController?.abort();
     this.attachmentAbortController = null;
   }
 
-  /** #71: the send button is disabled while an upload is in flight. */
+  // после `await` — и reset vs parse, и parse до начала call.
   private updateComposerDisabledState(): void {
     if (!this.chatWindow) return;
     const sendBtn = this.chatWindow.querySelector('.basjoo-send') as HTMLButtonElement | null;
@@ -3285,10 +3222,10 @@ class BasjooWidget {
   }
 
   /* ========================================================================
-   * #75 — visitor menu (New chat / End chat)
+   * #75 — меню посетителя (New chat / End chat)
    * ===================================================================== */
 
-  /** #75: open/close the header panel. */
+  /** #75: открыть/закрыть панель в шапке. */
   private toggleVisitorMenu(): void {
     if (!this.headerMenu) return;
     const nextOpen = this.headerMenu.hidden;
@@ -3304,7 +3241,7 @@ class BasjooWidget {
     this.headerMenuButton?.setAttribute('aria-expanded', 'false');
   }
 
-  /** #75: both actions need a session with at least one real turn to act on. */
+  /** #75: обе action нужна сессия с ≥1 настоящим ходом. */
   private updateVisitorMenuState(): void {
     const hasTurns = this.realTurnCount > 0;
     if (this.newChatButton) this.newChatButton.disabled = !hasTurns;
@@ -3312,11 +3249,9 @@ class BasjooWidget {
   }
 
   /**
-   * #75: "New chat" — forget the stored session, keep the same visitor.
+   * #75: «New chat» — забыть session, visitor тот же.
    *
-   * Only `basjoo_session_<agentId>` is cleared. The visitor id survives because
-   * the visitor is the same person: clearing it would make the widget treat
-   * them as a brand-new arrival and lose their identity/history linkage.
+   * Чистим только `basjoo_session_<agentId>`; visitor id остаётся.
    */
   private startNewChat(): void {
     this.attachmentEpoch += 1;
@@ -3348,11 +3283,9 @@ class BasjooWidget {
   }
 
   /**
-   * #75: "End chat" — close the session server-side, then forget it locally.
+   * #75: «End chat» — закрыть на сервере, потом локально забыть.
    *
-   * The order matters: the local id is cleared only after the route accepts, so
-   * a failed request leaves the visitor on their existing thread instead of
-   * dropping them into a new one that the server never closed.
+   * Порядок: local id только после успеха.
    */
   private async endChat(): Promise<void> {
     if (!this.sessionId) {
@@ -3360,8 +3293,8 @@ class BasjooWidget {
     }
 
     const endingSessionId = this.sessionId;
-    // Invalidate any upload still in flight for this conversation the moment
-    // the visitor leaves it, so its response cannot land on the next one.
+    // Сразу при уходе инвалидируем in-flight upload,
+    // чтобы ответ не приземлился в следующий разговор.
     this.attachmentEpoch += 1;
     this.abortAttachmentUploads();
 
@@ -3412,8 +3345,7 @@ class BasjooWidget {
     this.updateVisitorMenuState();
   }
   /**
-   * #43: ask for a human. Sets `mode="human"` server-side; `status` is
-   * untouched, so the operator can still release the visitor back to the bot.
+   * #43: запрос человека. `mode="human"`; `status` не трогаем.
    */
   private async requestHumanHandoff() {
     if (!this.sessionId) {
@@ -3454,16 +3386,9 @@ class BasjooWidget {
   }
 
   /**
-   * #46: turn a rejected identity into a sentence in the chat window.
+   * #46: 403 identity → предложение в окне чата (не generic human-fallback).
    *
-   * `/chat/escalate`, `/chat/release` and `/chat/messages` answer a forged or
-   * missing identity with 403 `identity_mismatch`. Those routes are not the SSE
-   * surface, so the code arrives in a JSON `detail`; without this the visitor
-   * would get the route's generic fallback line ("Could not reach a human
-   * agent") for what is really "sign in again".
-   *
-   * Returns `true` when the response was an identity rejection and has been
-   * reported, so the caller can stop and not also show its own message.
+   * Возвращает `true`, если caller должен остановиться.
    */
   private async reportIdentityRejection(response: Response, stillCurrent?: () => boolean): Promise<boolean> {
     if (response.status !== 403) {
@@ -3482,11 +3407,11 @@ class BasjooWidget {
       return false;
     }
 
-    // A 403 whose body only resolved after a conversation reset belongs to the
-    // conversation that was left behind. Reporting it paints an identity error
-    // on the new chat, so the caller may pass a guard that is re-checked here —
-    // after the `await`, which is the only point that covers a reset racing the
-    // JSON parse as well as one that landed before this call began.
+    // 403, body дочитанный после reset, относится к старому разговору.
+    // Показать identity-ошибку на новом чате плохо — guard перепроверяем
+    // после `await`, где видно гонку reset с JSON parse.
+    // Точка после `await` покрывает reset во время parse и до вызова.
+    // и parse, начатый ещё до этого call.
     if (stillCurrent && !stillCurrent()) {
       return false;
     }
@@ -3496,8 +3421,7 @@ class BasjooWidget {
   }
 
   /**
-   * #43: "Continue with AI". The admin release route needs an operator token,
-   * so the widget calls the ownership-checked public counterpart.
+   * #43: «Продолжить с ИИ» — публичный release, не админский token.
    */
   private async releaseToAi() {
     if (!this.sessionId) return;
@@ -3527,9 +3451,7 @@ class BasjooWidget {
     }
   }
 
-  /**
-   * 切换聊天窗口
-   */
+  /** Открыть/закрыть окно чата. */
   private toggle() {
     if (this.isOpen) {
       this.close();
@@ -3539,8 +3461,7 @@ class BasjooWidget {
   }
 
   /**
-   * `restore` skips the focus side effect: restoring a remembered state must not
-   * steal focus from whatever the visitor was doing on the host page.
+   * `restore` без focus: восстановление open state не крадёт focus хоста.
    */
   private open(restore = false) {
     this.isOpen = true;
@@ -3551,8 +3472,8 @@ class BasjooWidget {
     this.updateUnreadBadge();
     const input = this.chatWindow?.querySelector('.basjoo-input') as HTMLInputElement | null;
     setTimeout(() => {
-      // #43: outside business hours the composer is hidden, so there is nothing
-      // to focus (focusing a hidden input throws in some browsers).
+      // #43: вне часов композер скрыт — нечего фокусировать.
+      // (скрытый input в части браузеров бросает при focus).
       if (input && !input.closest('.basjoo-input-area[hidden]') && !restore) {
         input.focus();
       }
@@ -3567,8 +3488,7 @@ class BasjooWidget {
   }
 
   /**
-   * #40: the reopen asymmetry — the open state is only *written* on a fine
-   * pointer, so a phone visitor never comes back to a full-screen takeover.
+   * #40: асимметрия reopen — open *пишем* только на fine pointer.
    */
   private persistOpenState(): void {
     if (!this.hasFinePointer()) {
@@ -3582,12 +3502,12 @@ class BasjooWidget {
       return this.config.language
     }
 
-    // Russian is the product default when the host page did not pin a language.
+    // Русский по умолчанию, если хост не задал язык.
     return navigator.language || 'ru-RU'
   }
 
   /**
-   * Get localized text based on language setting
+   * Локализованные строки по настройке языка.
    */
   private getText(key: 'sendFailed' | 'networkError' | 'takenOverNotice' | 'inputPlaceholder' | 'messageTooLong' | 'greetingBubble' | 'newMessage' | 'thinking' | 'references' | 'talkToHuman' | 'continueWithAi' | 'awayDefault' | 'closeWindow' | 'humanNeedsSession' | 'humanFailed' | 'scriptedNotice' | 'identityMismatch' | 'identityRequired' | 'thumbUp' | 'thumbDown' | 'attachFile' | 'attachmentTooMany' | 'attachmentTooLarge' | 'attachmentUploadFailed' | 'attachmentRemove' | 'prechatTitle' | 'prechatName' | 'prechatEmail' | 'prechatSubmit' | 'prechatSkip' | 'prechatNameRequired' | 'prechatEmailInvalid' | 'visitorMenu' | 'newChat' | 'endChat' | 'endChatFailed'): string {
     const texts: Record<string, Record<string, string>> = {
@@ -3609,16 +3529,16 @@ class BasjooWidget {
       scriptedNotice: { 'en-US': 'Answered from a saved FAQ', 'ru-RU': 'Ответ из сохранённого FAQ' },
       identityMismatch: { 'en-US': 'We could not verify your identity. Please refresh the page and sign in again.', 'ru-RU': 'Не удалось подтвердить вашу личность. Обновите страницу и войдите снова.' },
       identityRequired: { 'en-US': 'Please sign in on this page to start chatting.', 'ru-RU': 'Войдите на этой странице, чтобы начать диалог.' },
-      // #70 thumbs.
+      // #70 — оценки (thumbs).
       thumbUp: { 'en-US': 'Helpful', 'ru-RU': 'Полезно' },
       thumbDown: { 'en-US': 'Not helpful', 'ru-RU': 'Бесполезно' },
-      // #71 attachments.
+      // #71 — вложения.
       attachFile: { 'en-US': 'Attach a file', 'ru-RU': 'Прикрепить файл' },
       attachmentTooMany: { 'en-US': `You can attach up to ${ATTACHMENT_MAX_FILES} files`, 'ru-RU': `Можно прикрепить не более ${ATTACHMENT_MAX_FILES} файлов` },
       attachmentTooLarge: { 'en-US': `Each file must be 5 MB or smaller`, 'ru-RU': 'Каждый файл должен быть не больше 5 МБ' },
       attachmentUploadFailed: { 'en-US': 'That file could not be uploaded. Please try again.', 'ru-RU': 'Не удалось загрузить файл. Попробуйте ещё раз.' },
       attachmentRemove: { 'en-US': 'Remove attachment', 'ru-RU': 'Удалить вложение' },
-      // #73 prechat.
+      // #73 — prechat.
       prechatTitle: { 'en-US': 'Before we start', 'ru-RU': 'Перед началом' },
       prechatName: { 'en-US': 'Name', 'ru-RU': 'Имя' },
       prechatEmail: { 'en-US': 'E-mail', 'ru-RU': 'Эл. почта' },
@@ -3626,14 +3546,14 @@ class BasjooWidget {
       prechatSkip: { 'en-US': 'Skip', 'ru-RU': 'Пропустить' },
       prechatNameRequired: { 'en-US': 'Please enter your name.', 'ru-RU': 'Пожалуйста, введите ваше имя.' },
       prechatEmailInvalid: { 'en-US': 'Please enter a valid e-mail address.', 'ru-RU': 'Введите корректный адрес электронной почты.' },
-      // #75 visitor menu.
+      // #75 — меню посетителя.
       visitorMenu: { 'en-US': 'Chat options', 'ru-RU': 'Параметры чата' },
       newChat: { 'en-US': 'New chat', 'ru-RU': 'Новый диалог' },
       endChat: { 'en-US': 'End chat', 'ru-RU': 'Завершить диалог' },
       endChatFailed: { 'en-US': 'Could not end the chat. Please try again.', 'ru-RU': 'Не удалось завершить диалог. Попробуйте ещё раз.' },
     };
 
-    // Russian is primary; legacy zh-* falls back to Russian; everything else → English.
+    // Русский основной; legacy zh-* → русский; остальное → English.
     const locale = this.getRequestLocale().toLowerCase()
     const useRussian = locale.startsWith('ru') || locale.startsWith('zh') || !locale
     return useRussian
@@ -3642,7 +3562,7 @@ class BasjooWidget {
   }
 
   /**
-   * 将纯文本安全转义为HTML
+   * Экранирует plain text в HTML (XSS: текст посетителя не должен стать разметкой).
    */
   private escapeHtml(text: string): string {
     return text
@@ -3654,8 +3574,7 @@ class BasjooWidget {
   }
 
   /**
-   * Sanitise a URL to be safe for use in an HTML attribute (e.g. src/href).
-   * Only allows http/https URLs and strips anything else.
+   * Безопасный URL для HTML-атрибутов (src/href): только http/https, остальное — пусто.
    */
   private sanitizeUrlAttribute(url: string): string {
     try {
@@ -3668,7 +3587,7 @@ class BasjooWidget {
   }
 
   /**
-   * 安全渲染基础 Markdown
+   * Безопасный рендер базового Markdown (без сырого HTML от модели/пользователя).
    */
   private renderMarkdown(markdown: string): string {
     if (!markdown) {
@@ -3777,12 +3696,10 @@ class BasjooWidget {
   }
 
   /**
-   * #70: is this turn rateable?
+   * #70: можно ли оценить этот ход?
    *
-   * Only a model answer can be voted on. A `human` turn was typed by an
-   * operator and a `scripted` one came from a curated FAQ pair: a vote on
-   * either would tell analytics something the model never did. An unset
-   * `answerMode` is a model answer (every pre-#70 turn), so absent is rateable.
+   * Голос — только за ответ модели. `human` и `scripted` искажают аналитику.
+   * Пустой `answerMode` = модель (история до #70) → оцениваемо.
    */
   private isRateableMessage(message: ChatMessage): boolean {
     if (message.role !== 'assistant') {
@@ -3795,12 +3712,10 @@ class BasjooWidget {
   }
 
   /**
-   * #70: the 👍/👎 pair under one model answer.
+   * #70: пара 👍/👎 под одним ответом модели.
    *
-   * Toggle semantics are the server's: clicking the ACTIVE vote posts
-   * `value: 0` (clear), clicking the other flips it. The row keeps the current
-   * vote in `data-rating` so the two buttons never have to round-trip to learn
-   * their own state, and `aria-pressed` mirrors it for assistive tech.
+   * Семантика сервера: активный голос → `0` (сброс), другой — переключение.
+   * `data-rating` в строке; `aria-pressed` для a11y.
    */
   private renderFeedback(messageDiv: HTMLElement, message: ChatMessage): void {
     if (!this.isRateableMessage(message)) {
@@ -3837,7 +3752,7 @@ class BasjooWidget {
 
     for (const button of [up, down]) {
       button.addEventListener('click', () => {
-        // The two buttons are the only producers of this value.
+        // Только эти две кнопки меняют значение.
         const value: 1 | -1 = button === up ? 1 : -1;
         void this.castVote(messageId, value, row);
       });
@@ -3849,7 +3764,7 @@ class BasjooWidget {
     messageDiv.appendChild(row);
   }
 
-  /** Reflect one vote in the DOM: `aria-pressed` plus the row's own state. */
+  /** Отразить голос в DOM: `aria-pressed` + состояние строки. */
   private paintVote(row: HTMLElement, value: number): void {
     row.setAttribute('data-rating', String(value));
     const up = row.querySelector('.basjoo-thumb-up') as HTMLButtonElement | null;
@@ -3859,10 +3774,8 @@ class BasjooWidget {
   }
 
   /**
-   * #70: post one vote and paint the result. The click on the ACTIVE vote
-   * asks for `0` (clear); the other flips. The DOM is only repainted after the
-   * server accepts, so a failed request cannot leave a vote the transcript does
-   * not actually hold.
+   * #70: отправить голос и перерисовать. ACTIVE → `0`, иначе flip.
+   * DOM после успеха сервера — иначе голоса в транскрипте нет.
    */
   private async castVote(messageId: number, value: 1 | -1, row: HTMLElement): Promise<void> {
     if (!this.sessionId) {
@@ -3890,7 +3803,7 @@ class BasjooWidget {
       }
 
       this.paintVote(row, next);
-      // Keep the in-memory turn in step, so a re-render paints the same vote.
+      // Держим turn в памяти — re-render рисует тот же голос.
       const stored = this.messages.find((message) => message.messageId === messageId);
       if (stored) {
         stored.rating = next;
@@ -4008,10 +3921,8 @@ class BasjooWidget {
   }
 
   /**
-   * #70: `finalizeStreamingMessage` now takes the `done` payload, because that
-   * is where `message_id` and `mode` live. The finished turn keeps them so the
-   * thumbs row can post against the persisted assistant row, and so a
-   * `human`/`scripted` turn is never offered a vote.
+   * #70: `finalizeStreamingMessage` принимает payload `done` — там `message_id` и `mode`.
+   * Ход сохраняет их для thumbs; `human`/`scripted` без оценки.
    */
   private finalizeStreamingMessage(sources: Source[] = [], done?: StreamDoneMeta): void {
     if (!this.streamingMessage || !this.streamingMessageContent) {
@@ -4049,7 +3960,7 @@ class BasjooWidget {
     }
     this.messages.push(stored);
 
-    // #70: the thumbs row goes on the element that is already in the transcript.
+    // #70: thumbs вешаем на узел, уже лежащий в транскрипте.
     this.renderFeedback(this.streamingMessage, stored);
 
     const messagesContainer = this.chatWindow?.querySelector('.basjoo-messages') as HTMLElement;
@@ -4061,9 +3972,6 @@ class BasjooWidget {
     this.currentStreamSources = [];
   }
 
-  /**
-   * 添加消息到界面
-   */
   private addMessage(message: ChatMessage) {
     this.messages.push(message);
     const messagesContainer = this.chatWindow?.querySelector('.basjoo-messages') as HTMLElement | null;
@@ -4086,13 +3994,10 @@ class BasjooWidget {
       this.updateUnreadBadge();
     }
 
-    // #75: New chat / End chat only unlock once the session has a real turn.
+    // #75: New/End chat доступны после хотя бы одного настоящего хода.
     this.updateVisitorMenuState();
   }
 
-  /**
-   * 显示加载动画
-   */
   private showLoading() {
     const messagesContainer = this.chatWindow?.querySelector('.basjoo-messages') as HTMLElement | null;
     if (!messagesContainer) {
@@ -4111,17 +4016,11 @@ class BasjooWidget {
     messagesContainer.scrollTop = messagesContainer.scrollHeight;
   }
 
-  /**
-   * 移除加载动画
-   */
   private hideLoading() {
     const loading = this.chatWindow?.querySelector('#basjoo-loading');
     loading?.remove();
   }
 
-  /**
-   * 显示错误
-   */
   private showError(message: string) {
     const messagesContainer = this.chatWindow?.querySelector('.basjoo-messages') as HTMLElement | null;
     if (!messagesContainer) {
@@ -4138,10 +4037,8 @@ class BasjooWidget {
   }
 
   /**
-   * #60: one line under an answer that a keyword-matched FAQ pair produced. The
-   * SSE `done` event carries `mode: 'scripted'` and `matched_by`; the notice is
-   * what tells the visitor no model answered. Purely informational — it is not
-   * a message and is not persisted.
+   * #60: строка под FAQ-ответом по ключу. В `done` — `mode: 'scripted'` и `matched_by`;
+   * только информирование, не сообщение и не в persistence.
    */
   private showScriptedNotice() {
     const messagesContainer = this.chatWindow?.querySelector('.basjoo-messages') as HTMLElement | null;
@@ -4158,16 +4055,13 @@ class BasjooWidget {
   }
 
   /**
-   * 开始轮询新消息（人工接管后管理员发送的消息）
+   * Старт polling новых сообщений (после handoff — ответы админа).
    */
   private startPolling() {
     if (this.pollIntervalId) return;
     this.pollIntervalId = window.setInterval(() => this.pollMessages(), 3000);
   }
 
-  /**
-   * 停止轮询
-   */
   private stopPolling() {
     if (this.pollIntervalId) {
       clearInterval(this.pollIntervalId);
@@ -4175,9 +4069,7 @@ class BasjooWidget {
     }
   }
 
-  /**
-   * 轮询拉取新消息
-   */
+  /** Один тик polling: подтянуть новые сообщения. */
   private async pollMessages() {
     if (!this.sessionId) return;
 
@@ -4190,9 +4082,9 @@ class BasjooWidget {
       const messages = await response.json() as ChatHistoryMessage[];
       for (const msg of messages) {
         if (msg.content) {
-          // #70: a polled reply is an operator (human) reply by construction —
-          // this route is how an admin's message reaches the visitor — so it
-          // never carries a thumbs control.
+          // #70: polled reply по сути human operator —
+          // этот route доставляет сообщение оператора —
+          // без контрола thumbs.
           const humanReply = msg.sender_type === 'human';
           this.realTurnCount += 1;
           this.addMessage({
@@ -4212,16 +4104,15 @@ class BasjooWidget {
           this.lastMessageId = msg.id;
         }
       }
-      // #75: a polled reply means the session has a turn now.
+      // #75: ответ из poll ⇒ в сессии есть ход.
       this.updateVisitorMenuState();
     } catch {
-      // 轮询失败静默忽略
+      // Сбой polling глотаем: чат не должен мигать ошибками каждые N секунд.
     }
   }
 
   /**
-   * Unified cleanup after any stream termination path.
-   * Hides transient UI states and removes incomplete streaming content.
+   * Единый cleanup при завершении stream: скрыть transient UI, убрать недописанный текст.
    */
   private cleanupAfterStreamError() {
     this.hideLoading();
@@ -4266,9 +4157,8 @@ class BasjooWidget {
             | StreamDoneMeta
             | StreamErrorPayload;
         } catch {
-          // A malformed frame must not tear down the whole stream: drop this
-          // one event and keep reading, so a partial answer is still finalized
-          // by a later `done`.
+          // Битый frame не рвёт весь stream — отбрасываем
+          // событие и читаем дальше; частичный ответ финализируем по `done`.
           console.warn('[Basjoo Widget] Ignoring a malformed SSE event:', rawEvent);
           return null;
         }
@@ -4319,12 +4209,9 @@ class BasjooWidget {
               this.setSessionMode('human');
             }
             this.finalizeStreamingMessage(this.currentStreamSources, donePayload);
-            /* #60: a keyword-matched FAQ pair answered, so no model was called.
-             *
-             * `matched_by` is the discriminator, not `mode`: a MISS is also
-             * `mode: 'scripted'` but its text is the operator's `restricted_reply`
-             * — an apology, not an answer from the FAQ. Showing "answered from a
-             * saved FAQ" over an apology would be a lie to the visitor. */
+            /* #60: FAQ по ключу без модели. Дискриминатор — `matched_by`, не `mode`:
+             * MISS тоже `scripted`, но текст — `restricted_reply` (извинение).
+             * Писать «из FAQ» над извинением — обман посетителя. */
             if (donePayload.mode === 'scripted' && donePayload.matched_by) {
               this.showScriptedNotice();
             }
@@ -4369,7 +4256,7 @@ class BasjooWidget {
     const streamReadTimeout = 90_000;
 
     while (!streamCompleted) {
-      // Check if the stream was aborted externally (e.g. new message, widget destroy).
+      // Stream сорвали снаружи (новое сообщение, destroy виджета)?
       if (this.streamAbortController?.signal.aborted) {
         reader.cancel();
         return;
@@ -4417,21 +4304,18 @@ class BasjooWidget {
   }
 
   /**
-   * Abort the active stream and release the reader lock.
+   * Abort активного stream и снять lock reader'а.
    */
   private abortStream() {
     this.streamAbortController?.abort();
     this.streamAbortController = null;
   }
 
-  /**
-   * 发送消息
-   */
   private async sendMessageWithRetry(message: string): Promise<void> {
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= 1; attempt++) {
-      // Abort any prior stream before starting a new attempt.
+      // Abort предыдущего stream перед новой попыткой.
       this.abortStream();
       this.streamAbortController = new AbortController();
 
@@ -4452,16 +4336,16 @@ class BasjooWidget {
             session_id: this.sessionId || undefined,
             visitor_id: this.visitorId,
             timezone: userTimezone,
-            // #40: the two page-context slots. Sent verbatim; the server wraps
-            // them in a labelled block and states they are not instructions.
+            // #40: два слота page-context. Строки как есть; сервер оборачивает
+            // в блок с пометкой «не инструкции».
             context_before: BasjooWidget.pageContext.before || undefined,
             context_after: BasjooWidget.pageContext.after || undefined,
-            // #71: the ids the attachment route returned. Frozen schema caps
-            // the list at 5, so send at most 5.
+            // #71: id с upload route. Лимит frozen schema
+            // — 5 файлов в send.
             attachment_ids: this.pendingAttachments.length > 0
               ? this.pendingAttachments.slice(0, ATTACHMENT_MAX_FILES).map((attachment) => attachment.id)
               : undefined,
-            // #73: the prechat values travel on the FIRST turn only.
+            // #73: prechat только на ПЕРВОМ ходе.
             prechat: this.pendingPrechat(),          }),
         });
 
@@ -4470,11 +4354,10 @@ class BasjooWidget {
           try {
             const errorPayload = await response.json();
             const raw = errorPayload.message || errorPayload.detail || detail;
-            // A Pydantic 422 carries `detail` as a LIST of error objects. The
-            // old code assigned the array straight to `detail`, so the thrown
-            // message stringified to "[object Object]" and the visitor saw a
-            // generic "Send failed" for a length rejection. Flatten it, and
-            // keep the error `type` (`string_too_long`) alongside the sentence.
+            // Pydantic 422: `detail` — список объектов ошибок.
+            // Раньше массив уходил в throw и превращался в [object Object];
+            // посетитель видел «Send failed» при лимите длины. Собираем строку
+            // и сохраняем `type` (например `string_too_long`) в тексте.
             detail = Array.isArray(raw)
               ? raw
                   .map((entry: any) =>
@@ -4526,18 +4409,17 @@ class BasjooWidget {
 
     this.isSending = true;
 
-    // #71: an in-flight upload means the ids the turn would reference are not
-    // known yet, so the composer refuses to send. Checked here as well as in
-    // the click handler because Enter and a card action both reach this method.
+    // #71: in-flight upload — id для хода ещё нет,
+    // send блокируем. Проверка здесь и в
+    // click — Enter и карточка тоже зовут метод.
     if (this.uploadsInFlight > 0) {
       this.isSending = false;
       return;
     }
 
-    // #73: a `required` prechat form is a gate, not decoration. The composer is
-    // hidden while it is open, but a card action or a programmatic send must
-    // not slip past a gate the visitor can see — so the send path itself
-    // refuses until the form is submitted.
+    // #73: `required` prechat — ворота, не декор. Композер скрыт, но карточка
+    // или programmatic send не должны обойти видимый gate — refuse в send
+    // до submit формы.
     if (this.prechatMode === 'required' && this.prechatIsOpen()) {
       this.isSending = false;
       return;
@@ -4548,8 +4430,8 @@ class BasjooWidget {
       content: message,
       timestamp: new Date(),
     });
-    // #75: the visitor has now said something, so the session exists and the
-    // menu actions become available.
+    // #75: посетитель сказал слово — сессия есть,
+    // пункты меню становятся доступны.
     this.realTurnCount += 1;
     this.updateVisitorMenuState();
 
@@ -4574,16 +4456,13 @@ class BasjooWidget {
         errorMessage = this.getText('sendFailed');
         consoleHint = 'Widget request was blocked because the current page origin is not on the allowed domain list.';
       } else if (error?.name === 'identity_mismatch' || errorText.includes('identity_mismatch')) {
-        /* #46: the agent signs visitors and this one's hash did not verify —
-         * usually a stale hash in the host page, or `identify()` never called.
-         * A readable sentence, not a bare 403. */
+        /* #46: агент подписывает visitors, hash не сошёлся — stale или нет `identify()`.
+         * Читаемое предложение, не голый 403. */
         errorMessage = this.getText('identityMismatch');
         consoleHint = 'Signed visitor identity rejected: recompute hmac_sha256(identity_secret, email) for the signed-in visitor and pass it to Basjoo.identify({ email, hash }).';
       } else if (errorText.includes('422') || errorText.includes('string_too_long') || errorText.includes('too_long')) {
-        /* A validation rejection, and length is the one a visitor can cause: the
-         * widget caps input at MAX_MESSAGE_LENGTH but a paste pasted before the
-         * attribute applied (or a stale cached bundle) still reaches the server.
-         * Naming the real cause beats "Send failed". */
+        /* Отказ валидации: длина — то, что делает visitor. Кап на клиенте, но paste/старый
+         * bundle всё ещё долетает. Назвать причину лучше, чем «Send failed». */
         errorMessage = this.getText('messageTooLong');
         consoleHint = `Request rejected by validation (422 string_too_long): message exceeds MAX_MESSAGE_LENGTH=${MAX_MESSAGE_LENGTH}.`;
       } else if (errorText.includes('401')) {
@@ -4601,22 +4480,19 @@ class BasjooWidget {
       this.showError(errorMessage);
     } finally {
       this.isSending = false;
-      // #73: the prechat values ride the FIRST turn only. Whether the turn
-      // succeeded or failed, they have now been offered to the server; keeping
-      // them pending would attach them again on every later message.
+      // #73: prechat только на ПЕРВОМ ходе. Успех или нет —
+      // успех или нет — уже отдали серверу; pending
+      // снова липили бы prechat к каждому следующему сообщению.
       this.prechatPending = false;
-      // #71: the attachments were part of that turn; a second send must not
-      // silently re-attach files the visitor already sent.
+      // #71: вложения были в том ходе — повторный send
+      // не должен тихо снова прикреплять те же файлы.
       this.clearAttachments();
     }
   }
 
-  /**
-   * 销毁Widget
-   */
+  /** Полная очистка инстанса (DOM, timers, registry). */
   destroy() {
     BasjooWidget.instances = BasjooWidget.instances.filter((instance) => instance !== this);
-    // 停止轮询和标题闪烁
     this.stopPolling();
     this.stopTitleBlink();
     this.stopOnlineWatcher();
@@ -4656,7 +4532,7 @@ class BasjooWidget {
     this.humanNoticeBar = null;
     this.headerHumanButton = null;
 
-    // #75: the visitor menu's panel and its toggle.
+    // #75: панель меню и toggle.
     if (this.headerMenuButton && this._menuBtnClickListener) {
       this.headerMenuButton.removeEventListener('click', this._menuBtnClickListener);
     }
@@ -4675,7 +4551,7 @@ class BasjooWidget {
     this.newChatButton = null;
     this.endChatButton = null;
 
-    // #71: the paperclip and its hidden file input.
+    // #71: скрепка и скрытый file input.
     const attachBtn = this.chatWindow?.querySelector('.basjoo-attach') as HTMLButtonElement | null;
     if (attachBtn && this._attachBtnClickListener) {
       attachBtn.removeEventListener('click', this._attachBtnClickListener);
@@ -4686,7 +4562,7 @@ class BasjooWidget {
     }
     this.clearAttachments();
 
-    // #73: the prechat form.
+    // #73: форма prechat.
     const prechatForm = this.chatWindow?.querySelector('.basjoo-prechat') as HTMLFormElement | null;
     if (prechatForm && this._prechatSubmitListener) {
       prechatForm.removeEventListener('submit', this._prechatSubmitListener);
@@ -4696,8 +4572,8 @@ class BasjooWidget {
       prechatSkip.removeEventListener('click', this._prechatSkipClickListener);
     }
 
-    // #40: the card and starter rows are destroyed with the container, but their
-    // closures outlive a re-render, so drop every reference explicitly.
+    // #40: строки карточек/стартеров уничтожаются с контейнером, но их
+    // closure'ы переживают re-render — обнуляем ссылки явно.
     this._cardActionListeners = [];
     this._starterClickListeners = [];
     this.iframeElement = null;
@@ -4709,24 +4585,21 @@ class BasjooWidget {
   }
 }
 
-// 导出到全局（不使用 export default，避免 ES Module 格式）
+// Глобальный экспорт без `export default`: виджет грузится как classic script, не ESM.
 (window as any).BasjooWidget = BasjooWidget;
 
 /**
- * #40: `window.Basjoo` is the host page's handle — `setContext` pushes page
- * context, `init` mounts a widget by hand. Exposed as a plain object because
- * the IIFE bundle has no module exports.
+ * #40: `window.Basjoo` — API хоста: `setContext`, ручной `init`.
+ * Plain object: IIFE без module exports.
  *
- * #46 adds `identify`: the host page computes `hmac_sha256(secret, email)` on
- * its own server and hands `{ email, hash }` across. The secret never reaches
- * the browser, and the widget never computes the digest.
+ * #46: `identify` — hmac на сервере хоста, в браузер только `{ email, hash }`.
  */
 (window as any).Basjoo = {
   Widget: BasjooWidget,
   setContext: (context: { before?: string; after?: string } | null) => BasjooWidget.setContext(context),
   identify: (identity: VisitorIdentity | null | undefined) => {
-    // Remember it for a widget that has not mounted yet, then fan out to every
-    // live instance (a page may hold more than one widget).
+    // Запомнить для ещё не смонтированного виджета, затем fan-out
+    // во все live-инстансы (на странице может быть несколько виджетов).
     BasjooWidget.applyIdentity(identity)
   },
   init: (config: WidgetConfig) => {
@@ -4829,8 +4702,8 @@ function getAutoInitConfig(script: HTMLScriptElement): WidgetConfig | null {
     __basjooWidgetAutoInitScheduled?: boolean
   }
 
-  // #40: the server-rendered loader carries no `?agent_id=`, so it needs no
-  // script scan — the baked literal is the config and the widget starts itself.
+  // #40: server-rendered loader без `?agent_id=` — без
+  // сканирования script'ов: baked config, автозапуск.
   const embedConfig = readEmbedConfig()
   if (embedConfig && typeof embedConfig.agent_id === 'string' && embedConfig.agent_id) {
     if (globalWindow.__basjooWidgetAutoInitScheduled) {

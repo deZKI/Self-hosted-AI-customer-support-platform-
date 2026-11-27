@@ -129,8 +129,8 @@ function jsonResponse(payload: unknown, status = 200) {
 beforeEach(() => {
 	vi.clearAllMocks();
 	posts = [];
-	// Clone: the mock mutates rows to mirror the backend, so the module-level
-	// fixtures must never be shared across tests.
+	// Клон: мок мутирует строки to mirror the backend, so the module-level
+	// фикстуры нельзя шарить между тестами.
 	sessions = [activeSession, humanSession, resolvedSession, closedSession].map(
 		(row) => ({ ...row }),
 	);
@@ -145,7 +145,7 @@ beforeEach(() => {
 				const body = init?.body ? JSON.parse(String(init.body)) : null;
 				posts.push({ url, body });
 
-				// Mirror the backend: every action route echoes the session.
+				// Зеркалить backend: every action route echoes the session.
 				const match = url.match(/\/admin\/sessions\/([^/]+)\/(\w+)$/);
 				const target = sessions.find(
 					(item) => (item as { id: string }).id === match?.[1],
@@ -173,7 +173,7 @@ beforeEach(() => {
 
 			if (url.includes("/messages")) return jsonResponse(messages);
 
-			// Honour the `status=` filter so the list behaves like the real one.
+			// Учитывать фильтр `status=` so the list behaves like the real one.
 			const statusParam = new URL(url, "http://localhost").searchParams.get("status");
 			const items = statusParam
 				? sessions.filter(

@@ -3,13 +3,10 @@ import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 
 /**
- * Catch-all page for a URL that matches no route.
+ * Страница для URL без маршрута.
  *
- * Before this view existed an unknown path mounted nothing at all: the SPA
- * shell rendered an empty `<body>`, so a typo or a stale bookmark looked like a
- * crash. It is deliberately layout-free — the same component is mounted inside
- * the auth layout group and inside the authed `DashboardLayout` group, so it
- * only owns the page surface and the way back.
+ * Раньше неизвестный путь давал пустую SPA. Без собственного layout — один
+ * компонент и в auth-, и в dashboard-группе.
  */
 export default function NotFound(): ReactElement {
 	const { t } = useTranslation("common");

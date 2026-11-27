@@ -1,20 +1,8 @@
-"""A provider 401 shows the upstream message in the row, not the generic fallback.
+"""401 провайдера — upstream в строке, не generic.
 
-The acceptance sentence is "A provider 401 shows the upstream message in the row,
-not the generic fallback". This test therefore asserts on the two real artefacts
-the browser consumes:
-
-* the JSON payload of ``GET /api/v1/knowledge-bases/{id}/files:list``, and
-* the rendered file row in ``FileUploadManagement``.
-
-The generic localized sentence is allowed only as a *fallback*. It must be
-absent whenever an upstream cause was recorded, which is what a per-test grep of
-the rendered DOM proves.
-
-Nothing here fakes the processor: the real ``KbDocumentProcessor.process_document``
-runs against a real ``411/401`` embedding response, so the stored
-``kb_documents.error_message`` is the string the provider produced.
+Assert на `files:list` JSON и UI row; реальный `process_document` + 401.
 """
+
 
 from unittest.mock import AsyncMock
 
@@ -59,7 +47,7 @@ def failing_embedding_provider(monkeypatch):
     monkeypatch.setattr(
         DocumentParser, "embed_texts", fake_embed_texts, raising=True
     )
-    # The parser must still produce chunks: only the provider fails.
+    # Парсер всё равно режет на чанки: падает только провайдер.
     monkeypatch.setattr(
         document_parser_module,
         "EMBED_BATCH_SIZE",
@@ -113,7 +101,7 @@ async def test_failed_row_payload_carries_the_upstream_401(
 
     doc_id = await _run_real_ingest(bound_kb_id, workspace_id, "provider-401.txt")
 
-    # The stored column really holds the upstream cause (not the generic text).
+    # В колонке реальная upstream-причина (не generic-текст).
     async with database.AsyncSessionLocal() as session:
         doc = await session.get(KbDocument, doc_id)
         assert doc.status == "error"
@@ -172,7 +160,7 @@ async def test_row_with_no_recorded_cause_falls_back_generically(
         "with no stored cause there is nothing upstream to show; the UI must "
         "then use `error_message` / the localized fallback"
     )
-    # The pre-existing localized field keeps working for readers of the old key.
+    # Старое локализованное поле работает для читателей старого ключа.
     assert row["error_message"], "the localized sentence must still be present"
 
 def test_file_row_renders_upstream_cause_and_not_the_generic_fallback():
@@ -200,7 +188,7 @@ def test_file_row_renders_upstream_cause_and_not_the_generic_fallback():
     assert 'translate: "no"' in source, (
         "the upstream cause is provider text: it must not be fed through i18n"
     )
-    # The generic key must render only after the upstream cause, i.e. as a
+    # Generic-ключ только после upstream-причины, т.е. как
     # fallback for a row that recorded nothing.
     detail_index = source.index("file.error_detail")
     message_index = source.index("file.error_message")

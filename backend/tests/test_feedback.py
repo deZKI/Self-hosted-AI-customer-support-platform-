@@ -1,13 +1,11 @@
 """#41 — thumbs feedback: persisted per answer, toggled, clearable.
 
-The storage decision follows the spine: the vote lives in
-`chat_messages.rating` (-1 / 0 / +1) on the **visitor's** turn, i.e. in the
-transcript's own context next to the answer it judges. Zero means "no vote", so
-the second click clears rather than accumulating — which is the acceptance
-contract's "toggle".
+Решение о хранении: голос в `chat_messages.rating` (-1/0/+1) на **ходу посетителя**,
+в контексте транскрипта рядом с оцениваемым ответом. Ноль — «нет голоса»,
+второй клик снимает голос (toggle по контракту).
 
-Every test asserts the database row, not just the response, because a route that
-returns the right JSON and writes nothing would pass a response-only test.
+Каждый тест проверяет строку в БД, не только ответ: маршрут с верным JSON без записи
+прошёл бы response-only тест.
 """
 
 import pytest
@@ -28,7 +26,7 @@ async def _agent_id() -> str:
         return agent.id
 
 async def _conversation(agent_id: str, visitor_id: str = "visitor-fb"):
-    """Return `(public_session_id, assistant_message_id)` from a real turn."""
+    """Вернуть `(public_session_id, assistant_message_id)` из реального хода."""
     from httpx import ASGITransport, AsyncClient
 
     from app.main import app
@@ -57,7 +55,7 @@ async def _conversation(agent_id: str, visitor_id: str = "visitor-fb"):
     return public_id, assistant[0]["id"]
 
 async def _rating_of(assistant_message_id: int):
-    """The stored rating on the visitor turn that answer replied to."""
+    """Сохранённый рейтинг на ходе посетителя, на который отвечали."""
     from app.modules.chat.models import ChatMessage
 
     async with database.AsyncSessionLocal() as db:
@@ -116,7 +114,7 @@ async def test_thumbs_down_is_persisted(public_client):
 
 @pytest.mark.asyncio(loop_scope="function")
 async def test_second_click_clears_the_vote(public_client):
-    """The toggle: same thumb twice retracts to "no vote", stored as 0."""
+    """Toggle: тот же палец дважды → «нет голоса», в БД 0."""
     agent_id = await _agent_id()
     session_id, message_id = await _conversation(agent_id, "visitor-fb-toggle")
     params = {
@@ -140,7 +138,7 @@ async def test_second_click_clears_the_vote(public_client):
 
 @pytest.mark.asyncio(loop_scope="function")
 async def test_switching_from_up_to_down_overwrites(public_client):
-    """A vote is an assignment, never an accumulation."""
+    """Голос — присвоение, не накопление."""
     agent_id = await _agent_id()
     session_id, message_id = await _conversation(agent_id, "visitor-fb-switch")
     params = {
@@ -177,7 +175,7 @@ async def test_repeat_vote_is_idempotent(public_client):
 
 @pytest.mark.asyncio(loop_scope="function")
 async def test_messages_endpoint_returns_the_rating(public_client):
-    """A reload must render the vote the visitor cast."""
+    """Перезагрузка показывает голос посетителя."""
     agent_id = await _agent_id()
     session_id, message_id = await _conversation(agent_id, "visitor-fb-reload")
     await public_client.post(
@@ -196,13 +194,13 @@ async def test_messages_endpoint_returns_the_rating(public_client):
     )
     assert messages.status_code == 200, messages.text
     by_id = {m["id"]: m for m in messages.json()}
-    # The vote rides on the visitor's turn; the assistant row itself is unvoted.
+    # Голос на ходе посетителя; строка ассистента без голоса.
     assert by_id[message_id]["rating"] == 0
     assert any(m["rating"] == 1 for m in messages.json())
 
 @pytest.mark.asyncio(loop_scope="function")
 async def test_admin_session_view_returns_the_rating(public_client, client):
-    """The operator's session view shows the same persisted vote."""
+    """Вид сессии оператора показывает тот же сохранённый голос."""
     agent_id = await _agent_id()
     session_id, message_id = await _conversation(agent_id, "visitor-fb-admin")
     await public_client.post(
@@ -228,7 +226,7 @@ async def test_admin_session_view_returns_the_rating(public_client, client):
 
 @pytest.mark.asyncio(loop_scope="function")
 async def test_cannot_rate_another_visitors_session(public_client):
-    """Ownership is enforced like `/chat/messages`: a foreign id is a 404."""
+    """Владение как у `/chat/messages`: чужой id — 404."""
     agent_id = await _agent_id()
     session_id, message_id = await _conversation(agent_id, "owner-visitor")
 
@@ -261,7 +259,7 @@ async def test_unknown_message_is_404(public_client):
 
 @pytest.mark.asyncio(loop_scope="function")
 async def test_cannot_rate_a_visitor_message(public_client):
-    """Only an answer can be rated; a vote on a question would skew analytics."""
+    """Оценивать можно только ответ; голос за вопрос исказит аналитику."""
     from app.modules.chat.models import ChatMessage, ChatSession
 
     agent_id = await _agent_id()
@@ -306,7 +304,7 @@ async def test_invalid_value_is_422(public_client):
 
 @pytest.mark.asyncio(loop_scope="function")
 async def test_feedback_does_not_create_a_message(public_client):
-    """A vote annotates an existing turn; it is not a message of its own."""
+    """Голос помечает ход, это не отдельное сообщение."""
     from app.modules.chat.models import ChatMessage, ChatSession
 
     agent_id = await _agent_id()

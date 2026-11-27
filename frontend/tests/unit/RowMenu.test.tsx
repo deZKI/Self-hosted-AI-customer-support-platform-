@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * UI round 3 / R3 — the row menu must escape the list's clipping context.
+ * UI round 3 / R3 — меню строки must escape the list's clipping context.
  *
  * Measured root cause: `.list` and `.list-frame` both carry `overflow: hidden`
  * (they need it to keep the row hairlines inside the rounded corner), and the
@@ -12,7 +12,7 @@
  * panel must be a child of `document.body` and must NOT be a descendant of the
  * list or its frame. That assertion fails on the old inline implementation and
  * passes only with a portal. The geometry half is pinned separately on the pure
- * `computeMenuPosition` helper (jsdom has no layout engine, so pixel placement
+ * `computeMenuPosition` helper (У jsdom нет layout-движка, so pixel placement
  * can only be tested as math).
  */
 import React, { useState } from "react";

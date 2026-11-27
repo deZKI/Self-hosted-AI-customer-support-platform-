@@ -1,17 +1,8 @@
 // @vitest-environment jsdom
 /**
- * #72 — the lead inbox has a real route.
- *
- * The nav entry (`navigation.leads` → `/leads`) is useless unless `App.tsx`
- * mounts the view inside the authed DashboardLayout block, so the route entry
- * itself is asserted here: `/leads` renders `Leads` and nothing else, and it is
- * NOT reachable from the signed-out group.
- *
- * Every other view is replaced with a marker so this suite is about the route
- * table only (same technique as tests/unit/routes.test.tsx).
- *
- * `/leads` is the super_admin roll-up; `/agents/:agentId/leads` is the same view
- * inside agent scope (the follow-up that gives members a leads door).
+ * #72 — маршрут inbox лидов.
+ * `/leads` в DashboardLayout; не из signed-out. Остальные view — заглушки.
+ * `/agents/:agentId/leads` — тот же Leads в scope агента.
  */
 import type { ReactNode } from "react";
 import { render, screen } from "@testing-library/react";
@@ -90,7 +81,7 @@ describe("#72 /leads route", () => {
 
 		expect(screen.getByTestId("leads-view")).toBeInTheDocument();
 		expect(screen.getByTestId("location")).toHaveTextContent("/leads");
-		// The dashboard group, not the signed-out one.
+		// Группа dashboard, не signed-out.
 		expect(
 			screen.queryByText("layout:AuthLanguageSwitcher"),
 		).not.toBeInTheDocument();
@@ -110,7 +101,7 @@ describe("#72 /leads route", () => {
 
 		expect(screen.getByTestId("leads-view")).toBeInTheDocument();
 		expect(screen.getByTestId("location")).toHaveTextContent("/agents/agt_1/leads");
-		// Dashboard group, not the signed-out one.
+		// Группа dashboard, не signed-out.
 		expect(
 			screen.queryByText("layout:AuthLanguageSwitcher"),
 		).not.toBeInTheDocument();

@@ -1,22 +1,15 @@
-"""Operator reply macros (#74): the console's saved replies, one per workspace.
+"""Макросы ответов оператора (#74): сохранённые фразы workspace в консоли.
 
-A macro is a snippet an operator drops into the reply composer instead of
-retyping the same answer. It is **workspace-scoped, not agent-scoped** — the
-house-keeping answers serve every agent that workspace runs.
+Макрос — snippet в composer вместо повторного набора. **Scope workspace, не agent** —
+одни housekeeping-ответы на всех агентов workspace.
 
-Two rules this module must not break:
+Два правила модуля:
 
-* **No existence leak.** A macro owned by another workspace answers the exact
-  same 404 as an id that never existed, so an enumerable id cannot be used to
-  probe a neighbour's macros. Every read and write goes through ``_load_macro``,
-  which filters on the caller's workspace in the query itself.
-* **The caps are the schema's, not ours.** ``MacroCreateRequest`` /
-  ``MacroUpdateRequest`` (``api.v1.schemas``, frozen) carry
-  ``max_length=200`` / ``max_length=2500``, so an over-long name or body is a
-  FastAPI 422 before this file runs. Re-checking here would let the two drift
-  apart, so the only thing done on top is ``db.flush()`` instead of
-  ``db.commit()`` — a value that fits neither column surfaces as a 500-shaped
-  integrity error rather than a silently truncated row.
+* **Без утечки существования.** Чужой workspace → тот же 404, что и несуществующий id.
+  Все чтения/записи через ``_load_macro`` с фильтром workspace в запросе.
+* **Лимиты — в схеме API.** ``MacroCreateRequest`` / ``MacroUpdateRequest``
+  (``max_length=200`` / ``2500``) дают 422 до этого файла. Повторная проверка развела бы
+  контракты; здесь только ``db.flush()`` — слишком длинное значение → integrity, не silent truncate.
 """
 
 from __future__ import annotations
@@ -57,7 +50,7 @@ def serialize_macro(macro: ReplyMacro) -> MacroPayload:
 
 
 def _require_workspace(current_user: AdminUser) -> int:
-    """The caller's workspace, or 400 — a macro with no workspace is unmatchable."""
+    """Workspace вызывающего или 400 — макрос без workspace нельзя привязать."""
     workspace_id = getattr(current_user, "workspace_id", None)
     if not workspace_id:
         raise HTTPException(
@@ -70,10 +63,9 @@ def _require_workspace(current_user: AdminUser) -> int:
 async def _load_macro(
     db: AsyncSession, macro_id: str, current_user: AdminUser
 ) -> ReplyMacro:
-    """Load one macro *of this workspace*, or 404.
+    """Один макрос *этого workspace* или 404.
 
-    Foreign and missing are one branch on purpose: the response must not tell
-    the caller which of the two it hit.
+    Чужой и отсутствующий — одна ветка: ответ не раскрывает, что именно.
     """
     workspace_id = _require_workspace(current_user)
     macro = await db.scalar(
@@ -94,10 +86,9 @@ async def list_macros(
     current_user: AdminUser = Depends(require_chat_operator),
     db: AsyncSession = Depends(get_db),
 ):
-    """Every macro in the caller's workspace, alphabetical for the picker.
+    """Все макросы workspace вызывающего, по алфавиту для picker.
 
-    ``total`` is the length of that same scoped set, so the console's header
-    cannot disagree with the rows it is showing.
+    ``total`` — длина того же scoped-набора, заголовок консоли совпадает со строками.
     """
     workspace_id = _require_workspace(current_user)
     rows = (
@@ -122,7 +113,7 @@ async def create_macro(
     current_user: AdminUser = Depends(require_chat_operator),
     db: AsyncSession = Depends(get_db),
 ):
-    """Save one macro. ``created_by`` is the authenticated admin, never the body."""
+    """Сохранить макрос. ``created_by`` — аутентифицированный admin, не из body."""
     workspace_id = _require_workspace(current_user)
     macro = ReplyMacro(
         workspace_id=workspace_id,
@@ -144,16 +135,15 @@ async def update_macro(
     current_user: AdminUser = Depends(require_chat_operator),
     db: AsyncSession = Depends(get_db),
 ):
-    """Partial update: only the fields the console sent are written."""
+    """Частичное обновление: пишутся только поля из запроса консоли."""
     macro = await _load_macro(db, macro_id, current_user)
 
     if payload.name is not None:
         macro.name = payload.name
     if payload.body is not None:
         macro.body = payload.body
-    # `onupdate=func.now()` fires on any UPDATE, but it is a server default, so
-    # set it here too: the response is serialized from this same object and the
-    # console sorts its "recently edited" view on it.
+    # `onupdate=func.now()` на UPDATE, но server default — ставим и здесь для ответа
+    # и сортировки «недавно изменённые» в консоли.
     macro.updated_at = datetime.now(timezone.utc)
 
     await db.commit()
@@ -167,7 +157,7 @@ async def delete_macro(
     current_user: AdminUser = Depends(require_chat_operator),
     db: AsyncSession = Depends(get_db),
 ):
-    """Remove one macro. Same shape as the other admin delete routes."""
+    """Удалить макрос. Та же форма ответа, что у прочих admin DELETE."""
     macro = await _load_macro(db, macro_id, current_user)
     await db.delete(macro)
     await db.commit()

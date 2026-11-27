@@ -1,78 +1,63 @@
 /**
- * GENERATED FILE — DO NOT EDIT.
+ * ФАЙЛ ГЕНЕРИРУЕТСЯ — НЕ РЕДАКТИРОВАТЬ ВРУЧНУЮ.
  *
- * Source: `widget/src/theme.ts` (run `npm run sync-widget-theme` to refresh).
+ * Источник: `widget/src/theme.ts` (`npm run sync-widget-theme`).
  *
- * This is the widget's mirror of `frontend/src/index.css`, copied into
- * the SPA package because the SPA's dev container and production image do not
- * contain `widget/`. `backend/tests/test_widget_palette.py` asserts this file
- * is byte-identical to the source apart from this header, so the preview and
- * the shipped widget cannot drift.
+ * Зеркало `frontend/src/index.css` в SPA-пакете (в образе нет `widget/`).
+ * `backend/tests/test_widget_palette.py` требует совпадения с источником
+ * кроме этого заголовка — превью и виджет не расходятся.
  */
 
 /**
- * Widget design-token mirror (issue #48, spec contract C7).
+ * Зеркало design tokens виджета (#48, контракт C7).
  *
- * The admin console's design system lives in `frontend/src/index.css`
- * and is the single source of truth for colour, radius, spacing, elevation and
- * type. The widget is a separate npm package embedded on someone else's site,
- * so it cannot read that stylesheet at runtime — it mirrors the subset it
- * actually paints with, here, and `theme.test.ts` fails the build the moment a
- * mirrored value stops matching the console.
+ * DS консоли — `frontend/src/index.css`. Виджет на чужом сайте не читает CSS
+ * runtime — дублируем подмножество здесь; `theme.test.ts` валит сборку при расхождении.
  *
- * Rules for this file:
- *   - It is the ONLY place the widget may hold a colour / radius / shadow /
- *     type value. `BasjooWidget.tsx` references `theme.*` and nothing else.
- *   - Colour values are copied verbatim from the stylesheet as `hsl(...)`
- *     strings (never converted to hex) so the parity test can compare strings.
- *   - Spacing is the one deliberate exception: the console declares
- *     `--space-*` in `rem`, and `rem` inside the host page would resolve
- *     against the host's `html { font-size }` instead of ours. The mirror
- *     therefore ships the resolved px value (the 4px grid is identical) and
- *     the parity test compares resolved pixels, not the raw unit.
- *   - `elevationN` is the console's `--elevation-N` with its `var()`
- *     indirections expanded: the host page does not define `--color-shadow`,
- *     so a widget rule that shipped `var(--color-shadow)` would paint nothing.
+ * Правила:
+ *   - Единственное место цветов/радиусов/теней/типографики для виджета.
+ *   - `hsl(...)` копируются дословно (не в hex) для parity-теста.
+ *   - Spacing: в консоли `rem`, на host rem ≠ наш — отдаём px (сетка 4px).
+ *   - `elevationN`: `var()` развёрнуты — на host нет `--color-shadow`.
  *
- * No React, no DOM: this module is pure data so the parity test and the
- * settings preview can both consume it.
+ * Чистые данные: parity-тест и превью настроек.
  */
 
-/** The resolved palette / geometry / type stack for one theme. */
+/** Палитра, геометрия и типографика одной темы. */
 export interface WidgetTheme {
-  /* Surfaces — the console's three-step ramp */
+  /* Поверхности — трёхступенчатый ramp консоли */
   surface: string;
   surfaceRaised: string;
   surfaceSunken: string;
 
-  /* Text roles */
+  /* Роли текста */
   textPrimary: string;
   textSecondary: string;
   textMuted: string;
   textInverse: string;
 
-  /* Lines */
+  /* Линии */
   border: string;
   borderFocus: string;
 
-  /* Brand */
+  /* Бренд */
   accent: string;
-  /** The ink that sits ON an accent fill (console `.btn-primary`). */
+  /** Текст поверх accent-fill (`.btn-primary`). */
   accentContrast: string;
 
-  /* States */
+  /* Состояния */
   error: string;
   errorBg: string;
   success: string;
   successBg: string;
 
-  /* Radii — 6 / 10 / 14 / full */
+  /* Скругления — 6 / 10 / 14 / full */
   radiusSm: string;
   radiusMd: string;
   radiusLg: string;
   radiusFull: string;
 
-  /* Spacing — the 4px grid, resolved to px (see the header note) */
+  /* Отступы — сетка 4px в px (см. заголовок) */
   space1: string;
   space2: string;
   space3: string;
@@ -80,41 +65,39 @@ export interface WidgetTheme {
   space5: string;
   space6: string;
 
-  /* Shadows */
+  /* Тени */
   shadow1: string;
   shadow2: string;
   shadow3: string;
 
-  /* Type */
+  /* Типографика */
   fontDisplay: string;
   fontText: string;
 
-  /* Elevation — solid ring + warm shadow, `var()` expanded */
+  /* Elevation — кольцо + тёплая тень, `var()` развёрнуты */
   elevation1: string;
   elevation2: string;
   elevation3: string;
 
-  /* Leading */
+  /* Межстрочный интервал */
   leadingTight: string;
   leadingSnug: string;
   leadingNormal: string;
 }
 
 /**
- * The console accent — `--color-accent-primary` of the dark theme,
- * `hsl(48, 96%, 49%)`, the logo's yellow.
+ * Accent консоли — жёлтый логотип, `hsl(48, 96%, 49%)`.
  *
- * This is the single source for the widget's runtime fallback colour: when
- * `agent.widget_color` is null/empty the widget paints this, and it is the same
- * literal as `backend/constants.py: DEFAULT_WIDGET_COLOR` (spec contract C1).
+ * Fallback виджета при пустом `agent.widget_color`;
+ * тот же литерал, что `DEFAULT_WIDGET_COLOR` (контракт C1).
  */
 export const ACCENT = '#F9CA02';
 
-/** Alias of {@link ACCENT}, so the name used by the spec exists. */
+/** Псевдоним {@link ACCENT} — имя из спека. */
 export const DEFAULT_ACCENT = ACCENT;
 
 /* --------------------------------------------------------------------------
- * Geometry, spacing, type — theme independent (console `:root` block).
+ * Геометрия, отступы, тип — без привязки к теме (`:root`).
  * ------------------------------------------------------------------------ */
 
 const RADIUS_SM = '6px';
@@ -139,7 +122,7 @@ const FONT_TEXT =
   "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif";
 
 /* --------------------------------------------------------------------------
- * Dark — `:root, :root[data-theme='dark']`
+ * Тёмная — `:root, :root[data-theme='dark']`
  * ------------------------------------------------------------------------ */
 
 const DARK: WidgetTheme = {
@@ -150,7 +133,7 @@ const DARK: WidgetTheme = {
   textPrimary: 'hsl(40, 20%, 96%)',
   textSecondary: 'hsl(40, 10%, 76%)',
   textMuted: 'hsl(40, 8%, 63%)',
-  // Warm near-black: the ink that sits ON the yellow fill (`.btn-primary`).
+  // Тёплый near-black поверх жёлтой заливки (`.btn-primary`).
   textInverse: 'hsl(40, 30%, 8%)',
 
   border: 'hsl(35, 12%, 46%)',
@@ -195,7 +178,7 @@ const DARK: WidgetTheme = {
 };
 
 /* --------------------------------------------------------------------------
- * Light — `:root[data-theme='light']`
+ * Светлая — `:root[data-theme='light']`
  * ------------------------------------------------------------------------ */
 
 const LIGHT: WidgetTheme = {
@@ -211,8 +194,7 @@ const LIGHT: WidgetTheme = {
   border: 'hsl(35, 12%, 46%)',
   borderFocus: 'hsl(38, 92%, 26%)',
 
-  // The console deepens the accent to 26% on light so the yellow still clears
-  // 4.5:1 as an ink; as a fill it carries white ink.
+  // На светлой accent 26% — контраст 4.5:1; заливка с белым текстом.
   accent: 'hsl(38, 92%, 26%)',
   accentContrast: 'hsl(0, 0%, 100%)',
 
@@ -251,13 +233,13 @@ const LIGHT: WidgetTheme = {
   leadingNormal: LEADING_NORMAL,
 };
 
-/** Both resolved palettes. */
+/** Обе палитры. */
 export const THEMES: { light: WidgetTheme; dark: WidgetTheme } = {
   light: LIGHT,
   dark: DARK,
 };
 
-/** The palette for one theme. */
+/** Палитра одной темы. */
 export function resolveTheme(prefersDark: boolean): WidgetTheme {
   return prefersDark ? THEMES.dark : THEMES.light;
 }

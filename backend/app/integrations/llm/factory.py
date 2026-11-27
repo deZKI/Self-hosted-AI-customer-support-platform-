@@ -1,4 +1,4 @@
-"""LLM provider factory — selects adapter from validated LLMConfig."""
+"""Фабрика LLM-провайдеров — адаптер из валидированного LLMConfig."""
 
 from __future__ import annotations
 
@@ -59,7 +59,7 @@ def llm_config_from_agent(
     folder_id: Optional[str] = None,
     timeout: Optional[int] = None,
 ) -> LLMConfig:
-    """Build LLMConfig from an Agent-like object without mutating it."""
+    """Собрать LLMConfig из Agent-подобного объекта без мутации."""
     resolved_api_key = api_key if api_key is not None else getattr(agent, "api_key", None)
     resolved_api_base = api_base if api_base is not None else getattr(agent, "api_base", None)
     resolved_model = model if model is not None else getattr(agent, "model", None)
@@ -102,7 +102,7 @@ def llm_config_from_agent(
 
 
 def create_llm(config: LLMConfig, *, use_mock: bool = False) -> BaseLLMService:
-    """Create a provider adapter from validated configuration."""
+    """Создать адаптер провайдера из валидированной конфигурации."""
     if use_mock:
         logger.warning("Явно запрошен Mock LLM (только тесты/демо)")
         return MockProvider(model=config.model or "mock-model")
@@ -181,7 +181,7 @@ def get_llm_service(
     provider_type: Optional[str] = None,
     folder_id: Optional[str] = None,
 ) -> BaseLLMService:
-    """Compatibility factory used by chat/agents routers.
+    """Фабрика совместимости для роутеров chat/agents.
 
     Raises ValueError("api_key required") when production path lacks a key,
     matching the historical contract relied on by tests.

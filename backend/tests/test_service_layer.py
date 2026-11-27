@@ -1,6 +1,6 @@
 """
-Service Layer Tests
-This suite tests core service layer functionality
+Тесты сервисного слоя
+Проверка основной функциональности сервисов
 """
 
 import pytest
@@ -10,15 +10,15 @@ from app.integrations.crawler.scraper import URLScraper
 
 
 class TestSchedulerService:
-    """Test scheduler service functionality"""
-# Auth service tests are covered in test_auth_service.py
-# Skipping here to avoid conflicts
+    """Тест функциональности scheduler"""
+# Тесты auth service — в test_auth_service.py
+# Пропуск здесь, чтобы не конфликтовать
 
 
 class TestScraperService:
-    """Test scraper service functionality"""
+    """Тест функциональности scraper"""
 class TestURLCrawlerRegression:
-    """Regression tests for URL scraper and crawler bugs"""
+    """Регрессии багов URL scraper и crawler"""
 
     @pytest.mark.asyncio
     async def test_fetch_direct_accepts_short_non_empty_content(self, monkeypatch):
@@ -95,25 +95,25 @@ class TestURLCrawlerRegression:
 
 
 class TestDatabaseOperations:
-    """Test database operations and data integrity"""
+    """Операции БД и целостность данных"""
 
     @pytest.mark.asyncio
     async def test_foreign_key_constraints(self, client):
-        """Test foreign key constraints are enforced"""
+        """Проверка срабатывания ограничений FK"""
         response = await client.get("/api/v1/agent:default")
         agent_id = response.json()["id"]
 
-        # Create a chat session
+        # Создать чат-сессию
         response = await client.post(
             "/api/v1/chat",
             json={"agent_id": agent_id, "message": "Test message"},
         )
         assert response.status_code == 200
 
-        # Try to delete agent (should fail due to foreign key constraints)
-        # Note: We don't have a delete agent endpoint, so this is theoretical
-        # The constraint is defined in models.py
+        # Попытка удалить агента (должна упасть из-за FK)
+        # Примечание: эндпоинта удаления агента нет, это теоретический кейс
+        # Ограничение задано в models.py
 
 
 class TestErrorHandling:
-    """Test error handling in various scenarios"""
+    """Обработка ошибок в разных сценариях"""

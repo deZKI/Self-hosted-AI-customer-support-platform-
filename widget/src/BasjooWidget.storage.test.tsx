@@ -1,14 +1,12 @@
 /**
- * Storage fallback tests for BasjooWidget
- * Ensures widget renders even when localStorage access is denied (cross-origin, sandboxed, opaque-origin contexts)
+ * Fallback при недоступном localStorage (sandbox, opaque origin): виджет всё равно рендерится.
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
-// Import the widget to register it on window
 import './BasjooWidget';
 
-// Helper to create a throwing localStorage mock
+// localStorage, бросающий при любом обращении
 function createThrowingMock(): Storage {
   const error = new Error("Failed to read the 'localStorage' property from 'Window': Access is denied for this document.");
   return {
@@ -21,7 +19,7 @@ function createThrowingMock(): Storage {
   } as unknown as Storage;
 }
 
-// Helper to create a working localStorage mock backed by Map
+// Рабочий mock localStorage на Map
 function createWorkingMock(): { mock: Storage; store: Map<string, string> } {
   const store = new Map<string, string>();
   return {
@@ -41,22 +39,22 @@ describe('BasjooWidget storage fallback', () => {
   let originalLocalStorage: Storage;
 
   beforeEach(() => {
-    // Create minimal DOM structure
+    // Минимальный DOM
     document.documentElement.innerHTML = '<html><head></head><body></body></html>';
 
-    // Store original localStorage
+    // Сохраняем оригинальный localStorage
     originalLocalStorage = window.localStorage;
   });
 
   afterEach(() => {
-    // Restore original localStorage
+    // Восстанавливаем localStorage
     Object.defineProperty(window, 'localStorage', {
       value: originalLocalStorage,
       writable: true,
       configurable: true,
     });
 
-    // Clean up any widget containers
+    // Убираем контейнеры виджета
     const containers = document.querySelectorAll('#basjoo-widget-container');
     containers.forEach((el) => el.remove());
     const styles = document.querySelectorAll('#basjoo-widget-styles');
@@ -93,11 +91,11 @@ describe('BasjooWidget storage fallback', () => {
 
     await widget.init();
 
-    // Verify widget container exists
+    // Контейнер создан
     const container = document.getElementById('basjoo-widget-container');
     expect(container).toBeTruthy();
 
-    // Verify widget button exists
+    // Кнопка лаунчера создана
     const button = document.getElementById('basjoo-widget-button');
     expect(button).toBeTruthy();
   });
@@ -116,18 +114,18 @@ describe('BasjooWidget storage fallback', () => {
 
     await widget.init();
 
-    // Check that visitor_id was stored
+    // visitor_id записан
     expect(store.has('basjoo_visitor_id')).toBe(true);
     const visitorId = store.get('basjoo_visitor_id');
     expect(visitorId).toBeTruthy();
     expect(typeof visitorId).toBe('string');
     expect(visitorId!.startsWith('visitor_')).toBe(true);
 
-    // Create another widget instance - should use same visitor_id
+    // Второй инстанс — тот же visitor_id
     const widget2 = new BasjooWidget({ agentId: 'test-agent', apiBase: 'http://localhost:8000' });
     await widget2.init();
 
-    // Both widgets should have the same visitor ID
+    // Один visitor_id на оба инстанса
     const visitorId2 = store.get('basjoo_visitor_id');
     expect(visitorId2).toBe(visitorId);
   });
@@ -143,13 +141,13 @@ describe('BasjooWidget storage fallback', () => {
 
     const BasjooWidget = (window as any).BasjooWidget;
 
-    // Pre-set a session ID
+    // session_id заранее в storage
     store.set('basjoo_session_test-agent', 'session_12345');
 
     const widget = new BasjooWidget({ agentId: 'test-agent', apiBase: 'http://localhost:8000' });
     await widget.init();
 
-    // Session should be loaded from storage
+    // session подхватывается из storage
     expect(store.get('basjoo_session_test-agent')).toBe('session_12345');
   });
 });
