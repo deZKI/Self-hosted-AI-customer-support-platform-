@@ -6,6 +6,7 @@ import logging
 import os
 
 from config import settings
+import database
 from database import init_db
 from api.endpoints import auth
 from api.v1 import analytics_endpoints as v1_analytics_endpoints
@@ -126,6 +127,7 @@ async def lifespan(app: FastAPI):
         # 关闭 Redis 连接
         logger.info("关闭 Redis 连接...")
         await close_redis()
+        await database.engine.dispose()
 
     logger.info("应用关闭")
 

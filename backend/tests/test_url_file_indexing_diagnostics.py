@@ -73,7 +73,7 @@ async def test_url_list_exposes_indexing_error_when_fetch_succeeds_but_processin
         doc = KbDocument(
             id=str(uuid.uuid4()),
             kb_id=kb_id,
-            tenant_id=tenant_id,
+            tenant_id=None,
             filename="url_content.txt",
             file_size=100,
             status="error",

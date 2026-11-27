@@ -1,12 +1,15 @@
+import asyncio
 import os
 import socket
 from pathlib import Path
+from urllib.parse import quote_plus
 from uuid import uuid4
 
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import select
+from sqlalchemy import select, text
+from sqlalchemy.engine.url import make_url
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 TEST_DB_DIR = BACKEND_DIR / ".pytest_dbs"
@@ -14,6 +17,128 @@ TEST_UPLOAD_DIR = BACKEND_DIR / ".pytest_uploads"
 
 os.environ["BASJOO_TEST_MODE"] = "1"
 os.environ["KB_UPLOAD_ROOT"] = str(TEST_UPLOAD_DIR)
+
+
+def _assert_test_database(url: str) -> str:
+    name = make_url(url).database or ""
+    if not name.endswith("_test"):
+        raise RuntimeError(
+            f"Refusing to run tests against database {name!r}. "
+            "The database name must end with _test."
+        )
+    return url
+
+
+def _test_database_url() -> str:
+    explicit = os.environ.get("TEST_DATABASE_URL", "").strip()
+    if explicit:
+        return _assert_test_database(explicit)
+    user = os.environ.get("POSTGRES_USER", "basjoo")
+    password = os.environ.get("POSTGRES_PASSWORD", "") or "missing-test-password"
+    host = os.environ.get("POSTGRES_HOST", "127.0.0.1")
+    port = os.environ.get("POSTGRES_PORT", "5432")
+    # POSTGRES_DB is the application database. Tests never use that name.
+    url = (
+        f"postgresql+asyncpg://{quote_plus(user)}:{quote_plus(password)}"
+        f"@{host}:{port}/basjoo_test"
+    )
+    return _assert_test_database(url)
+
+
+os.environ["DATABASE_URL"] = _test_database_url()
+
+
+def _with_database(url: str, database: str) -> str:
+    return _assert_test_database(
+        make_url(url).set(database=database).render_as_string(hide_password=False)
+    )
+
+
+async def _ensure_database(url: str) -> None:
+    import asyncpg
+
+    parsed = make_url(url)
+    name = parsed.database or ""
+    _assert_test_database(url)
+    connection = await asyncpg.connect(
+        user=parsed.username,
+        password=parsed.password,
+        host=parsed.host,
+        port=parsed.port or 5432,
+        database="postgres",
+    )
+    try:
+        exists = await connection.fetchval(
+            "SELECT 1 FROM pg_database WHERE datname = $1", name
+        )
+        if not exists:
+            await connection.execute(f'CREATE DATABASE "{name}"')
+    finally:
+        await connection.close()
+
+
+def _run_alembic(url: str, action: str, revision: str = "head") -> None:
+    from alembic import command
+    from alembic.config import Config
+
+    previous = os.environ.get("DATABASE_URL")
+    os.environ["DATABASE_URL"] = url
+    try:
+        config = Config(str(BACKEND_DIR / "alembic.ini"))
+        config.set_main_option("script_location", str(BACKEND_DIR / "alembic"))
+        if action == "upgrade":
+            command.upgrade(config, revision)
+        elif action == "downgrade":
+            command.downgrade(config, revision)
+        elif action == "check":
+            command.check(config)
+        else:
+            raise RuntimeError(f"Unknown alembic action {action}")
+    finally:
+        if previous is None:
+            os.environ.pop("DATABASE_URL", None)
+        else:
+            os.environ["DATABASE_URL"] = previous
+
+
+@pytest.fixture(scope="session")
+def postgres_schema():
+    """Create the test databases and apply Alembic once. Does not touch any other database."""
+    test_url = os.environ["DATABASE_URL"]
+    alembic_url = _with_database(test_url, "basjoo_alembic_test")
+    asyncio.run(_ensure_database(test_url))
+    asyncio.run(_ensure_database(alembic_url))
+    _run_alembic(test_url, "upgrade", "head")
+    return alembic_url
+
+
+async def reset_test_tables() -> None:
+    import models  # noqa: F401
+
+    names = [table.name for table in database.Base.metadata.sorted_tables]
+    quoted = ", ".join(f'"{name}"' for name in names)
+    async with database.engine.begin() as connection:
+        await connection.execute(
+            text(f"TRUNCATE TABLE {quoted} RESTART IDENTITY CASCADE")
+        )
+
+
+def pytest_collection_modifyitems(config, items):
+    database_fixtures = {
+        "setup_test_db",
+        "client",
+        "public_client",
+        "default_agent_id",
+        "bound_kb_id",
+        "unbound_kb_id",
+        "support_client",
+        "readonly_client",
+        "clean_workspace",
+        "postgres_schema",
+    }
+    for item in items:
+        if "database" in item.keywords or database_fixtures.intersection(item.fixturenames):
+            item.add_marker(pytest.mark.database)
 
 
 def _host_resolves(host: str) -> bool:
@@ -177,10 +302,9 @@ def make_test_kb(
     )
 
 @pytest_asyncio.fixture(loop_scope="function")
-async def setup_test_db(prepare_test_db_dir):
-    db_path = TEST_DB_DIR / f"test_{uuid4().hex}.db"
-    os.environ["DATABASE_URL"] = f"sqlite:///{db_path}"
+async def setup_test_db(prepare_test_db_dir, postgres_schema):
     await configure_database(os.environ["DATABASE_URL"])
+    await reset_test_tables()
     await init_db()
 
     async with database.AsyncSessionLocal() as session:

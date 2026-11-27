@@ -1,3 +1,5 @@
+import os
+
 from sqlalchemy.ext.asyncio import (
     create_async_engine,
     AsyncSession,
@@ -5,7 +7,6 @@ from sqlalchemy.ext.asyncio import (
 )
 from sqlalchemy.orm import declarative_base
 from sqlalchemy.pool import NullPool
-from sqlalchemy import event
 
 from config import (
     settings,
@@ -15,31 +16,34 @@ from config import (
 from core.encryption import encrypt_api_key
 
 
-def _to_async_database_url(database_url: str) -> str:
-    if database_url.startswith("sqlite:///"):
-        return database_url.replace("sqlite:///", "sqlite+aiosqlite:///")
-    return database_url
+def _require_async_postgres_url(database_url: str) -> str:
+    if database_url.startswith("postgresql+asyncpg://"):
+        return database_url
+    raise RuntimeError(
+        "PostgreSQL is required. Set DATABASE_URL=postgresql+asyncpg://user:password@host:5432/database "
+        "or POSTGRES_USER, POSTGRES_PASSWORD and POSTGRES_DB."
+    )
 
 
 def _create_engine(database_url: str):
-    async_database_url = _to_async_database_url(database_url)
-    engine = create_async_engine(
-        async_database_url,
+    url = _require_async_postgres_url(database_url)
+    # Tests open many short sessions, including a 100-way concurrent chat.
+    # A small queue would reject the overflow. The application keeps a real pool.
+    if os.getenv("BASJOO_TEST_MODE") == "1":
+        return create_async_engine(
+            url,
+            echo=False,
+            pool_pre_ping=True,
+            poolclass=NullPool,
+        )
+    return create_async_engine(
+        url,
         echo=False,
         pool_pre_ping=True,
-        poolclass=NullPool,
-        connect_args={"check_same_thread": False},
+        pool_size=settings.db_pool_size,
+        max_overflow=settings.db_max_overflow,
+        pool_timeout=settings.db_pool_timeout,
     )
-
-    @event.listens_for(engine.sync_engine, "connect")
-    def set_sqlite_pragma(dbapi_conn, connection_record):
-        cursor = dbapi_conn.cursor()
-        cursor.execute("PRAGMA journal_mode=WAL")
-        cursor.execute("PRAGMA synchronous=NORMAL")
-        cursor.execute("PRAGMA busy_timeout=30000")  # 30 second timeout
-        cursor.close()
-
-    return engine
 
 
 def _create_sessionmaker(engine):
@@ -52,7 +56,7 @@ def _create_sessionmaker(engine):
     )
 
 
-database_url = settings.database_url
+database_url = _require_async_postgres_url(settings.database_url)
 engine = _create_engine(database_url)
 AsyncSessionLocal = _create_sessionmaker(engine)
 
@@ -83,8 +87,8 @@ def _build_default_agent(workspace_id: int):
 async def configure_database(new_database_url: str):
     global database_url, engine, AsyncSessionLocal
     await engine.dispose()
-    database_url = new_database_url
-    engine = _create_engine(new_database_url)
+    database_url = _require_async_postgres_url(new_database_url)
+    engine = _create_engine(database_url)
     AsyncSessionLocal = _create_sessionmaker(engine)
 
 
@@ -103,29 +107,11 @@ async def get_db():
 
 
 async def init_db():
-    # Run idempotent startup migrations BEFORE create_all so columns exist
-    # before SQLAlchemy introspects the database.
-    from sqlite_migrations import run_sqlite_migrations
+    """Insert the default workspace when it is missing.
 
-    run_sqlite_migrations(settings.database_url)
-
-    async with engine.begin() as conn:
-        # Importing the models registers their tables. The names are unused here.
-        from models import (  # noqa: F401
-            Workspace,
-            Agent,
-            WorkspaceQuota,
-            AgentMember,
-            Tenant,
-            KnowledgeBase,
-            KbDocument,
-            KbChunk,
-            IndexJob,
-            AdminUser,
-        )
-
-        await conn.run_sync(Base.metadata.create_all)
-
+    Schema changes belong to Alembic and run before the process starts.
+    This function does not create or alter tables.
+    """
     async with AsyncSessionLocal() as session:
         from sqlalchemy import select
         from models import Workspace, Agent, WorkspaceQuota

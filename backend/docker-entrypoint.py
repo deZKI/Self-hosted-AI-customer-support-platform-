@@ -172,19 +172,6 @@ def validate_secret_key():
         print("REQUIRE_SECRET_KEY is enabled and a valid SECRET_KEY is available")
 
 
-def migrate_sqlite_schema():
-    """Apply lightweight SQLite migrations for newly added columns and indexes."""
-    from sqlite_migrations import run_sqlite_migrations
-
-    database_url = os.environ.get("DATABASE_URL", "")
-    try:
-        run_sqlite_migrations(database_url)
-        print("SQLite migration check completed")
-    except Exception as e:
-        print(f"SQLite migration failed: {e}")
-        sys.exit(1)
-
-
 def drop_privileges(uid, gid):
     """Drop privileges to specified user."""
     if uid is None or gid is None:
@@ -217,8 +204,6 @@ def main():
     ensure_secret_key()
     validate_secret_key()
     check_encryption_key()
-
-    migrate_sqlite_schema()
 
     cmd = sys.argv[1:]
     if not cmd:

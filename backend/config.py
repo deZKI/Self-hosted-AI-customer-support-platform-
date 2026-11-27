@@ -4,6 +4,7 @@ import stat
 import uuid
 from functools import lru_cache
 from pathlib import Path
+from urllib.parse import quote_plus
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -101,6 +102,31 @@ def _generate_and_save_agent_id(agent_id_file: str) -> str:
     return agent_id
 
 
+def resolve_database_url(
+    *,
+    database_url: str,
+    user: str,
+    password: str,
+    host: str,
+    port: int,
+    database: str,
+) -> str:
+    """Prefer DATABASE_URL. Otherwise encode POSTGRES_* so a password can contain reserved characters."""
+    explicit = (database_url or "").strip()
+    if explicit:
+        if explicit.startswith("sqlite"):
+            raise ValueError(
+                "SQLite is not supported. Set DATABASE_URL=postgresql+asyncpg://user:password@host:5432/database"
+            )
+        return explicit
+    if not (user and password and database):
+        return ""
+    return (
+        f"postgresql+asyncpg://{quote_plus(user)}:{quote_plus(password)}"
+        f"@{host or '127.0.0.1'}:{port}/{quote_plus(database)}"
+    )
+
+
 class Settings(BaseSettings):
     """应用配置"""
 
@@ -132,8 +158,16 @@ class Settings(BaseSettings):
     scraping_workspace_concurrency: int = 6
     scraping_fallback_to_cloud: bool = False
 
-    # 数据库 - SQLite (轻量级MVP方案)
-    database_url: str = "sqlite:///./data/basjoo.db"
+    # PostgreSQL. DATABASE_URL wins. Otherwise the URL is built from POSTGRES_*.
+    database_url: str = ""
+    postgres_user: str = ""
+    postgres_password: str = ""
+    postgres_host: str = "127.0.0.1"
+    postgres_port: int = 5432
+    postgres_db: str = ""
+    db_pool_size: int = 5
+    db_max_overflow: int = 10
+    db_pool_timeout: int = 30
 
     # Redis 配置
     redis_url: str = "redis://redis:6379/0"
@@ -272,6 +306,18 @@ class Settings(BaseSettings):
                 resolved_agent_id = _generate_and_save_agent_id(agent_id_file)
 
         object.__setattr__(self, "default_agent_id", resolved_agent_id)
+        object.__setattr__(
+            self,
+            "database_url",
+            resolve_database_url(
+                database_url=self.database_url,
+                user=self.postgres_user,
+                password=self.postgres_password,
+                host=self.postgres_host,
+                port=self.postgres_port,
+                database=self.postgres_db,
+            ),
+        )
 
     @property
     def trusted_proxy_ips_list(self) -> list[str]:

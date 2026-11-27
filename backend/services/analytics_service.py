@@ -33,7 +33,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any, Iterable, Optional, Sequence
 
-from sqlalchemy import func, select
+from sqlalchemy import Integer, cast, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from models import ChatMessage, ChatSession, Lead
@@ -418,8 +418,8 @@ async def daily_series(
             select(
                 day(ChatMessage.created_at),
                 func.count(ChatMessage.id),
-                func.sum(ChatMessage.is_unanswered.is_(True)),
-                func.sum(ChatMessage.rating == -1),
+                func.sum(cast(ChatMessage.is_unanswered.is_(True), Integer)),
+                func.sum(cast(ChatMessage.rating == -1, Integer)),
                 func.avg(ChatMessage.confidence),
             )
             .select_from(ChatMessage)
@@ -561,14 +561,14 @@ async def top_unanswered(
         .correlate(assistant)
         .scalar_subquery()
     )
-    key = normalized_question_sql(func.trim(prior_question))
-    grouped = (
+    # Compute the previous visitor message before grouping. PostgreSQL rejects a
+    # correlated subquery inside GROUP BY when it reads an ungrouped outer column.
+    # SQLite accepted that query. The CTE keeps the same key and the same counts.
+    rows = (
         select(
-            func.coalesce(key, "").label("question_key"),
-            func.count(assistant.id).label("occurrences"),
-            func.max(assistant.id).label("message_id"),
-            func.max(assistant.created_at).label("last_seen"),
-            func.max(prior_question).label("sample_question"),
+            assistant.id.label("message_id"),
+            assistant.created_at.label("created_at"),
+            prior_question.label("prior_question"),
         )
         .select_from(assistant)
         .join(ChatSession, ChatSession.id == assistant.session_id)
@@ -579,8 +579,21 @@ async def top_unanswered(
             assistant.created_at >= start,
             assistant.created_at < end,
         )
-        .group_by(func.coalesce(key, ""))
-        .order_by(func.count(assistant.id).desc(), func.max(assistant.id).desc())
+        .cte("unanswered_questions")
+    )
+    key = func.coalesce(
+        normalized_question_sql(func.trim(rows.c.prior_question)), ""
+    )
+    grouped = (
+        select(
+            key.label("question_key"),
+            func.count(rows.c.message_id).label("occurrences"),
+            func.max(rows.c.message_id).label("message_id"),
+            func.max(rows.c.created_at).label("last_seen"),
+            func.max(rows.c.prior_question).label("sample_question"),
+        )
+        .group_by(key)
+        .order_by(func.count(rows.c.message_id).desc(), func.max(rows.c.message_id).desc())
         .limit(limit)
     )
     return [

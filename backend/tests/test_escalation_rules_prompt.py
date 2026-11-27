@@ -56,16 +56,13 @@ async def _set_agent_raw_sql(agent_id: str, escalation_rules: str) -> None:
     """Write a legacy `escalation_rules` value straight into the table.
 
     Raw SQL on purpose: the ORM model no longer has the column, so only a
-    hand-written statement (the shape an old database file is in) can produce
-    the legacy state. On a database created by the current `create_all` the
-    column is already gone, so the legacy shape is rebuilt first — the same
-    state a pre-#64 file is in after the upgrade's `ALTER TABLE ADD COLUMN`
-    predecessors but before the drop step.
+    hand-written statement can reproduce a pre-#64 row. Alembic does not
+    create `escalation_rules`, so the column is added for this write.
     """
     async with database.AsyncSessionLocal() as db:
         await db.execute(
             text(
-                "ALTER TABLE agents ADD COLUMN escalation_rules TEXT"
+                "ALTER TABLE agents ADD COLUMN IF NOT EXISTS escalation_rules TEXT"
             )
         )
         await db.execute(
@@ -108,22 +105,30 @@ async def test_a_legacy_escalation_rules_value_produces_no_header(
     the procedures block."""
     await _seed_procedure(client, default_agent_id)
     await _set_agent_raw_sql(default_agent_id, LEGACY_RULES)
+    try:
+        result = await _prepare(default_agent_id, "sess_escalation_absent", "我要退款。")
+        system_content = result["messages"][0]["content"]
 
-    result = await _prepare(default_agent_id, "sess_escalation_absent", "我要退款。")
-    system_content = result["messages"][0]["content"]
+        assert "升级规则" not in system_content, system_content
+        assert "请主动建议转人工" not in system_content, system_content
+        assert LEGACY_RULES not in system_content, system_content
 
-    assert "升级规则" not in system_content, system_content
-    assert "请主动建议转人工" not in system_content, system_content
-    assert LEGACY_RULES not in system_content, system_content
-
-    procedure_marker = "当前流程「退款流程」"
-    assert procedure_marker in system_content, "the procedure block is present"
-    # The prompt ends at the procedures block: its last line is the procedure's
-    # last step, and NOTHING follows (#64 removed the layer that used to).
-    last_line = system_content.rstrip().splitlines()[-1]
-    assert last_line == f"2. {TWO_STEPS[-1]['text']}", (
-        f"unexpected content after the procedures block: {last_line!r}"
-    )
+        procedure_marker = "当前流程「退款流程」"
+        assert procedure_marker in system_content, "the procedure block is present"
+        # The prompt ends at the procedures block: its last line is the procedure's
+        # last step, and NOTHING follows (#64 removed the layer that used to).
+        last_line = system_content.rstrip().splitlines()[-1]
+        assert last_line == f"2. {TWO_STEPS[-1]['text']}", (
+            f"unexpected content after the procedures block: {last_line!r}"
+        )
+    finally:
+        # The column is not in the Alembic schema. Leaving it would make
+        # `alembic check` report drift on the shared test database.
+        async with database.AsyncSessionLocal() as db:
+            await db.execute(
+                text("ALTER TABLE agents DROP COLUMN IF EXISTS escalation_rules")
+            )
+            await db.commit()
 
 
 @pytest.mark.asyncio

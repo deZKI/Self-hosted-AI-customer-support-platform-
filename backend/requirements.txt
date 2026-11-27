@@ -6,12 +6,13 @@ fastapi==0.115.0
 uvicorn[standard]==0.32.0
 python-multipart==0.0.12
 
-# 数据库 - SQLite
+# 数据库 - PostgreSQL
 sqlalchemy==2.0.35
 # Declared explicitly: SQLAlchemy 2.0.35 only requires greenlet on aarch64/x86_64,
 # so a macOS arm64 install (platform_machine == "arm64") otherwise has no async driver.
 greenlet==3.1.1
-aiosqlite==0.20.0
+asyncpg==0.30.0
+alembic==1.14.0
 
 # 认证和安全
 python-jose[cryptography]==3.3.0

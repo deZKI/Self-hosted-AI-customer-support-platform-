@@ -7,14 +7,11 @@ no provider, no Qdrant and no embeddings anywhere in reach.
 """
 
 import contextlib
-import sqlite3
 
 import pytest
-from sqlalchemy import create_engine, event, text
+from sqlalchemy import event, text
 
 import database
-import models  # noqa: F401  (registers every table on Base.metadata)
-from database import Base
 from models import Agent, QaItem
 from services.keyword_fallback import (
     MIN_KEYWORD_LENGTH,
@@ -24,7 +21,6 @@ from services.keyword_fallback import (
     match_for_kb,
     normalize,
 )
-from sqlite_migrations import run_sqlite_migrations
 
 # --------------------------------------------------------------- normalisation
 
@@ -310,7 +306,7 @@ async def test_match_for_kb_scopes_to_the_kb(bound_kb_id, unbound_kb_id):
         hit = await match_for_kb(session, bound_kb_id, "我要退款")
     assert hit is None
 
-async def test_match_for_kb_empty_kb_id_is_a_miss():
+async def test_match_for_kb_empty_kb_id_is_a_miss(setup_test_db):
     async with database.AsyncSessionLocal() as session:
         assert await match_for_kb(session, "", "我要退款") is None
 
@@ -359,141 +355,3 @@ def test_keywords_defaults_to_none():
     """No keywords == never served by the keyword path, not `[]` surprises."""
     item = QaItem(kb_id="kb", question="q", answer="a")
     assert item.keywords is None
-
-# ------------------------------------------------------- migration (idempotent)
-
-_LEGACY_COLUMNS_TO_DROP = {
-    "agents": ["fallback_mode"],
-    "qa_items": ["keywords"],
-}
-
-def _columns(db_path: str, table: str) -> set[str]:
-    conn = sqlite3.connect(db_path)
-    try:
-        return {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
-    finally:
-        conn.close()
-
-def test_migration_restores_both_new_columns_idempotently(tmp_path):
-    """The real upgrade path: current schema → drop the two columns → migrate.
-
-    Run twice because startup runs it twice (``init_db`` and the entrypoint) and
-    a second `ALTER TABLE ADD COLUMN` must not raise.
-    """
-    db_path = str(tmp_path / "legacy.db")
-    engine = create_engine(f"sqlite:///{db_path}")
-    Base.metadata.create_all(engine)
-    with engine.begin() as conn:
-        conn.execute(
-            text(
-                "INSERT INTO workspaces (id, name, owner_email) "
-                "VALUES (1, 'W', 'w@example.com')"
-            )
-        )
-        # Core inserts off the model tables, not raw text: every NOT NULL
-        # column default (temperature, embedding_provider, …) is then filled by
-        # the model itself rather than by this test.
-        conn.execute(
-            models.KnowledgeBase.__table__.insert().values(
-                id="kb-1", workspace_id=1, name="KB", qdrant_collection="kb_deadbeef0000"
-            )
-        )
-        conn.execute(
-            Agent.__table__.insert().values(
-                id="agent-1", workspace_id=1, name="Old", is_active=True
-            )
-        )
-        conn.execute(
-            QaItem.__table__.insert().values(
-                id="qa-1", kb_id="kb-1", question="q", answer="a"
-            )
-        )
-    engine.dispose()
-
-    conn = sqlite3.connect(db_path)
-    try:
-        for table, cols in _LEGACY_COLUMNS_TO_DROP.items():
-            for col in cols:
-                conn.execute(f"ALTER TABLE {table} DROP COLUMN {col}")
-        conn.commit()
-    finally:
-        conn.close()
-
-    # Precondition: this really is the pre-#60 shape.
-    assert "fallback_mode" not in _columns(db_path, "agents")
-    assert "keywords" not in _columns(db_path, "qa_items")
-
-    url = f"sqlite:///{db_path}"
-    run_sqlite_migrations(url)
-    after_first = {t: _columns(db_path, t) for t in _LEGACY_COLUMNS_TO_DROP}
-    run_sqlite_migrations(url)  # idempotent
-    after_second = {t: _columns(db_path, t) for t in _LEGACY_COLUMNS_TO_DROP}
-
-    assert "fallback_mode" in after_first["agents"]
-    assert "keywords" in after_first["qa_items"]
-    assert after_second == after_first
-
-    conn = sqlite3.connect(db_path)
-    try:
-        # An existing agent keeps today's behaviour, and the pair keeps working.
-        assert conn.execute(
-            "SELECT fallback_mode FROM agents WHERE id = 'agent-1'"
-        ).fetchone() == ("off",)
-        assert conn.execute(
-            "SELECT keywords, answer FROM qa_items WHERE id = 'qa-1'"
-        ).fetchone() == (None, "a")
-    finally:
-        conn.close()
-
-# A pre-#60 `agents` table: the column exists but is nullable and carries no
-# default, which is what a hand-edited or half-migrated database looks like.
-_LEGACY_AGENTS_WITH_NULLABLE_MODE = """
-CREATE TABLE agents (
-    id TEXT PRIMARY KEY,
-    workspace_id INTEGER NOT NULL,
-    name TEXT NOT NULL DEFAULT 'AI Agent',
-    system_prompt TEXT NOT NULL DEFAULT 'You are a helpful assistant.',
-    model TEXT NOT NULL DEFAULT 'gpt-4o-mini',
-    temperature REAL NOT NULL DEFAULT 0.7,
-    max_tokens INTEGER NOT NULL DEFAULT 2000,
-    api_key TEXT,
-    api_base TEXT DEFAULT 'https://api.openai.com/v1',
-    is_active INTEGER DEFAULT 1,
-    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-    updated_at DATETIME,
-    fallback_mode VARCHAR(20)
-);
-"""
-
-def test_migration_normalises_a_null_fallback_mode(tmp_path):
-    """A row whose `fallback_mode` is NULL must not stay NULL after startup.
-
-    SQLite's ``ALTER TABLE ... ADD COLUMN ... DEFAULT 'off'`` backfills existing
-    rows, but a column added without a default — or a raw INSERT that passed
-    NULL — leaves NULL behind. The UPDATE beside the other normalisers is what
-    guarantees the column is always readable as one of the four modes.
-    """
-    db_path = str(tmp_path / "half.db")
-    conn = sqlite3.connect(db_path)
-    try:
-        conn.executescript(_LEGACY_AGENTS_WITH_NULLABLE_MODE)
-        conn.execute(
-            "INSERT INTO agents (id, workspace_id, name, model, fallback_mode) "
-            "VALUES ('agent-x', 1, 'X', 'm', NULL)"
-        )
-        conn.commit()
-        assert conn.execute(
-            "SELECT fallback_mode FROM agents WHERE id = 'agent-x'"
-        ).fetchone() == (None,)
-    finally:
-        conn.close()
-
-    run_sqlite_migrations(f"sqlite:///{db_path}")
-
-    conn = sqlite3.connect(db_path)
-    try:
-        assert conn.execute(
-            "SELECT fallback_mode FROM agents WHERE id = 'agent-x'"
-        ).fetchone() == ("off",)
-    finally:
-        conn.close()

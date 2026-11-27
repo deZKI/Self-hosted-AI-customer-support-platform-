@@ -90,6 +90,16 @@ class ChatRequest(BaseModel):
         max_length=1000,
         description="用户消息（限制1000字符防止内存耗尽攻击）",
     )
+
+    @field_validator("message")
+    @classmethod
+    def reject_null_byte(cls, value: str) -> str:
+        # PostgreSQL text rejects U+0000. SQLite stored it, so a message that
+        # used to be written now has to be refused before it reaches the driver.
+        if "\x00" in value:
+            raise ValueError("message must not contain a null byte")
+        return value
+
     locale: Optional[str] = Field(None, description="语言")
     session_id: Optional[str] = Field(
         None, max_length=200, description="会话ID（用于多轮对话）"

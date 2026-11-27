@@ -429,23 +429,31 @@ async def test_duplicate_kb_binding_is_rejected_by_the_database(setup_test_db):
 async def test_agents_kb_id_has_a_unique_index(setup_test_db):
     """One KB ⇄ one agent is enforced by the schema, not just by the service."""
     async with database.AsyncSessionLocal() as session:
-        index_names = [
-            row[1]
-            for row in (await session.execute(text("PRAGMA index_list('agents')"))).all()
-            if row[2] == 1
-        ]
-        kb_id_indexes = []
-        for name in index_names:
-            columns = [
-                row[2]
-                for row in (
-                    await session.execute(text(f"PRAGMA index_info('{name}')"))
-                ).all()
-            ]
-            if columns == ["kb_id"]:
-                kb_id_indexes.append(name)
+        rows = (
+            await session.execute(
+                text(
+                    """
+                    SELECT index_name
+                    FROM (
+                        SELECT i.relname AS index_name,
+                               array_agg(a.attname ORDER BY k.ordinality) AS columns
+                        FROM pg_index x
+                        JOIN pg_class i ON i.oid = x.indexrelid
+                        JOIN pg_class t ON t.oid = x.indrelid
+                        JOIN unnest(x.indkey) WITH ORDINALITY AS k(attnum, ordinality)
+                          ON true
+                        JOIN pg_attribute a
+                          ON a.attrelid = t.oid AND a.attnum = k.attnum
+                        WHERE t.relname = 'agents' AND x.indisunique
+                        GROUP BY i.relname
+                    ) indexes
+                    WHERE columns::text[] = ARRAY['kb_id']
+                    """
+                )
+            )
+        ).all()
 
-    assert kb_id_indexes, f"agents.kb_id needs a unique index, found {index_names}"
+    assert rows, "agents.kb_id needs a unique index"
 
 @pytest.mark.asyncio
 async def test_multiple_agents_can_stay_unbound(setup_test_db):

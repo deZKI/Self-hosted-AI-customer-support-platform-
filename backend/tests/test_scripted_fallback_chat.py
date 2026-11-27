@@ -33,7 +33,7 @@ from sqlalchemy import select
 
 import database
 from core.encryption import encrypt_api_key
-from models import Agent, ChatMessage, ChatSession, QaItem
+from models import Agent, ChatMessage, ChatSession, KnowledgeBase, QaItem
 
 # A distinct string so "the answer came from the pair" is provable.
 PAIR_QUESTION = "你们的退款窗口是多长时间？"
@@ -202,6 +202,18 @@ async def _keyless_agent(
             await session.execute(select(Agent).order_by(Agent.created_at).limit(1))
         ).scalars().first()
         assert template is not None
+        # The pair belongs to a real KB. PostgreSQL enforces that foreign key;
+        # SQLite did not, so the old fixture stored only the id.
+        if with_kb:
+            session.add(
+                KnowledgeBase(
+                    id=agent_kb_id,
+                    workspace_id=template.workspace_id,
+                    name="Keyless Scripted KB",
+                    qdrant_collection=f"kb_{agent_kb_id}",
+                )
+            )
+            await session.flush()
         agent = Agent(
             workspace_id=template.workspace_id,
             name="Keyless Scripted Agent",

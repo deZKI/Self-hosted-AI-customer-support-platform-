@@ -4,13 +4,17 @@
 
 ## Backend
 
-Изолированный набор не требует Docker, Redis, Qdrant и ключей LLM. Фикстуры `client` и `public_client` подменяют LLM на `MockLLMService`. Redis при отсутствии процесса не используется: лимитер падает в память.
+`make test-unit` не открывает PostgreSQL, Redis, Qdrant и LLM.
+
+`make test-backend` требует PostgreSQL. Фикстуры создают базу `basjoo_test` (или имя из `TEST_DATABASE_URL`, если оно кончается на `_test`) и применяют Alembic. Перед каждым тестом таблицы очищаются. База приложения не используется: фикстура завершает процесс, если имя не кончается на `_test`.
 
 ```bash
-make test-backend
+POSTGRES_PASSWORD=... POSTGRES_HOST=127.0.0.1 make test-backend
 # то же самое:
-cd backend && ./venv/bin/python -m pytest -m "not integration"
+cd backend && POSTGRES_PASSWORD=... ./venv/bin/python -m pytest -m "not integration"
 ```
+
+Фикстуры `client` и `public_client` подменяют LLM на `MockLLMService`. Redis при отсутствии процесса не используется: лимитер падает в память.
 
 Один файл или один тест:
 
@@ -21,16 +25,16 @@ cd backend && ./venv/bin/python -m pytest tests/test_api.py::test_register_first
 
 Полезные флаги pytest: `-v`, `-x`, `--tb=short`, `-k "pattern"`.
 
-Маркер `integration` стоит на тестах, которые создают коллекцию в настоящем Qdrant (`KbService.create_knowledge_base` или `POST /knowledge-bases`). Поиск в этих тестах по-прежнему проверяется через подмену, но создание базы ходит в Qdrant. Их не заменяют моком.
+Маркер `integration` стоит на тестах, которые создают коллекцию в настоящем Qdrant (`KbService.create_knowledge_base` или `POST /knowledge-bases`). Им также нужна тестовая PostgreSQL. Поиск в этих тестах по-прежнему проверяется через подмену, но создание базы ходит в Qdrant. Их не заменяют моком.
 
 ```bash
-docker compose --profile dev up -d qdrant
+docker compose --profile dev up -d postgres qdrant
 make test-integration
 ```
 
-`QDRANT_URL` по умолчанию `http://localhost:6333`. Без Qdrant эти 15 тестов падают с ошибкой соединения. Полный `pytest` без `-m` запускает и их тоже.
+`QDRANT_URL` по умолчанию `http://localhost:6333`. Без Qdrant эти 15 тестов падают с ошибкой соединения.
 
-Каталоги `backend/tests/unit/`, `contracts/`, `integration/` и `performance/` входят в изолированный набор: они не поднимают Qdrant. Имя каталога `integration/` не совпадает с маркером `integration`.
+Каталог `backend/tests/integration/` не равен маркеру `integration`: файлы внутри него остаются в `make test-backend`, если сами не помечены маркером.
 
 `backend/pytest.ini` и `backend/tests/conftest.py`:
 

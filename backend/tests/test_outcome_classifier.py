@@ -478,7 +478,10 @@ async def test_a_keyless_install_skips_a_model_backed_classifier_and_logs_once(
     assert first["failed"] == second["failed"] == 0
 
     skip_lines = [
-        record for record in caplog.records if "skipped" in record.getMessage().lower()
+        record
+        for record in caplog.records
+        if record.name == "services.scheduler"
+        and "Outcome classification skipped" in record.getMessage()
     ]
     assert len(skip_lines) == 1, "the reason is logged once, not every tick"
     for record in caplog.records:

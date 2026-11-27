@@ -18,6 +18,50 @@ services:
   # ============================================
   # 基础设施服务 (所有环境共用)
   # ============================================
+  postgres:
+    image: postgres:16.6
+    container_name: basjoo-postgres-dev
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-basjoo}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-basjoo}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+    networks:
+      basjoo-network:
+        aliases:
+          - postgres
+    profiles: ["dev"]
+
+  postgres-prod:
+    image: postgres:16.6
+    container_name: basjoo-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-basjoo}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-basjoo}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+    networks:
+      basjoo-network:
+        aliases:
+          - postgres
+    profiles: ["prod"]
+
   redis:
     image: redis:7-alpine
     container_name: basjoo-redis
@@ -145,7 +189,14 @@ services:
         DEBIAN_MIRROR: ${DEBIAN_MIRROR:-http://deb.debian.org}
     container_name: basjoo-backend
     environment:
-      - DATABASE_URL=sqlite:////app/data/basjoo.db
+      - POSTGRES_USER=${POSTGRES_USER:-basjoo}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      - POSTGRES_HOST=postgres
+      - POSTGRES_PORT=5432
+      - POSTGRES_DB=${POSTGRES_DB:-basjoo}
+      - DB_POOL_SIZE=${DB_POOL_SIZE:-5}
+      - DB_MAX_OVERFLOW=${DB_MAX_OVERFLOW:-10}
+      - DB_POOL_TIMEOUT=${DB_POOL_TIMEOUT:-30}
       - REDIS_URL=redis://redis:6379/0
       - QDRANT_URL=http://qdrant:6333
       - SECRET_KEY=${SECRET_KEY:-}
@@ -175,6 +226,8 @@ services:
     volumes:
       - backend-data:/app/data
     depends_on:
+      migrate-prod:
+        condition: service_completed_successfully
       redis:
         condition: service_healthy
       qdrant:
@@ -190,6 +243,28 @@ services:
       timeout: 10s
       retries: 3
       start_period: 40s
+    profiles: ["prod"]
+
+  migrate-prod:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+      args:
+        DEBIAN_MIRROR: ${DEBIAN_MIRROR:-http://deb.debian.org}
+    container_name: basjoo-migrate
+    entrypoint: ["python3", "-m", "alembic", "upgrade", "head"]
+    environment:
+      - POSTGRES_USER=${POSTGRES_USER:-basjoo}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      - POSTGRES_HOST=postgres
+      - POSTGRES_PORT=5432
+      - POSTGRES_DB=${POSTGRES_DB:-basjoo}
+    depends_on:
+      postgres-prod:
+        condition: service_healthy
+    restart: "no"
+    networks:
+      - basjoo-network
     profiles: ["prod"]
 
   frontend-prod:
@@ -242,7 +317,14 @@ services:
     ports:
       - "8000:8000"
     environment:
-      - DATABASE_URL=sqlite:////app/data/basjoo.db
+      - POSTGRES_USER=${POSTGRES_USER:-basjoo}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      - POSTGRES_HOST=postgres
+      - POSTGRES_PORT=5432
+      - POSTGRES_DB=${POSTGRES_DB:-basjoo}
+      - DB_POOL_SIZE=${DB_POOL_SIZE:-5}
+      - DB_MAX_OVERFLOW=${DB_MAX_OVERFLOW:-10}
+      - DB_POOL_TIMEOUT=${DB_POOL_TIMEOUT:-30}
       - REDIS_URL=redis://redis:6379/0
       - QDRANT_URL=http://qdrant:6333
       - SECRET_KEY=${SECRET_KEY:-dev-secret-key}
@@ -272,6 +354,8 @@ services:
       - backend-data:/app/data
       - ./backend:/app
     depends_on:
+      migrate:
+        condition: service_completed_successfully
       redis:
         condition: service_healthy
       qdrant:
@@ -303,6 +387,28 @@ services:
             - .git/
         - path: ./backend/requirements.txt
           action: rebuild
+
+  migrate:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.dev
+    container_name: basjoo-migrate-dev
+    entrypoint: ["python3", "-m", "alembic", "upgrade", "head"]
+    environment:
+      - POSTGRES_USER=${POSTGRES_USER:-basjoo}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      - POSTGRES_HOST=postgres
+      - POSTGRES_PORT=5432
+      - POSTGRES_DB=${POSTGRES_DB:-basjoo}
+    volumes:
+      - ./backend:/app
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+    networks:
+      - basjoo-network
+    profiles: ["dev"]
 
   frontend-dev:
     build:
@@ -392,6 +498,7 @@ networks:
     driver: bridge
 
 volumes:
+  postgres-data:
   redis-data:
   backend-data:
   qdrant-data:

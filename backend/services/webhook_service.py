@@ -183,6 +183,8 @@ async def drain_pending_webhooks(
     down the scheduler tick for the rest of the queue.
     """
     cutoff = now or datetime.now(timezone.utc)
+    # One scheduler process owns this queue. The query does not lock rows, so a
+    # second worker would deliver the same pending event twice.
     rows = list(
         (
             await db.execute(

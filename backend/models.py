@@ -274,14 +274,12 @@ class Agent(Base):
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
 
-    # 知识库关联（一对一：一个 KB 最多绑定一个 agent）
-    kb_id = Column(
-        String(36),
-        ForeignKey("knowledge_bases.id"),
-        nullable=True,
-        unique=True,
-        index=True,
-    )
+    # One KB binds to at most one agent. This is a unique index, not a foreign
+    # key: deleting a KB used to leave the agent's kb_id in place (SQLite did
+    # not enforce the constraint), and the status endpoint reports that stale
+    # id as "not completed" instead of clearing it. A soft-deleted agent may
+    # also still point at a KB the delete path is allowed to remove.
+    kb_id = Column(String(36), nullable=True, unique=True, index=True)
 
     # 关系
     workspace = relationship("Workspace", back_populates="agents")
@@ -294,7 +292,11 @@ class Agent(Base):
     members = relationship(
         "AgentMember", back_populates="agent", cascade="all, delete-orphan"
     )
-    knowledge_base = relationship("KnowledgeBase", back_populates="agent")
+    knowledge_base = relationship(
+        "KnowledgeBase",
+        back_populates="agent",
+        primaryjoin="foreign(Agent.kb_id) == KnowledgeBase.id",
+    )
 
 
 class URLSource(Base):
@@ -462,7 +464,7 @@ class ChatSession(Base):
             "agent_id",
             "session_id",
             unique=True,
-            sqlite_where=text("status != 'closed'"),
+            postgresql_where=text("status != 'closed'"),
         ),
         Index("ix_chat_sessions_agent_session", "agent_id", "session_id"),
         Index("ix_chat_sessions_updated", "updated_at"),
@@ -737,7 +739,12 @@ class KnowledgeBase(Base):
     url_sources = relationship(
         "URLSource", back_populates="knowledge_base", cascade="all, delete-orphan"
     )
-    agent = relationship("Agent", back_populates="knowledge_base", uselist=False)
+    agent = relationship(
+        "Agent",
+        back_populates="knowledge_base",
+        uselist=False,
+        primaryjoin="foreign(Agent.kb_id) == KnowledgeBase.id",
+    )
 
 
 class KbDocument(Base):

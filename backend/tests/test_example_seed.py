@@ -35,7 +35,7 @@ import pytest_asyncio
 from sqlalchemy import func, select
 
 import database
-from database import Base, configure_database
+from database import configure_database
 from models import Agent, KnowledgeBase, URLSource, Workspace, WorkspaceQuota
 from models import normalize_url
 from config import settings
@@ -181,15 +181,17 @@ def queued_fetches(monkeypatch):
     recorder.close_all()
 
 @pytest_asyncio.fixture(loop_scope="function")
-async def clean_workspace():
+async def clean_workspace(postgres_schema):
     """A workspace with a quota row and NOT a single agent — a fresh install."""
-    TEST_DB_DIR.mkdir(exist_ok=True)
-    db_path = TEST_DB_DIR / f"seed_{uuid.uuid4().hex}.db"
-    os.environ["DATABASE_URL"] = f"sqlite:///{db_path}"
     await configure_database(os.environ["DATABASE_URL"])
+    from sqlalchemy import text
 
-    async with database.engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
+    import models
+
+    names = [table.name for table in models.Base.metadata.sorted_tables]
+    quoted = ", ".join(f'"{name}"' for name in names)
+    async with database.engine.begin() as connection:
+        await connection.execute(text(f"TRUNCATE TABLE {quoted} RESTART IDENTITY CASCADE"))
 
     async with database.AsyncSessionLocal() as session:
         workspace = Workspace(name="Seed Workspace", owner_email="seed@example.com")

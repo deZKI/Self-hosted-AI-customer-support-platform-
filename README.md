@@ -1,6 +1,6 @@
 # Платформа AI-консультантов
 
-Self-hosted платформа AI-консультантов для бизнеса: настраиваемые агенты, базы знаний с RAG, встраиваемый виджет и внешние интеграции. Данные приложения хранятся локально (SQLite). Вызовы языковых моделей и эмбеддингов уходят к выбранному провайдеру.
+Self-hosted платформа AI-консультантов для бизнеса: настраиваемые агенты, базы знаний с RAG, встраиваемый виджет и внешние интеграции. Реляционные данные хранятся в PostgreSQL. Вызовы языковых моделей и эмбеддингов уходят к выбранному провайдеру.
 
 Проект основан на [Basjoo](https://github.com/haoyiyin/basjoo), снимок upstream `448f833a2a56a8bf67b867443509d517b20770e6` (6 ноября 2026, `fix: harden chat attachments and admin UI (#78)`). Лицензия исходного кода — MIT, см. [LICENSE](LICENSE).
 
@@ -20,7 +20,7 @@ Self-hosted платформа AI-консультантов для бизнес
 
 | Часть | Технологии |
 |---|---|
-| API | Python 3.11–3.12, FastAPI, SQLAlchemy, SQLite |
+| API | Python 3.11–3.12, FastAPI, SQLAlchemy 2 Async, PostgreSQL, Alembic |
 | Очереди и лимиты | Redis |
 | Векторы | Qdrant, эмбеддинги через OpenAI-совместимый API или локальный TEI |
 | Загрузка страниц | Отдельный сервис на crawl4ai, запасной путь curl_cffi / readability |
@@ -30,7 +30,7 @@ Self-hosted платформа AI-консультантов для бизнес
 
 ## Архитектура
 
-Консоль и виджет ходят в FastAPI. Публичный чат (`POST /api/v1/chat/stream`) сначала коротко читает базу, затем стримит ответ модели без удержания соединения с SQLite. Текст базы знаний режется на чанки, эмбеддится и пишется в отдельную коллекцию Qdrant на каждую базу. Один агент связан с одной базой через `agents.kb_id`.
+Консоль и виджет ходят в FastAPI. Публичный чат (`POST /api/v1/chat/stream`) сначала коротко читает базу, затем стримит ответ модели. Текст базы знаний режется на чанки, эмбеддится и пишется в отдельную коллекцию Qdrant на каждую базу. Один агент связан с одной базой через `agents.kb_id`. Схему PostgreSQL меняет только Alembic, до старта процесса.
 
 В production nginx принимает HTTP/HTTPS и проксирует консоль и API. В dev Vite на порту 3000 проксирует `/api` на backend.
 
@@ -56,24 +56,31 @@ Self-hosted платформа AI-консультантов для бизнес
 
 ```bash
 cp .env.example .env
+python3 backend/env_bootstrap.py
 docker compose --profile dev up -d
 ```
 
+`env_bootstrap.py` записывает пароль PostgreSQL в `.env`, если его ещё нет. Compose не публикует базу на `0.0.0.0`: в dev порт доступен только на `127.0.0.1:5432`, в prod порт наружу не открывается. Одноразовый сервис `migrate` выполняет `alembic upgrade head` и завершается; backend стартует после него и схему сам не меняет.
+
 - Консоль: http://localhost:3000
 - API: http://localhost:8000 (`GET /health`)
+- PostgreSQL: `127.0.0.1:5432` (только dev)
 - Qdrant: `127.0.0.1:6333`
 - Redis: `127.0.0.1:6379`
 
 Первый администратор создаётся через форму регистрации. Пока в системе нет администратора, открыта только первичная регистрация.
 
-Без Docker backend можно поднять отдельно, если Redis и Qdrant уже доступны:
+Без Docker backend можно поднять отдельно, если PostgreSQL, Redis и Qdrant уже доступны:
 
 ```bash
 cd backend
 python3 -m venv venv && source venv/bin/activate
 pip install -r requirements-dev.txt
+alembic upgrade head
 python3 main.py
 ```
+
+Новая ревизия: `make migration message="описание"`. Проверка, что ORM совпадает со схемой: `make migration-check`. Текущая ревизия: `make db-current`.
 
 `requirements-dev.txt` ставит runtime-зависимости и инструменты разработки. Для образа production достаточно `pip install -r requirements.txt`. Поддерживаются Python 3.11 и 3.12. Команды из корня репозитория собраны в `Makefile` (`make install`, `make dev`, `make test`).
 
@@ -87,12 +94,27 @@ cd widget && npm install && npm run dev
 ## Тесты
 
 ```bash
-make test
-make test-integration   # нужен Qdrant на localhost:6333
+make test-unit          # без PostgreSQL, Redis, Qdrant и LLM
+make test-backend       # PostgreSQL, база с именем *_test
+make test-integration   # PostgreSQL и Qdrant на localhost:6333
 make test-e2e           # нужен Docker
 ```
 
-`make test` запускает изолированный backend, frontend и widget. Тесты с маркером `integration` создают коллекцию в Qdrant и в этот набор не входят. `make test-e2e` поднимает dev-стек и гоняет smoke-набор Playwright. Подробности — в [tests/README.md](tests/README.md).
+`make test` запускает backend, frontend и widget. Backend-тесты с маркером `database` ходят в отдельную базу `basjoo_test` и отказываются работать с базой, имя которой не кончается на `_test`. Маркер `integration` дополнительно создаёт коллекцию в Qdrant. Подробности — в [tests/README.md](tests/README.md).
+
+Резервная копия PostgreSQL:
+
+```bash
+docker compose --profile dev exec postgres pg_dump -U basjoo basjoo > basjoo.sql
+```
+
+Восстановление в пустую базу того же имени:
+
+```bash
+docker compose --profile dev exec -T postgres psql -U basjoo -d basjoo < basjoo.sql
+```
+
+Каталог `backend/data` и том `backend-data` по-прежнему хранят ключ шифрования и загруженные файлы. Коллекции Qdrant лежат в томе `qdrant-data`. Эти три части нужно копировать вместе со снимком PostgreSQL, иначе ключи и векторы разъедутся с строками.
 
 После изменений виджета: `npm run sync-widget`. Команда пересобирает бандл и копирует его в `backend/static/sdk.js`. Этот файл отдаётся backend и должен совпадать с `widget/dist/basjoo-widget.min.js`.
 
@@ -110,7 +132,7 @@ sudo sh install-deploy.sh
 sh deploy.sh
 ```
 
-`deploy.sh` включает профиль `prod`: backend, консоль, nginx, Redis, Qdrant, сервис загрузки страниц. Nginx публикует порт 80 и порт 443, если в `./ssl` лежат сертификат и ключ. Тома `backend-data`, `redis-data`, `qdrant-data` и `local-embed-cache` при повторном деплое сохраняются. `docker compose down -v` их удаляет.
+`deploy.sh` включает профиль `prod`: PostgreSQL без внешнего порта, миграцию, backend, консоль, nginx, Redis, Qdrant и сервис загрузки страниц. Nginx публикует порт 80 и порт 443, если в `./ssl` лежат сертификат и ключ. Тома `postgres-data`, `backend-data`, `redis-data`, `qdrant-data` и `local-embed-cache` при повторном деплое сохраняются. `docker compose down -v` их удаляет.
 
 `install-deploy.sh`, запущенный не из копии репозитория, по умолчанию клонирует `https://github.com/haoyiyin/basjoo`. Для этого форка задайте `BASJOO_REPO_URL`.
 
@@ -120,7 +142,9 @@ sh deploy.sh
 
 | Переменная | Назначение |
 |---|---|
-| `DATABASE_URL` | SQLite. В Compose: `sqlite:////app/data/basjoo.db` |
+| `DATABASE_URL` | Необязательный `postgresql+asyncpg://...`. Пустое значение собирается из `POSTGRES_*` |
+| `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `POSTGRES_HOST`, `POSTGRES_PORT` | Подключение к PostgreSQL. В production пароль задаёт `env_bootstrap.py`, значение по умолчанию не используется |
+| `DB_POOL_SIZE`, `DB_MAX_OVERFLOW`, `DB_POOL_TIMEOUT` | Пул SQLAlchemy |
 | `REDIS_URL` | Лимиты и кэш |
 | `QDRANT_URL` | Векторное хранилище |
 | `SECRET_KEY`, `ENCRYPTION_KEY` | JWT и шифрование ключей провайдеров |

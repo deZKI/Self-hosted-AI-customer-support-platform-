@@ -35,9 +35,13 @@ DEFAULT_TEMPLATE_PATH = PROJECT_ROOT / ".env.example"
 
 INSECURE_SECRET_VALUES = {
     "",
+    "change-me",
     "change-me-in-production",
     "your-secret-key-change-in-production",
     "dev-secret-key",
+    "basjoo_dev",
+    "password",
+    "postgres",
 }
 
 DEFAULT_VALUES = {
@@ -46,6 +50,10 @@ DEFAULT_VALUES = {
     "ALLOWED_HEADERS": "Content-Type,Authorization,X-Requested-With,Accept",
     "SECRET_KEY_FILE": "/app/data/.secret_key",
     "ENCRYPTION_KEY_FILE": "/app/data/.encryption_key",
+    "POSTGRES_USER": "basjoo",
+    "POSTGRES_DB": "basjoo",
+    "POSTGRES_HOST": "127.0.0.1",
+    "POSTGRES_PORT": "5432",
 }
 
 FORCE_OVERRIDE_KEYS = {"ALLOWED_ORIGINS", "ALLOWED_HEADERS"}
@@ -53,6 +61,7 @@ FORCE_OVERRIDE_KEYS = {"ALLOWED_ORIGINS", "ALLOWED_HEADERS"}
 GENERATED_VALUES: dict[str, Callable[[], str]] = {
     "SECRET_KEY": lambda: secrets.token_urlsafe(32),
     "ENCRYPTION_KEY": lambda: base64.urlsafe_b64encode(os.urandom(32)).decode(),
+    "POSTGRES_PASSWORD": lambda: secrets.token_hex(24),
 }
 
 
