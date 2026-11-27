@@ -10,7 +10,7 @@ import logging
 
 from app.core.logging import safe_error_message
 from typing import List, Optional
-from sqlalchemy import select, delete
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from app.modules.knowledge.models import URLSource, normalize_url
 import app.core.database as database
@@ -19,26 +19,14 @@ logger = logging.getLogger(__name__)
 
 # ========== Хелперы diffed refetch (#47) ==========
 
-def url_document_filename(url_id: int) -> str:
-    """Единственное имя документа, производного от строки URL."""
-    return f"url_{url_id}.txt"
+from app.modules.knowledge.repositories.url_repository import (
+    UrlRepository,
+    url_document_filename,
+)
 
 async def _url_document(session, kb_id: str, url_id: int):
     """Последний документ от этой строки URL (None, если не индексировали)."""
-    from app.modules.knowledge.models import KbDocument
-
-    return (
-        await session.execute(
-            select(KbDocument)
-            .where(
-                KbDocument.kb_id == kb_id,
-                KbDocument.filename == url_document_filename(url_id),
-            )
-            .order_by(KbDocument.created_at.desc(), KbDocument.id.desc())
-            .limit(1)
-            .execution_options(populate_existing=True)
-        )
-    ).scalar_one_or_none()
+    return await UrlRepository(session).latest_url_document(kb_id, url_id)
 
 async def _drop_stale_url_documents(
     session, kb_id: str, url_id: int, *, keep_doc_id: str
@@ -48,21 +36,11 @@ async def _drop_stale_url_documents(
     Изменённая страница «заменяет chunks», а не копится при каждом refetch:
     иначе ежедневный refetch 300 страниц даёт полный дубликат в collection каждый день.
     """
-    from app.modules.knowledge.models import KbChunk, KbDocument
     from app.integrations.qdrant.service import QdrantKbService
 
+    repo = UrlRepository(session)
     stale = list(
-        (
-            await session.execute(
-                select(KbDocument).where(
-                    KbDocument.kb_id == kb_id,
-                    KbDocument.filename == url_document_filename(url_id),
-                    KbDocument.id != keep_doc_id,
-                )
-            )
-        )
-        .scalars()
-        .all()
+        await repo.list_stale_url_documents(kb_id, url_id, keep_doc_id=keep_doc_id)
     )
     if not stale:
         return 0
@@ -77,8 +55,8 @@ async def _drop_stale_url_documents(
                 doc.id,
                 safe_error_message(exc),
             )
-        await session.execute(delete(KbChunk).where(KbChunk.doc_id == doc.id))
-        await session.delete(doc)
+        await repo.delete_chunks_for_doc(doc.id)
+        await repo.delete_entity(doc)
     return len(stale)
 
 # ========== Фоновые задачи обработки ==========

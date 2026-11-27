@@ -13,10 +13,10 @@ import logging
 from datetime import datetime, timezone
 from typing import Any
 
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.agents.models import Agent, Procedure
+from app.modules.agents.repository import AgentRepository
 from app.modules.chat.models import ChatSession
 
 logger = logging.getLogger(__name__)
@@ -78,13 +78,7 @@ def unsupported_action(procedure: Procedure, actions: set[str]) -> str | None:
 
 async def select_procedure(db: AsyncSession, agent_id: str) -> Procedure | None:
     """Первая включённая процедура агента, старейшая."""
-    result = await db.execute(
-        select(Procedure)
-        .where(Procedure.agent_id == agent_id, Procedure.enabled.is_(True))
-        .order_by(Procedure.created_at.asc(), Procedure.id.asc())
-        .limit(1)
-    )
-    return result.scalars().first()
+    return await AgentRepository(db).find_first_enabled_procedure(agent_id)
 
 def build_procedure_block(procedure: Procedure, step_index: int) -> str:
     """Нумерованные шаги и правило одного шага за ход."""

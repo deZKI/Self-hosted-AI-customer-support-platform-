@@ -13,14 +13,13 @@ import logging
 from datetime import datetime, timezone
 from typing import Any
 
-from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import app.core.database as database
 from app.modules.knowledge.models import KnowledgeBase, QaItem
-from app.modules.workspaces.models import WorkspaceQuota
 from app.integrations.embeddings.document_parser import DocumentParser
 from app.modules.knowledge.document_processor import get_embedding_api_key
+from app.modules.knowledge.repositories import QaRepository
 from app.integrations.qdrant.service import QdrantKbService
 
 logger = logging.getLogger(__name__)
@@ -61,7 +60,7 @@ class QaService:
         self.qdrant = QdrantKbService()
 
     async def _load_kb(self, db: AsyncSession, kb_id: str) -> KnowledgeBase | None:
-        return await db.scalar(select(KnowledgeBase).where(KnowledgeBase.id == kb_id))
+        return await QaRepository(db).get_kb(kb_id)
 
     async def sync_item(self, item: QaItem, db: AsyncSession) -> None:
         """Embed вопроса и upsert одной точки в ``qa_<hex>``.
@@ -153,7 +152,7 @@ class QaService:
 
     async def record_hit(self, qa_id: str, db: AsyncSession) -> None:
         """Учёт выдачи пары: ``hits += 1`` и ``last_hit_at``."""
-        item = await db.get(QaItem, qa_id)
+        item = await QaRepository(db).get_item(qa_id)
         if not item:
             return
         item.hits = (item.hits or 0) + 1
@@ -165,16 +164,9 @@ class QaService:
 
         `max_qa_items` — лимит пар, считается по строкам, не по колонке-счётчику.
         """
-        quota = await db.scalar(
-            select(WorkspaceQuota).where(
-                WorkspaceQuota.workspace_id == workspace_id
-            )
-        )
+        repo = QaRepository(db)
+        quota = await repo.get_quota(workspace_id)
         if not quota or quota.max_qa_items is None:
             return False
-        used = await db.scalar(
-            select(func.count(QaItem.id)).join(
-                KnowledgeBase, KnowledgeBase.id == QaItem.kb_id
-            ).where(KnowledgeBase.workspace_id == workspace_id)
-        )
-        return (used or 0) >= int(quota.max_qa_items)
+        used = await repo.count_items_in_workspace(workspace_id)
+        return used >= int(quota.max_qa_items)

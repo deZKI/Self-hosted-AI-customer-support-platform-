@@ -1,6 +1,6 @@
 """Сервис KnowledgeBase.
 
-Каждый запрос ограничен workspace: ``KnowledgeBase.workspace_id`` is the only
+Каждый запрос ограничен workspace: ``KnowledgeBase.workspace_id`` —
 единственный источник правды после отвязки KB от агента. Параметра tenant нигде нет,
 неявного создания KB тоже — агент попадает в KB только через
 ``Agent.kb_id``, выставляемый :meth:`KbService.bind_agent`.
@@ -11,28 +11,21 @@ import os
 import shutil
 from pathlib import Path
 
-from sqlalchemy import (
-    delete as sa_delete,
-    func,
-    select,
-    update as sa_update,
-)
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import app.core.database as database
 from app.modules.agents.models import Agent
-from app.modules.knowledge.models import KnowledgeBase, KbChunk, KbDocument, QaItem
+from app.modules.knowledge.models import KnowledgeBase
+from app.modules.knowledge.repositories import KnowledgeRepository
 from app.integrations.qdrant.service import QdrantKbService, get_kb_collection_name, get_embedding_dimension
 from app.integrations.redis.task_lock import TaskType, task_lock
 
 logger = logging.getLogger(__name__)
 
 # Корень загрузок: ``UPLOAD_ROOT/<workspace_id>/<kb_id>/<doc_id>/<file>``.
-# Тот же env, что у `kb_document_processor.UPLOAD_ROOT`.
 UPLOAD_ROOT = Path(os.environ.get("KB_UPLOAD_ROOT", "/app/data/kb_uploads"))
 
-# Поля, меняемые через ``update_kb_config``.
 UPDATABLE_FIELDS = {
     "name",
     "chunk_size",
@@ -49,6 +42,7 @@ EMBEDDING_FIELDS = {
     "embedding_base_url",
     "embedding_api_key",
 }
+
 
 class KbService:
     def __init__(self, session: AsyncSession | None = None):
@@ -70,13 +64,9 @@ class KbService:
         if not workspace_id:
             raise ValueError("workspace_id is required")
         async with await self._get_session() as session:
-            stmt = (
-                select(KnowledgeBase)
-                .where(KnowledgeBase.workspace_id == workspace_id)
-                .order_by(KnowledgeBase.created_at, KnowledgeBase.id)
+            return list(
+                await KnowledgeRepository(session).list_by_workspace(workspace_id)
             )
-            result = await session.execute(stmt)
-            return list(result.scalars().all())
 
     async def get_knowledge_base(
         self, kb_id: str, workspace_id: int
@@ -85,12 +75,9 @@ class KbService:
         if not workspace_id:
             raise ValueError("workspace_id is required")
         async with await self._get_session() as session:
-            stmt = select(KnowledgeBase).where(
-                KnowledgeBase.id == kb_id,
-                KnowledgeBase.workspace_id == workspace_id,
+            return await KnowledgeRepository(session).get_in_workspace(
+                kb_id, workspace_id
             )
-            result = await session.execute(stmt)
-            return result.scalar_one_or_none()
 
     async def get_kb_detail(self, kb_id: str, workspace_id: int) -> dict:
         """Конфиг, счётчики document/chunk и привязанный агент (или None)."""
@@ -99,30 +86,11 @@ class KbService:
             raise ValueError("KB not found")
 
         async with await self._get_session() as session:
-            doc_count = await session.scalar(
-                select(func.count()).where(KbDocument.kb_id == kb_id)
-            )
-            ready_count = await session.scalar(
-                select(func.count()).where(
-                    KbDocument.kb_id == kb_id,
-                    KbDocument.status == "ready",
-                )
-            )
-            chunk_count = await session.scalar(
-                select(func.count()).where(KbChunk.kb_id == kb_id)
-            )
-            bound_agent = (
-                await session.execute(
-                    select(Agent.id, Agent.name)
-                    .where(
-                        Agent.kb_id == kb_id,
-                        # Владельцем считаем, пока не deletion: paused (is_active
-                        # False, deleted_at NULL) всё ещё владеет привязкой.
-                        Agent.deleted_at.is_(None),
-                    )
-                    .limit(1)
-                )
-            ).first()
+            repo = KnowledgeRepository(session)
+            doc_count = await repo.count_documents(kb_id)
+            ready_count = await repo.count_ready_documents(kb_id)
+            chunk_count = await repo.count_chunks(kb_id)
+            bound_agent = await repo.find_bound_agent_meta(kb_id)
 
         return {
             "id": kb.id,
@@ -163,16 +131,12 @@ class KbService:
         chunk_size: int = 512,
         chunk_overlap: int = 64,
     ) -> KnowledgeBase:
-        """Создать KB в workspace и её Qdrant collection.
-
-        ``embedding_api_key`` уже зашифрован вызывающим
-        (``core.encryption.encrypt_api_key``); сервис хранит как есть и не видит plaintext.
-        ``embedding_dimension`` — ИЗМЕРЕННАЯ ширина, не по имени модели.
-        """
+        """Создать KB в workspace и её Qdrant collection."""
         if not workspace_id:
             raise ValueError("workspace_id is required")
 
         async with await self._get_session() as session:
+            repo = KnowledgeRepository(session)
             kb = KnowledgeBase(
                 workspace_id=workspace_id,
                 name=name,
@@ -184,11 +148,11 @@ class KbService:
                 embedding_batch_size=embedding_batch_size,
                 chunk_size=chunk_size,
                 chunk_overlap=chunk_overlap,
-                qdrant_collection="",  # после появления id
+                qdrant_collection="",
                 status="active",
             )
-            session.add(kb)
-            await session.flush()  # получить id
+            repo.add(kb)
+            await repo.flush()
 
             kb_id_str = str(kb.id)
             object.__setattr__(kb, "qdrant_collection", get_kb_collection_name(kb_id_str))
@@ -196,30 +160,21 @@ class KbService:
             await self.qdrant.ensure_collection(kb_id_str, embedding_dimension)
 
             await session.commit()
-            await session.refresh(kb)
+            await repo.refresh(kb)
             return kb
 
     async def update_kb_config(
         self, kb_id: str, workspace_id: int, updates: dict
     ) -> KnowledgeBase:
-        """Обновить конфиг KB.
-
-        - 423 пока KB в resetting.
-        - Поля embedding → 409, если KB locked (есть chunks).
-        - Смена модели с другой шириной вектора → 409; нужен reset.
-        """
+        """Обновить конфиг KB."""
         from fastapi import HTTPException
 
         if not workspace_id:
             raise ValueError("workspace_id is required")
 
         async with await self._get_session() as session:
-            stmt = select(KnowledgeBase).where(
-                KnowledgeBase.id == kb_id,
-                KnowledgeBase.workspace_id == workspace_id,
-            )
-            res = await session.execute(stmt)
-            kb = res.scalar_one_or_none()
+            repo = KnowledgeRepository(session)
+            kb = await repo.get_in_workspace(kb_id, workspace_id)
             if not kb:
                 raise ValueError("KB not found")
 
@@ -240,9 +195,7 @@ class KbService:
                     get_embedding_dimension(str(getattr(kb, "embedding_model", "")))
                 )
                 if get_embedding_dimension(str(new_model)) != current_dim:
-                    chunk_count = await session.scalar(
-                        select(func.count()).where(KbChunk.kb_id == kb_id)
-                    )
+                    chunk_count = await repo.count_chunks(kb_id)
                     if chunk_count:
                         raise HTTPException(
                             409,
@@ -255,75 +208,48 @@ class KbService:
                     object.__setattr__(kb, key, value)
 
             await session.commit()
-            await session.refresh(kb)
+            await repo.refresh(kb)
             return kb
 
     async def delete_knowledge_base(self, kb_id: str, workspace_id: int) -> None:
-        """Удалить непривязанную KB: векторы, chunks, документы, файлы, строка.
-
-        409 при привязанном агенте. Чужой workspace — no-op.
-        """
+        """Удалить непривязанную KB: векторы, chunks, документы, файлы, строка."""
         from fastapi import HTTPException
 
         if not workspace_id:
             raise ValueError("workspace_id is required")
 
         async with await self._get_session() as session:
-            kb = await session.scalar(
-                select(KnowledgeBase).where(
-                    KnowledgeBase.id == kb_id,
-                    KnowledgeBase.workspace_id == workspace_id,
-                )
-            )
+            repo = KnowledgeRepository(session)
+            kb = await repo.get_in_workspace(kb_id, workspace_id)
             if not kb:
                 logger.info("KB %s не в workspace %s; удалять нечего", kb_id, workspace_id)
                 return
 
-            agent_ref = await session.scalar(
-                select(Agent.id)
-                .where(
-                    Agent.kb_id == kb_id,
-                    # KB освобождается только при deletion; paused всё ещё блокирует удаление.
-                    Agent.deleted_at.is_(None),
-                )
-                .limit(1)
-            )
+            agent_ref = await repo.find_binding_agent_id(kb_id)
             if agent_ref:
                 raise HTTPException(409, "KB is bound to an agent. Unbind it first.")
 
             await self.qdrant.delete_collection(kb_id)
-# Q&A — вторая collection той же KB (#39).
             await self.qdrant.delete_qa_collection(kb_id)
 
-            await session.execute(sa_delete(KbChunk).where(KbChunk.kb_id == kb_id))
-            await session.execute(sa_delete(KbDocument).where(KbDocument.kb_id == kb_id))
-# Кураторские пары уходят вместе с KB (#39).
-            await session.execute(sa_delete(QaItem).where(QaItem.kb_id == kb_id))
+            await repo.delete_chunks_for_kb(kb_id)
+            await repo.delete_documents_for_kb(kb_id)
+            await repo.delete_qa_for_kb(kb_id)
 
             upload_dir = self._upload_dir(workspace_id, kb_id)
             if upload_dir.exists():
                 shutil.rmtree(upload_dir, ignore_errors=True)
 
-            await session.delete(kb)
+            await repo.delete_entity(kb)
             await session.commit()
 
     async def _reindex_qa_items(self, kb_id: str) -> None:
-        """Пере-embed кураторских пар KB после удаления collection.
-
-        Best-effort: reset не должен падать из-за одной пары.
-        Сначала сбрасывается `embedding_hash`, чтобы sync не принял stale hash за живой вектор.
-        """
+        """Пере-embed кураторских пар KB после удаления collection."""
         from app.modules.knowledge.qa import QaService
 
         try:
             async with await self._get_session() as session:
-                items = (
-                    await session.execute(
-                        select(QaItem).where(
-                            QaItem.kb_id == kb_id, QaItem.enabled.is_(True)
-                        )
-                    )
-                ).scalars().all()
+                items = await KnowledgeRepository(session).list_enabled_qa(kb_id)
                 service = QaService()
                 for item in items:
                     item.embedding_hash = None
@@ -344,23 +270,15 @@ class KbService:
         embedding_dimension: int,
         embedding_batch_size: int | None = None,
     ) -> dict:
-        """Пересобрать collection с новой шириной и вернуть все документы в очередь.
-
-        Ключ и ``embedding_dimension`` проверяет API; здесь только persist.
-        Ширину реально меняют удаление и пересоздание collection.
-        """
+        """Пересобрать collection с новой шириной и вернуть все документы в очередь."""
         from fastapi import HTTPException
 
         if not workspace_id:
             raise ValueError("workspace_id is required")
 
         async with await self._get_session() as session:
-            kb = await session.scalar(
-                select(KnowledgeBase).where(
-                    KnowledgeBase.id == kb_id,
-                    KnowledgeBase.workspace_id == workspace_id,
-                )
-            )
+            repo = KnowledgeRepository(session)
+            kb = await repo.get_in_workspace(kb_id, workspace_id)
             if not kb:
                 raise ValueError("KB not found")
             if str(getattr(kb, "status", "active")) == "resetting":
@@ -373,7 +291,7 @@ class KbService:
         acquired, err = await task_lock.acquire_task(kb_id, TaskType.KB_RESET, task_id)
         if not acquired:
             async with await self._get_session() as session:
-                kb = await session.get(KnowledgeBase, kb_id)
+                kb = await KnowledgeRepository(session).get(KnowledgeBase, kb_id)
                 if kb:
                     object.__setattr__(kb, "status", "error")
                     object.__setattr__(kb, "error_message", f"Lock failed: {err}"[:500])
@@ -381,48 +299,45 @@ class KbService:
             raise HTTPException(423, f"Reset lock failed: {err}")
 
         try:
-# 1. Удалить collection, 2. создать с новой (измеренной) шириной.
             await self.qdrant.delete_collection(kb_id)
             await self.qdrant.ensure_collection(kb_id, embedding_dimension)
-# Q&A был на СТАРОЙ ширине — ниже пересборка из тех же строк (reset меняет embedding KB).
             await self.qdrant.delete_qa_collection(kb_id)
             async with await self._get_session() as session:
-                await session.execute(sa_delete(KbChunk).where(KbChunk.kb_id == kb_id))
-                await session.execute(
-                    sa_update(KbDocument)
-                    .where(KbDocument.kb_id == kb_id)
-                    .values(status="pending", chunk_count=0, error_message=None)
-                )
+                repo = KnowledgeRepository(session)
+                await repo.delete_chunks_for_kb(kb_id)
+                await repo.mark_documents_pending(kb_id)
 
-                kb = await session.get(KnowledgeBase, kb_id)
+                kb = await repo.get(KnowledgeBase, kb_id)
                 if kb:
-                    object.__setattr__(kb, "embedding_provider", embedding_provider or getattr(kb, "embedding_provider", "jina"))
+                    object.__setattr__(
+                        kb,
+                        "embedding_provider",
+                        embedding_provider or getattr(kb, "embedding_provider", "jina"),
+                    )
                     object.__setattr__(kb, "embedding_model", embedding_model)
                     object.__setattr__(kb, "embedding_base_url", embedding_base_url)
                     object.__setattr__(kb, "embedding_dimension", int(embedding_dimension))
                     if embedding_api_key is not None:
                         object.__setattr__(kb, "embedding_api_key", embedding_api_key)
                     if embedding_batch_size is not None:
-                        object.__setattr__(kb, "embedding_batch_size", int(embedding_batch_size))
+                        object.__setattr__(
+                            kb, "embedding_batch_size", int(embedding_batch_size)
+                        )
                     object.__setattr__(kb, "is_locked", False)
                     object.__setattr__(kb, "status", "active")
                     object.__setattr__(kb, "error_message", None)
                 await session.commit()
 
             async with await self._get_session() as session:
-                docs = await session.execute(
-                    select(KbDocument.id).where(KbDocument.kb_id == kb_id)
-                )
-                doc_ids = [row[0] for row in docs.all()]
+                doc_ids = await KnowledgeRepository(session).list_document_ids(kb_id)
 
-# Q&A collection снесли с KB: пере-embed пар на новой ширине (#39).
             await self._reindex_qa_items(kb_id)
 
             return {"status": "active", "kb_id": kb_id, "doc_ids": doc_ids}
 
         except Exception as e:
             async with await self._get_session() as session:
-                kb = await session.get(KnowledgeBase, kb_id)
+                kb = await KnowledgeRepository(session).get(KnowledgeBase, kb_id)
                 if kb:
                     object.__setattr__(kb, "status", "error")
                     object.__setattr__(kb, "error_message", str(e)[:500])
@@ -437,33 +352,25 @@ class KbService:
     async def bind_agent(
         self, agent_id: str, workspace_id: int, kb_id: str | None
     ) -> Agent:
-        """Привязать/перепривязать/отвязать KB агента; содержимое KB не трогаем.
-
-        ``kb_id is None`` — отвязка. Чужой workspace → 404, не active → 400,
-        занята другим агентом → 409. Повторная та же привязка — идемпотентна.
-        """
+        """Привязать/перепривязать/отвязать KB агента; содержимое KB не трогаем."""
         from fastapi import HTTPException
 
         if not workspace_id:
             raise ValueError("workspace_id is required")
 
         async with await self._get_session() as session:
-            agent = await session.get(Agent, agent_id)
+            repo = KnowledgeRepository(session)
+            agent = await repo.get(Agent, agent_id)
             if not agent:
                 raise HTTPException(404, f"Agent {agent_id} not found")
 
             if kb_id is None:
                 object.__setattr__(agent, "kb_id", None)
                 await session.commit()
-                await session.refresh(agent)
+                await repo.refresh(agent)
                 return agent
 
-            kb = await session.scalar(
-                select(KnowledgeBase).where(
-                    KnowledgeBase.id == kb_id,
-                    KnowledgeBase.workspace_id == workspace_id,
-                )
-            )
+            kb = await repo.get_in_workspace(kb_id, workspace_id)
             if not kb:
                 raise HTTPException(404, "Knowledge base not found")
 
@@ -471,30 +378,11 @@ class KbService:
                 raise HTTPException(400, "KB is not active")
 
             if agent.kb_id == kb_id:
-                return agent  # идемпотентно
+                return agent
 
-# Soft-deleted агент с kb_id держит UNIQUE → 409 при rebind; сбрасываем здесь.
-            # Только deletion; paused сохраняет привязку.
-            await session.execute(
-                sa_update(Agent)
-                .where(
-                    Agent.kb_id == kb_id,
-                    Agent.id != agent_id,
-                    Agent.deleted_at.is_not(None),
-                )
-                .values(kb_id=None)
-            )
+            await repo.clear_stale_bindings(kb_id, agent_id)
 
-            other_agent = await session.scalar(
-                select(Agent.id)
-                .where(
-                    Agent.kb_id == kb_id,
-                    Agent.id != agent_id,
-                    # Блокирует только не удалённый агент; paused — владелец, чужой bind → 409.
-                    Agent.deleted_at.is_(None),
-                )
-                .limit(1)
-            )
+            other_agent = await repo.find_other_live_binding(kb_id, agent_id)
             if other_agent:
                 raise HTTPException(409, "KB is already bound to another agent")
 
@@ -503,27 +391,24 @@ class KbService:
                 await session.commit()
             except IntegrityError as exc:
                 await session.rollback()
-# Защита от гонки, ради которой есть partial unique index.
                 raise HTTPException(409, "KB is already bound to another agent") from exc
 
-            await session.refresh(agent)
+            await repo.refresh(agent)
             logger.info(
                 "KB %s привязана к агенту %s",
                 kb_id,
                 agent_id,
-                extra={"event": "knowledge.kb.bound", "kb_id": kb_id, "agent_id": agent_id},
+                extra={
+                    "event": "knowledge.kb.bound",
+                    "kb_id": kb_id,
+                    "agent_id": agent_id,
+                },
             )
             return agent
 
     async def unbind_kb_from_agents(self, kb_id: str) -> int:
-        """Снять все привязки на *kb_id*. Returns: сколько очищено.
-
-        Игнорируем `deleted_at`/`is_active`: soft-delete всё ещё держит UNIQUE,
-        иначе KB навсегда непривязываема.
-        """
+        """Снять все привязки на *kb_id*. Returns: сколько очищено."""
         async with await self._get_session() as session:
-            result = await session.execute(
-                sa_update(Agent).where(Agent.kb_id == kb_id).values(kb_id=None)
-            )
+            count = await KnowledgeRepository(session).unbind_all_agents(kb_id)
             await session.commit()
-            return result.rowcount or 0
+            return count

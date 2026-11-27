@@ -1,12 +1,16 @@
 from datetime import datetime, timedelta, timezone
-from typing import Optional
+from typing import Optional, Sequence
+
 from jose import JWTError, jwt
 from passlib.context import CryptContext
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
 import logging
 
+from app.modules.agents.repository import AgentRepository
 from app.modules.users.models import AdminUser
+from app.modules.users.repository import UserRepository
+from app.modules.workspaces.models import Workspace
+from app.modules.workspaces.repository import WorkspaceRepository
 from app.core.config import settings
 
 logger = logging.getLogger(__name__)
@@ -44,6 +48,8 @@ class AdminDeactivatedError(AuthError):
 class AuthService:
     def __init__(self, db: AsyncSession):
         self.db = db
+        self.users = UserRepository(db)
+        self.workspaces = WorkspaceRepository(db)
 
     @staticmethod
     def verify_password(plain_password: str, hashed_password: str) -> bool:
@@ -79,10 +85,7 @@ class AuthService:
     async def authenticate_admin(
         self, email: str, password: str
     ) -> AdminUser:
-        result = await self.db.execute(
-            select(AdminUser).where(AdminUser.email == email)
-        )
-        admin = result.scalar_one_or_none()
+        admin = await self.users.get_by_email(email)
 
         if not admin:
             raise AdminNotFoundError("No account found with this email")
@@ -112,10 +115,7 @@ class AuthService:
         except JWTError:
             raise TokenInvalidError("Invalid token")
 
-        result = await self.db.execute(
-            select(AdminUser).where(AdminUser.id == int(admin_id))
-        )
-        admin = result.scalar_one_or_none()
+        admin = await self.users.get_by_id(int(admin_id))
 
         if admin is None:
             raise AdminNotFoundError("Admin user not found")
@@ -140,7 +140,43 @@ class AuthService:
             is_active=True,
             workspace_id=workspace_id,
         )
-        self.db.add(admin)
+        self.users.add(admin)
         await self.db.commit()
-        await self.db.refresh(admin)
+        await self.users.refresh(admin)
+        return admin
+
+    async def count_admins(self) -> int:
+        return await self.users.count_all()
+
+    async def get_by_email(self, email: str) -> Optional[AdminUser]:
+        return await self.users.get_by_email(email)
+
+    async def bootstrap_workspace(
+        self, *, owner_email: str, name: str = "Default Workspace"
+    ) -> Workspace:
+        """Создать default workspace+quota (flush); commit — у вызывающего сценария."""
+        return await self.workspaces.create_with_default_quota(
+            name=name, owner_email=owner_email
+        )
+
+    async def list_workspace_admins(
+        self, workspace_id: int
+    ) -> Sequence[AdminUser]:
+        return await self.users.list_by_workspace(workspace_id)
+
+    async def get_admin_in_workspace(
+        self, admin_id: int, workspace_id: int
+    ) -> Optional[AdminUser]:
+        return await self.users.get_in_workspace(admin_id, workspace_id)
+
+    async def clear_agent_memberships(self, admin_user_id: int) -> None:
+        await AgentRepository(self.db).delete_all_memberships_for_admin(admin_user_id)
+
+    async def delete_admin(self, admin: AdminUser) -> None:
+        await self.users.delete(admin)
+        await self.db.commit()
+
+    async def save_admin(self, admin: AdminUser) -> AdminUser:
+        await self.db.commit()
+        await self.users.refresh(admin)
         return admin

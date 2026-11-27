@@ -14,14 +14,12 @@ import logging
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
-from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.auth.router import get_current_admin, require_chat_operator
 from app.modules.agents.deps import (
     AGENT_PAUSED_DETAIL,
     enforce_widget_origin_whitelist,
-    require_agent_for_admin,
 )
 from app.api.schemas import (
     LeadContactedRequest,
@@ -31,10 +29,9 @@ from app.api.schemas import (
 )
 from app.core.database import get_db
 from app.modules.users.models import AdminUser
-from app.modules.agents.models import Agent, AgentMember
-from app.modules.chat.models import ChatSession
 from app.modules.leads.models import Lead
-from app.modules.leads.service import SOURCE_OFFLINE_FORM, set_contacted, upsert_lead
+from app.modules.leads.service import SOURCE_OFFLINE_FORM, LeadService
+
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/v1", tags=["leads"])
@@ -58,16 +55,6 @@ def serialize_lead(lead: Lead) -> LeadPayload:
     )
 
 
-def _require_workspace(current_user: AdminUser) -> int:
-    workspace_id = getattr(current_user, "workspace_id", None)
-    if not workspace_id:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Current admin has no workspace assigned",
-        )
-    return int(workspace_id)
-
-
 @router.post("/leads", response_model=LeadPayload)
 async def submit_lead(
     payload: LeadSubmitRequest,
@@ -81,9 +68,9 @@ async def submit_lead(
     Первый раз — 201; повтор — 200 с тем же телом: виджет отличает «сохранено»
     от «сохранено снова» без дубликата.
     """
-    agent = await db.scalar(select(Agent).where(Agent.id == payload.agent_id))
+    service = LeadService(db)
+    agent = await service.get_public_agent(payload.agent_id)
     if agent is None or getattr(agent, "deleted_at", None):
-        # Неизвестный и удалённый агент — один ответ 404; существование не подтверждаем.
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Agent not found"
         )
@@ -94,17 +81,9 @@ async def submit_lead(
 
     enforce_widget_origin_whitelist(agent, request)
 
-    session: Optional[ChatSession] = None
+    session = None
     if payload.session_id:
-        session = await db.scalar(
-            select(ChatSession)
-            .where(
-                ChatSession.agent_id == agent.id,
-                ChatSession.session_id == payload.session_id,
-            )
-            .order_by(ChatSession.created_at.desc(), ChatSession.id.desc())
-        )
-        # Публичный session_id не должен привязать лид к чужому диалогу; неизвестный — без связи.
+        session = await service.find_chat_session(agent.id, payload.session_id)
         if session is None:
             logger.info(
                 "Лид отправлен для агента %s с неизвестным session id %r",
@@ -112,8 +91,7 @@ async def submit_lead(
                 payload.session_id,
             )
 
-    lead, created = await upsert_lead(
-        db,
+    lead, created = await service.upsert_lead(
         agent=agent,
         session=session,
         session_public_id=payload.session_id,
@@ -132,7 +110,11 @@ async def submit_lead(
         agent.id,
         lead.session_id,
         lead.source,
-        extra={"event": "lead.upserted", "agent_id": agent.id, "session_id": lead.session_id},
+        extra={
+            "event": "lead.upserted",
+            "agent_id": agent.id,
+            "session_id": lead.session_id,
+        },
     )
     return serialize_lead(lead)
 
@@ -152,85 +134,18 @@ async def list_leads(
     super_admin без фильтра — rollup workspace; остальные — только свои агенты.
     Без membership — пустой inbox, не весь workspace.
     """
-    conditions = []
-    if agent_id:
-        await require_agent_for_admin(db, agent_id, current_user)
-        conditions.append(Lead.agent_id == agent_id)
-    elif current_user.role == "super_admin":
-        conditions.append(Agent.workspace_id == _require_workspace(current_user))
-    else:
-        member_agent_ids = (
-            await db.execute(
-                select(AgentMember.agent_id).where(
-                    AgentMember.admin_user_id == current_user.id
-                )
-            )
-        ).scalars().all()
-        conditions.append(Lead.agent_id.in_(member_agent_ids or ["__none__"]))
-    if contacted is not None:
-        conditions.append(Lead.contacted.is_(contacted))
-
-    def _scoped(*extra):
-        return (
-            select(Lead)
-            .join(Agent, Agent.id == Lead.agent_id)
-            .where(*conditions, *extra)
-        )
-
-    scoped = _scoped().subquery()
-    total = (await db.scalar(select(func.count()).select_from(scoped))) or 0
-    # Сколько лидов ещё без контакта: COUNT из тех же строк, не отдельная колонка-счётчик.
-    uncontacted = (
-        await db.scalar(
-            select(func.count())
-            .select_from(scoped)
-            .where(scoped.c.contacted.is_(False))
-        )
-    ) or 0
-
-    rows = (
-        await db.execute(
-            _scoped()
-            .order_by(Lead.created_at.desc().nulls_last(), Lead.id.desc())
-            .offset(skip)
-            .limit(limit)
-        )
-    ).scalars().all()
-
+    rows, total, uncontacted = await LeadService(db).list_for_operator(
+        current_user,
+        agent_id=agent_id,
+        contacted=contacted,
+        skip=skip,
+        limit=limit,
+    )
     return LeadListResponse(
         items=[serialize_lead(row) for row in rows],
         total=total,
         uncontacted=uncontacted,
     )
-
-
-async def _load_lead(db: AsyncSession, lead_id: str, current_user: AdminUser) -> Lead:
-    """Один лид, видимый только своему оператору.
-
-    Не super_admin — только при membership у агента лида; иначе 404 как у неизвестного id.
-    """
-    query = (
-        select(Lead)
-        .join(Agent, Agent.id == Lead.agent_id)
-        .where(Lead.id == lead_id)
-    )
-    if current_user.role == "super_admin":
-        query = query.where(Agent.workspace_id == _require_workspace(current_user))
-    else:
-        query = query.where(
-            select(AgentMember.id)
-            .where(
-                AgentMember.agent_id == Lead.agent_id,
-                AgentMember.admin_user_id == current_user.id,
-            )
-            .exists()
-        )
-    lead = await db.scalar(query)
-    if lead is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Lead not found"
-        )
-    return lead
 
 
 @router.patch("/admin/leads/{lead_id}", response_model=LeadPayload)
@@ -241,8 +156,9 @@ async def update_lead_contacted(
     db: AsyncSession = Depends(get_db),
 ):
     """Переключить «contacted». Идемпотентно в обе стороны."""
-    lead = await _load_lead(db, lead_id, current_user)
-    lead = await set_contacted(db, lead, payload.contacted)
+    service = LeadService(db)
+    lead = await service.get_visible(lead_id, current_user)
+    lead = await service.set_contacted(lead, payload.contacted)
     return serialize_lead(lead)
 
 
@@ -252,5 +168,5 @@ async def get_lead(
     current_user: AdminUser = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    lead = await _load_lead(db, lead_id, current_user)
+    lead = await LeadService(db).get_visible(lead_id, current_user)
     return serialize_lead(lead)

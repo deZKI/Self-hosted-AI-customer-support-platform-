@@ -8,7 +8,6 @@ from fastapi import (
 )
 from fastapi.security import HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func, distinct
 from typing import Any, Dict, Optional
 import logging
 from datetime import datetime, timezone
@@ -16,9 +15,8 @@ from datetime import datetime, timezone
 import app.core.database as database
 from app.core.database import get_db
 from app.core.config import DEFAULT_AGENT_MAX_TOKENS, settings
-from app.modules.agents.models import Agent, AgentMember
-from app.modules.knowledge.models import URLSource, KnowledgeBase, KbDocument
-from app.modules.chat.models import ChatSession
+from app.modules.agents.models import Agent
+from app.modules.agents.repository import AgentRepository
 from app.modules.users.models import AdminUser
 from app.api.schemas import (
     normalize_widget_origin,
@@ -331,60 +329,26 @@ async def build_agent_config_with_stats(agent: Agent, db: AsyncSession) -> dict:
 
     `file_count` — строки KbDocument KB агента.
     """
+    repo = AgentRepository(db)
     kb_name = None
     kb_status = None
     if getattr(agent, "kb_id", None):
-        kb_row = (
-            await db.execute(
-                select(KnowledgeBase.name, KnowledgeBase.status).where(
-                    KnowledgeBase.id == agent.kb_id
-                )
-            )
-        ).first()
-        if kb_row:
-            kb_name, kb_status = kb_row[0], str(kb_row[1])
+        kb_meta = await repo.get_kb_name_status(agent.kb_id)
+        if kb_meta:
+            kb_name, kb_status = kb_meta
 
     config = build_agent_config(agent, kb_name=kb_name, kb_status=kb_status)
-    # `URLSource` в scope KB: url_count — число URL привязанной KB.
     url_count = 0
-    if getattr(agent, "kb_id", None):
-        url_count = (
-            await db.scalar(
-                select(func.count(URLSource.id)).where(
-                    URLSource.kb_id == agent.kb_id
-                )
-            )
-        ) or 0
     file_count = 0
     if getattr(agent, "kb_id", None):
-        file_count = (
-            await db.scalar(
-                select(func.count(KbDocument.id)).where(
-                    KbDocument.kb_id == agent.kb_id,
-                    ~KbDocument.filename.like("url\\_%", escape="\\"),
-                )
-            )
-        ) or 0
-    active_session_count = await db.scalar(
-        select(func.count(ChatSession.id)).where(
-            ChatSession.agent_id == agent.id,
-            ChatSession.status != "closed",
-        )
-    )
-    # Distinct visitors, не сессии: null/пустой visitor_id — аноним, не считаем человеком.
-    visitor_count = await db.scalar(
-        select(func.count(distinct(ChatSession.visitor_id))).where(
-            ChatSession.agent_id == agent.id,
-            ChatSession.visitor_id.isnot(None),
-            ChatSession.visitor_id != "",
-        )
-    )
+        url_count = await repo.count_urls_for_kb(agent.kb_id)
+        file_count = await repo.count_files_for_kb(agent.kb_id)
     config.update(
         {
             "url_count": url_count,
             "file_count": file_count,
-            "active_session_count": active_session_count or 0,
-            "visitor_count": visitor_count or 0,
+            "active_session_count": await repo.count_active_sessions(agent.id),
+            "visitor_count": await repo.count_visitors(agent.id),
         }
     )
     return config
@@ -520,8 +484,8 @@ async def require_agent_for_admin(
     Args:
         allowed_member_roles: допустимые `AgentMember.role`; None — любая роль члена.
     """
-    result = await db.execute(select(Agent).where(Agent.id == agent_id))
-    agent = result.scalar_one_or_none()
+    repo = AgentRepository(db)
+    agent = await repo.get_by_id(agent_id)
     if not agent:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail=f"Agent {agent_id} not found"
@@ -544,13 +508,7 @@ async def require_agent_for_admin(
         return agent
 
     # Не super_admin: обязательно membership
-    member_result = await db.execute(
-        select(AgentMember).where(
-            AgentMember.agent_id == agent.id,
-            AgentMember.admin_user_id == current_user.id,
-        )
-    )
-    member = member_result.scalar_one_or_none()
+    member = await repo.get_member(agent.id, current_user.id)
     if not member:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN, detail="Agent access denied"
@@ -601,8 +559,8 @@ async def require_workspace_super_for_agent(
     include_deleted: bool = False,
 ) -> Agent:
     """Super_admin workspace для lifecycle агента."""
-    result = await db.execute(select(Agent).where(Agent.id == agent_id))
-    agent = result.scalar_one_or_none()
+    repo = AgentRepository(db)
+    agent = await repo.get_by_id(agent_id)
     if not agent:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail=f"Agent {agent_id} not found"
@@ -626,7 +584,6 @@ async def require_workspace_super_for_agent(
 # Аутентификация
 security = HTTPBearer()
 
-# Глобальный экземпляр сервиса
 # ========== Внедрение зависимостей ==========
 
 
@@ -635,8 +592,7 @@ async def get_current_agent(
     db: AsyncSession = Depends(get_db),
 ) -> Agent:
     """Текущий Agent"""
-    result = await db.execute(select(Agent).where(Agent.id == agent_id))
-    agent = result.scalar_one_or_none()
+    agent = await AgentRepository(db).get_by_id(agent_id)
 
     if not agent or getattr(agent, "deleted_at", None):
         raise HTTPException(

@@ -65,12 +65,7 @@ from app.modules.chat.answer_quality import (
     is_real_question,
     looks_like_fallback,
 )
-from app.modules.leads.service import (
-    SOURCE_PRECHAT,
-    release_transcript_claim,
-    touch_transcript_sent,
-    upsert_lead,
-)
+from app.modules.leads.service import SOURCE_PRECHAT, LeadService
 from app.modules.chat.transcript_service import (
     SMTP_NOT_CONFIGURED_MESSAGE,
     SMTP_SEND_FAILED_MESSAGE,
@@ -417,8 +412,7 @@ async def absorb_prechat_submission(
     if not name and not email:
         return
     try:
-        await upsert_lead(
-            db,
+        await LeadService(db).upsert_lead(
             agent=agent,
             session=session,
             session_public_id=session.session_id,
@@ -2660,15 +2654,12 @@ async def email_session_transcript(
             detail=_(SMTP_NOT_CONFIGURED_MESSAGE, locale=locale),
         )
 
-    messages = (
-        await db.execute(
-            select(ChatMessage)
-            .where(ChatMessage.session_id == session.id)
-            .order_by(ChatMessage.created_at.asc(), ChatMessage.id.asc())
-        )
-    ).scalars().all()
+    from app.modules.chat.repositories import ChatMessageRepository
 
-    claimed, sent_at = await touch_transcript_sent(db, session.id)
+    messages = await ChatMessageRepository(db).list_for_session(session.id)
+
+    lead_service = LeadService(db)
+    claimed, sent_at = await lead_service.touch_transcript_sent(session.id)
     if not claimed:
         # Проиграли гонку (второй запрос между check и claim).
         return TranscriptEmailResponse(
@@ -2695,14 +2686,14 @@ async def email_session_transcript(
             body=body,
         )
     except SmtpNotConfigured as error:
-        await release_transcript_claim(db, session.id)
+        await lead_service.release_transcript_claim(session.id)
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=_(SMTP_NOT_CONFIGURED_MESSAGE, locale=locale),
         ) from error
     except TranscriptSendFailed as error:
         # Claim снят для retry; 502 вместо 500 с traceback.
-        await release_transcript_claim(db, session.id)
+        await lead_service.release_transcript_claim(session.id)
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail=_(SMTP_SEND_FAILED_MESSAGE, locale=locale),

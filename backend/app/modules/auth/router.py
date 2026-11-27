@@ -9,11 +9,8 @@ from fastapi import APIRouter, Depends, HTTPException, status, Request
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.ext.asyncio import AsyncSession
 from pydantic import BaseModel
-from sqlalchemy import select, func, delete
 from app.core.database import get_db
 from app.modules.users.models import AdminUser
-from app.modules.workspaces.models import Workspace, WorkspaceQuota
-from app.modules.agents.models import AgentMember
 from app.modules.auth.service import (
     AuthService,
     AuthError,
@@ -287,8 +284,7 @@ async def register(
     auth_service = AuthService(db)
 
     async with _bootstrap_lock:
-        admin_count_result = await db.execute(select(func.count(AdminUser.id)))
-        admin_count = admin_count_result.scalar() or 0
+        admin_count = await auth_service.count_admins()
 
         # Первый super_admin только без auth; дальше — через /api/admin/users.
         if admin_count > 0:
@@ -297,8 +293,7 @@ async def register(
                 detail=_("System already has an administrator", locale=locale),
             )
 
-        result = await db.execute(select(AdminUser).where(AdminUser.email == req.email))
-        existing_admin = result.scalar_one_or_none()
+        existing_admin = await auth_service.get_by_email(req.email)
 
         if existing_admin:
             raise HTTPException(
@@ -312,17 +307,9 @@ async def register(
                 detail=_("Password too short", locale=locale),
             )
 
-        # Дефолтный workspace и квота для первого админа
-        workspace = Workspace(
-            name="Default Workspace",
-            owner_email=req.email,
-        )
-        db.add(workspace)
-        await db.flush()
-
-        quota = WorkspaceQuota(workspace_id=workspace.id)
-        db.add(quota)
-        await db.flush()
+        # Дефолтный workspace и квота для первого админа (flush в репо;
+        # create_admin делает commit всей транзакции).
+        workspace = await auth_service.bootstrap_workspace(owner_email=req.email)
 
         admin = await auth_service.create_admin(
             email=req.email,
@@ -348,8 +335,7 @@ async def register(
 
 @router.get("/registration-settings", response_model=RegistrationSettingsResponse)
 async def get_registration_settings(db: AsyncSession = Depends(get_db)):
-    admin_count_result = await db.execute(select(func.count(AdminUser.id)))
-    admin_count = admin_count_result.scalar() or 0
+    admin_count = await AuthService(db).count_admins()
 
     return RegistrationSettingsResponse(
         public_registration_enabled=False,
@@ -365,8 +351,7 @@ async def update_registration_settings(
 ):
     require_super_admin(current_admin)
 
-    admin_count_result = await db.execute(select(func.count(AdminUser.id)))
-    admin_count = admin_count_result.scalar() or 0
+    admin_count = await AuthService(db).count_admins()
 
     return RegistrationSettingsResponse(
         public_registration_enabled=False,
@@ -392,8 +377,7 @@ async def create_admin_user(
             detail="Current admin has no workspace assigned",
         )
 
-    result = await db.execute(select(AdminUser).where(AdminUser.email == req.email))
-    existing_admin = result.scalar_one_or_none()
+    existing_admin = await auth_service.get_by_email(req.email)
 
     if existing_admin:
         raise HTTPException(
@@ -431,12 +415,7 @@ async def list_admin_users(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Current admin has no workspace assigned",
         )
-    result = await db.execute(
-        select(AdminUser)
-        .where(AdminUser.workspace_id == current_admin.workspace_id)
-        .order_by(AdminUser.id.asc())
-    )
-    return result.scalars().all()
+    return await AuthService(db).list_workspace_admins(current_admin.workspace_id)
 
 
 @router.patch("/users/{admin_id}", response_model=AdminUserOut)
@@ -452,13 +431,10 @@ async def update_admin_user(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Current admin has no workspace assigned",
         )
-    result = await db.execute(
-        select(AdminUser).where(
-            AdminUser.id == admin_id,
-            AdminUser.workspace_id == current_admin.workspace_id,
-        )
+    auth_service = AuthService(db)
+    admin = await auth_service.get_admin_in_workspace(
+        admin_id, current_admin.workspace_id
     )
-    admin = result.scalar_one_or_none()
 
     if not admin:
         raise HTTPException(
@@ -467,10 +443,7 @@ async def update_admin_user(
         )
 
     if req.email and req.email != admin.email:
-        existing = await db.execute(
-            select(AdminUser).where(AdminUser.email == req.email)
-        )
-        if existing.scalar_one_or_none():
+        if await auth_service.get_by_email(req.email):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Email already registered",
@@ -495,11 +468,8 @@ async def update_admin_user(
                 detail="You cannot remove your own super admin role",
             )
         # Понижение super_admin: удалить все AgentMember (доступ по workspace).
-        # К агентам — заново через /agents/{id}/members.
         if admin.role == "super_admin" and req.role != "super_admin":
-            await db.execute(
-                delete(AgentMember).where(AgentMember.admin_user_id == admin.id)
-            )
+            await auth_service.clear_agent_memberships(admin.id)
         admin.role = req.role
 
     if req.is_active is not None:
@@ -510,9 +480,7 @@ async def update_admin_user(
             )
         admin.is_active = req.is_active
 
-    await db.commit()
-    await db.refresh(admin)
-    return admin
+    return await auth_service.save_admin(admin)
 
 
 @router.delete("/users/{admin_id}")
@@ -533,13 +501,10 @@ async def delete_admin_user(
             detail="Current admin has no workspace assigned",
         )
 
-    result = await db.execute(
-        select(AdminUser).where(
-            AdminUser.id == admin_id,
-            AdminUser.workspace_id == current_admin.workspace_id,
-        )
+    auth_service = AuthService(db)
+    admin = await auth_service.get_admin_in_workspace(
+        admin_id, current_admin.workspace_id
     )
-    admin = result.scalar_one_or_none()
 
     if not admin:
         raise HTTPException(
@@ -547,8 +512,7 @@ async def delete_admin_user(
             detail="Admin user not found in your workspace",
         )
 
-    await db.delete(admin)
-    await db.commit()
+    await auth_service.delete_admin(admin)
     return {"ok": True}
 
 
@@ -656,5 +620,5 @@ async def change_own_password(
         )
 
     current_admin.hashed_password = AuthService.hash_password(req.new_password)
-    await db.commit()
+    await AuthService(db).save_admin(current_admin)
     return None

@@ -11,26 +11,22 @@ from typing import Optional
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.auth.router import require_chat_operator
 from app.modules.agents.deps import require_agent_for_admin
+from app.modules.agents.repository import AgentRepository
 from app.core.database import get_db
 from app.modules.users.models import AdminUser
-from app.modules.agents.models import Agent, AgentMember
 from app.modules.analytics import service as analytics_service
+from app.modules.analytics.queries import AnalyticsQueries
 from app.modules.analytics.service import (
     RANGE_DAYS,
     build_csv,
     build_tile,
-    collect_metrics,
-    daily_series,
     frozen_metric,
     funnel_summary,
-    outcome_split,
     resolve_window,
-    top_unanswered,
     window_from_bounds,
     window_label,
 )
@@ -64,25 +60,17 @@ async def _visible_agent_ids(
     if agent_id:
         await require_agent_for_admin(db, agent_id, current_user)
         return [agent_id]
+    repo = AgentRepository(db)
     if current_user.role == "super_admin":
         if not current_user.workspace_id:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Current admin has no workspace assigned",
             )
-        rows = await db.execute(
-            select(Agent.id).where(
-                Agent.workspace_id == current_user.workspace_id,
-                Agent.deleted_at.is_(None),
-            )
+        return list(
+            await repo.list_active_ids_in_workspace(current_user.workspace_id)
         )
-        return [row[0] for row in rows.all()]
-    rows = await db.execute(
-        select(AgentMember.agent_id).where(
-            AgentMember.admin_user_id == current_user.id
-        )
-    )
-    return [row[0] for row in rows.all()]
+    return list(await repo.list_member_agent_ids(current_user.id))
 
 
 def _request_locale(request: Request) -> Optional[str]:
@@ -154,9 +142,10 @@ async def get_analytics(
     window, _label = _resolve_filters(request, range, from_, to)
 
     agent_ids = await _visible_agent_ids(db, current_user, agent_id)
-    current = await collect_metrics(db, agent_ids, window.start, window.end)
-    previous = await collect_metrics(
-        db, agent_ids, window.previous_start, window.previous_end
+    queries = AnalyticsQueries(db)
+    current = await queries.collect_metrics(agent_ids, window.start, window.end)
+    previous = await queries.collect_metrics(
+        agent_ids, window.previous_start, window.previous_end
     )
 
     metrics = {}
@@ -216,9 +205,10 @@ async def get_stats_overview(
     """
     window, label = _resolve_filters(request, range, from_, to)
     agent_ids = await _visible_agent_ids(db, current_user, agent_id)
-    current = await collect_metrics(db, agent_ids, window.start, window.end)
-    previous = await collect_metrics(
-        db, agent_ids, window.previous_start, window.previous_end
+    queries = AnalyticsQueries(db)
+    current = await queries.collect_metrics(agent_ids, window.start, window.end)
+    previous = await queries.collect_metrics(
+        agent_ids, window.previous_start, window.previous_end
     )
 
     tiles = {
@@ -235,11 +225,11 @@ async def get_stats_overview(
         },
         "tiles": tiles,
         "funnel": funnel_summary(current),
-        "outcome_split": await outcome_split(
-            db, agent_ids, window.start, window.end
+        "outcome_split": await queries.outcome_split(
+            agent_ids, window.start, window.end
         ),
-        "top_unanswered": await top_unanswered(
-            db, agent_ids, window.start, window.end, limit=top_limit
+        "top_unanswered": await queries.top_unanswered(
+            agent_ids, window.start, window.end, limit=top_limit
         ),
     }
 
@@ -261,7 +251,9 @@ async def export_stats_csv(
     """
     window, label = _resolve_filters(request, range, from_, to)
     agent_ids = await _visible_agent_ids(db, current_user, agent_id)
-    rows = await daily_series(db, agent_ids, window.start, window.end)
+    rows = await AnalyticsQueries(db).daily_series(
+        agent_ids, window.start, window.end
+    )
     body = build_csv(rows)
 
     filename = f"basjoo-stats-{window.start.date().isoformat()}_{window.end.date().isoformat()}.csv"

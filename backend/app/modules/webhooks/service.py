@@ -30,12 +30,12 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
 import httpx
-from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.encryption import decrypt_api_key
 from app.modules.agents.models import Agent
 from app.modules.webhooks.models import WebhookDelivery
+from app.modules.webhooks.repository import WebhookRepository
 
 logger = logging.getLogger(__name__)
 
@@ -110,7 +110,8 @@ def enqueue_webhook(
         status="pending",
         attempts=0,
     )
-    db.add(delivery)
+    # Без commit: строка живёт в транзакции вызывающего (Lead+Outbox и т.п.).
+    WebhookRepository(db).add(delivery)
     return delivery
 
 async def enqueue_webhook_for_agent_id(
@@ -123,11 +124,7 @@ async def enqueue_webhook_for_agent_id(
     """
     if not agent_id:
         return None
-    agent = (
-        await db.execute(
-            select(Agent).where(Agent.id == str(agent_id)).limit(1)
-        )
-    ).scalar_one_or_none()
+    agent = await WebhookRepository(db).get_agent(str(agent_id))
     return enqueue_webhook(db, agent, event, data)
 
 def enqueue_lead_created(
@@ -176,26 +173,10 @@ async def drain_pending_webhooks(
     планировщика для остальной очереди.
     """
     cutoff = now or datetime.now(timezone.utc)
+    repo = WebhookRepository(db)
     # Один процесс планировщика на очередь; без блокировки строк второй воркер
     # доставит то же событие дважды.
-    rows = list(
-        (
-            await db.execute(
-                select(WebhookDelivery)
-                .where(
-                    WebhookDelivery.status == "pending",
-                    or_(
-                        WebhookDelivery.next_attempt_at.is_(None),
-                        WebhookDelivery.next_attempt_at <= cutoff,
-                    ),
-                )
-                .order_by(WebhookDelivery.created_at.asc(), WebhookDelivery.id.asc())
-                .limit(limit)
-            )
-        )
-        .scalars()
-        .all()
-    )
+    rows = list(await repo.list_pending(cutoff=cutoff, limit=limit))
 
     stats = {"delivered": 0, "retrying": 0, "failed": 0, "skipped": 0}
     if not rows:
@@ -204,11 +185,7 @@ async def drain_pending_webhooks(
     agent_ids = {row.agent_id for row in rows}
     agents = {
         agent.id: agent
-        for agent in (
-            await db.execute(select(Agent).where(Agent.id.in_(agent_ids)))
-        )
-        .scalars()
-        .all()
+        for agent in await repo.list_agents_by_ids(agent_ids)
     }
 
     for row in rows:
