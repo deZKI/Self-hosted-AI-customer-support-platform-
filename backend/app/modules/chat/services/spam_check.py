@@ -18,7 +18,7 @@ import logging
 import re
 from typing import List, Optional
 
-from app.modules.chat.session_state import should_ai_answer
+from app.modules.chat.services.handoff import should_ai_answer
 
 logger = logging.getLogger(__name__)
 

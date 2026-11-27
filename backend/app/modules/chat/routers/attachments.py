@@ -39,7 +39,7 @@ from app.modules.chat.schemas import (
 from app.core.database import get_db
 from app.modules.agents.exports import Agent
 from app.modules.chat.models import ChatAttachment, ChatSession
-from app.modules.chat.attachment_service import (
+from app.modules.chat.services.attachments import (
     ALLOWED_ATTACHMENT_EXTENSIONS,
     AttachmentService,
     attachment_extension,
@@ -104,8 +104,7 @@ async def upload_chat_attachment(
             status_code=status.HTTP_400_BAD_REQUEST, detail=UNSUPPORTED_TYPE_DETAIL
         )
 
-    # Ленивый import: chat.router тяжёлый, не тянуть при import модуля.
-    from app.modules.chat.router import (
+    from app.modules.chat.services.sessions import (
         get_or_create_chat_session,
         resolve_public_chat_session,
     )

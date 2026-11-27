@@ -121,15 +121,12 @@ async def test_chat_messages_include_sources(public_client, default_agent_id):
 async def test_chat_stream_hides_internal_errors(
     public_client, default_agent_id, monkeypatch
 ):
-    from app.modules.chat.exports import router as endpoints
-
     async def broken_chat_completion(*args, **kwargs):
         raise RuntimeError("provider secret exploded")
         yield  # pragma: no cover
 
     monkeypatch.setattr(
-        endpoints,
-        "get_llm_service",
+        "app.modules.chat.services.chat.get_llm_service",
         lambda **kwargs: type(
             "BrokenLLM", (), {"chat_completion": broken_chat_completion}
         )(),

@@ -13,7 +13,7 @@ from sqlalchemy import and_, delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.chat.models import ChatSession
-from app.modules.chat.outcome_classifier import classify_candidates_query
+from app.modules.chat.services.outcome_classifier import classify_candidates_query
 
 
 class ChatSessionRepository:
@@ -110,3 +110,34 @@ class ChatSessionRepository:
             classify_candidates_query(cutoff, limit)
         )
         return result.scalars().all()
+
+    async def find_active_by_agent_and_public_id(
+        self, agent_id: str, public_session_id: str
+    ) -> Optional[ChatSession]:
+        """Активная (не closed) сессия по публичному id агента."""
+        result = await self._session.execute(
+            select(ChatSession)
+            .where(
+                ChatSession.agent_id == agent_id,
+                ChatSession.session_id == public_session_id,
+                ChatSession.status != "closed",
+            )
+            .order_by(ChatSession.created_at.desc(), ChatSession.id.desc())
+        )
+        return result.scalars().first()
+
+    async def resolve_public(self, public_session_id: str) -> Optional[ChatSession]:
+        """Публичная сессия: предпочитаем незакрытую, затем свежую."""
+        from sqlalchemy import case
+
+        result = await self._session.execute(
+            select(ChatSession)
+            .where(ChatSession.session_id == public_session_id)
+            .order_by(
+                case((ChatSession.status == "closed", 1), else_=0),
+                ChatSession.created_at.desc(),
+                ChatSession.id.desc(),
+            )
+        )
+        return result.scalars().first()
+

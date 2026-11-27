@@ -21,7 +21,7 @@ import logging
 from datetime import datetime, timezone
 from typing import Optional
 
-from app.modules.chat.business_hours import is_online
+from app.modules.chat.services.business_hours import is_online
 
 logger = logging.getLogger(__name__)
 

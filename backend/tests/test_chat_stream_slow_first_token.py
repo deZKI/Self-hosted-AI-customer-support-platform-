@@ -12,7 +12,6 @@ import pytest
 import pytest_asyncio
 
 import app.core.database as database
-from app.modules.chat.exports import router as endpoints
 from app.core.encryption import encrypt_api_key
 from app.modules.agents.exports import Agent
 
@@ -65,10 +64,11 @@ def _parse_sse(body: str) -> list:
 async def test_slow_first_token_still_streams_the_reply(
     public_client, default_agent_id, monkeypatch
 ) -> None:
-    monkeypatch.setattr(endpoints, "STREAM_FIRST_TOKEN_TIMEOUT_SECONDS", 0.05)
     monkeypatch.setattr(
-        endpoints,
-        "get_llm_service",
+        "app.modules.chat.routers.chat.STREAM_FIRST_TOKEN_TIMEOUT_SECONDS", 0.05
+    )
+    monkeypatch.setattr(
+        "app.modules.chat.services.chat.get_llm_service",
         lambda **kwargs: _SlowFirstTokenLLM(0.2, "hello"),
     )
 

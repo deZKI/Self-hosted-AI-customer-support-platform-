@@ -182,7 +182,7 @@ async def test_context_layer_order_preserved(
             ]
 
     monkeypatch.setattr(
-        "app.modules.chat.router.KbRetrievalService", FakeRetriever
+        "app.modules.chat.services.chat.KbRetrievalService", FakeRetriever
     )
 
     async def fake_qa_search(self, *args, **kwargs):
@@ -218,7 +218,7 @@ async def test_context_layer_order_preserved(
         return [_Att()]
 
     monkeypatch.setattr(
-        "app.modules.chat.router.load_turn_attachments", _fake_load
+        "app.modules.chat.services.chat.load_turn_attachments", _fake_load
     )
 
     from app.modules.chat.exports import ChatRequest
@@ -313,7 +313,7 @@ async def test_fixed_facts_qa_rag_citations_no_answer_blocks(
             ]
 
     monkeypatch.setattr(
-        "app.modules.chat.router.KbRetrievalService", FakeRetriever
+        "app.modules.chat.services.chat.KbRetrievalService", FakeRetriever
     )
     with_kb = await _system_content(default_agent_id, "что в базе?")
     assert load_chat_prompt("rag_context") in with_kb

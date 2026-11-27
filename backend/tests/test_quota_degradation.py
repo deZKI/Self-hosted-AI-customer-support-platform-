@@ -92,7 +92,7 @@ async def test_no_code_path_answers_429_for_a_message_count(
     from app.integrations.llm import MockLLMService
 
     monkeypatch.setattr(
-        "app.modules.chat.router.get_llm_service",
+        "app.modules.chat.services.chat.get_llm_service",
         lambda **kwargs: MockLLMService(model=kwargs.get("model") or "mock-model"),
     )
 
@@ -131,7 +131,7 @@ async def test_more_than_1500_messages_in_a_day_keeps_answering(
         assert row is not None
 
     monkeypatch.setattr(
-        "app.modules.chat.router.get_llm_service",
+        "app.modules.chat.services.chat.get_llm_service",
         lambda **kwargs: MockLLMService(model=kwargs.get("model") or "mock-model"),
     )
     response = await public_client.post(

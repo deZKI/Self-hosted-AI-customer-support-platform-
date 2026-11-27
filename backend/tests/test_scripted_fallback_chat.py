@@ -102,7 +102,7 @@ def _forbid_provider(monkeypatch: Any) -> None:
             f"get_llm_service was called with model={kwargs.get('model')!r}"
         )
 
-    monkeypatch.setattr("app.modules.chat.router.get_llm_service", factory)
+    monkeypatch.setattr("app.modules.chat.services.chat.get_llm_service", factory)
 
 def _count_embeddings(monkeypatch: Any) -> list[list[str]]:
     """Записывает каждый вызов `DocumentParser.embed_texts`; список должен остаться пустым."""
@@ -128,7 +128,7 @@ def _install_provider(monkeypatch: Any, llm: Any) -> list[Any]:
         calls.append(kwargs)
         return llm
 
-    monkeypatch.setattr("app.modules.chat.router.get_llm_service", factory)
+    monkeypatch.setattr("app.modules.chat.services.chat.get_llm_service", factory)
     return calls
 
 async def _configure_agent(

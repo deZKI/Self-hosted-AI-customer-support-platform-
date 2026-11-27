@@ -180,7 +180,7 @@ def mock_llm_service(monkeypatch, request):
     monkeypatch.setattr(
         "app.integrations.llm.get_llm_service", _mock_get_llm_service
     )
-    monkeypatch.setattr("app.modules.chat.router.get_llm_service", _mock_get_llm_service)
+    monkeypatch.setattr("app.modules.chat.services.chat.get_llm_service", _mock_get_llm_service)
     monkeypatch.setattr(
         "app.modules.agents.router.get_llm_service", _mock_get_llm_service
     )

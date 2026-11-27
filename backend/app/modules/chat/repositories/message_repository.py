@@ -192,3 +192,65 @@ class ChatMessageRepository:
         await self._session.execute(
             delete(ChatMessage).where(ChatMessage.session_id.in_(list(session_ids)))
         )
+
+    async def count_user_messages_since(
+        self, session_pk: str, *, since: datetime
+    ) -> int:
+        result = await self._session.execute(
+            select(func.count(ChatMessage.id)).where(
+                ChatMessage.session_id == session_pk,
+                ChatMessage.role == "user",
+                ChatMessage.created_at >= since,
+            )
+        )
+        return int(result.scalar() or 0)
+
+    async def count_user_messages_for_agent_visitor_since(
+        self,
+        agent_id: str,
+        *,
+        since: datetime,
+        visitor_id: Optional[str] = None,
+        visitor_ip: Optional[str] = None,
+    ) -> int:
+        """Лимит RPM без session_id: по visitor_id или visitor_ip агента."""
+        identity_filter = None
+        if visitor_id:
+            identity_filter = ChatSession.visitor_id == visitor_id
+        elif visitor_ip:
+            identity_filter = ChatSession.visitor_ip == visitor_ip
+        if identity_filter is None:
+            return 0
+        result = await self._session.execute(
+            select(func.count(ChatMessage.id))
+            .join(ChatSession, ChatMessage.session_id == ChatSession.id)
+            .where(
+                ChatSession.agent_id == agent_id,
+                identity_filter,
+                ChatMessage.role == "user",
+                ChatMessage.created_at >= since,
+            )
+        )
+        return int(result.scalar() or 0)
+
+    async def list_recent_for_session(
+        self, session_pk: str, *, limit: int = 10
+    ) -> Sequence[ChatMessage]:
+        result = await self._session.execute(
+            select(ChatMessage)
+            .where(ChatMessage.session_id == session_pk)
+            .order_by(ChatMessage.created_at.desc())
+            .limit(limit)
+        )
+        return result.scalars().all()
+
+    async def get_in_session(
+        self, message_id: int, session_pk: str
+    ) -> Optional[ChatMessage]:
+        return await self._session.scalar(
+            select(ChatMessage).where(
+                ChatMessage.id == message_id,
+                ChatMessage.session_id == session_pk,
+            )
+        )
+

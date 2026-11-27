@@ -44,7 +44,7 @@ def smtp_configured(monkeypatch):
 
     recorder = Recorder()
     monkeypatch.setattr(
-        "app.modules.chat.router.send_transcript_email", recorder, raising=True
+        "app.modules.chat.routers.admin_sessions.send_transcript_email", recorder, raising=True
     )
     return recorder
 
@@ -57,7 +57,7 @@ def smtp_unconfigured(monkeypatch):
     async def _explode(**_kwargs):
         raise AssertionError("Nothing may be sent when SMTP is unconfigured")
 
-    monkeypatch.setattr("app.modules.chat.router.send_transcript_email", _explode)
+    monkeypatch.setattr("app.modules.chat.routers.admin_sessions.send_transcript_email", _explode)
 
 async def _agent_id() -> str:
     from app.modules.agents.exports import Agent
@@ -191,7 +191,7 @@ async def test_failed_send_releases_the_claim(client, smtp_configured, monkeypat
     async def _fail(**_kwargs):
         raise transcript_service.TranscriptSendFailed("550 mailbox unavailable")
 
-    monkeypatch.setattr("app.modules.chat.router.send_transcript_email", _fail)
+    monkeypatch.setattr("app.modules.chat.routers.admin_sessions.send_transcript_email", _fail)
     failed = await client.post(f"/api/v1/admin/sessions/{session_id}/email-transcript")
     assert failed.status_code == 502, failed.text
 
@@ -204,7 +204,7 @@ async def test_failed_send_releases_the_claim(client, smtp_configured, monkeypat
         assert session.transcript_sent_at is None
 
     # And the retry, with a working sender, succeeds.
-    monkeypatch.setattr("app.modules.chat.router.send_transcript_email", smtp_configured)
+    monkeypatch.setattr("app.modules.chat.routers.admin_sessions.send_transcript_email", smtp_configured)
     retried = await client.post(f"/api/v1/admin/sessions/{session_id}/email-transcript")
     assert retried.status_code == 200, retried.text
     assert retried.json()["sent"] is True

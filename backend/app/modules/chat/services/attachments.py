@@ -25,11 +25,11 @@ import os
 from pathlib import Path
 from typing import Any, Iterable, Optional, Sequence
 
-from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.constants import EXT_TO_MIME
 from app.modules.chat.models import ChatAttachment
+from app.modules.chat.repositories.attachment_repository import ChatAttachmentRepository
 from app.integrations.embeddings.document_parser import DocumentParser
 from app.modules.knowledge.exports import sanitise_upload_filename
 
@@ -51,7 +51,7 @@ MAX_ATTACHMENT_PROMPT_CHARS = 10000
 
 def _load_attachment_prompt_parts() -> tuple[str, str]:
     """Заголовок и примечание об обрезке из attachments.md (разделитель ---)."""
-    from app.modules.chat.prompt_templates import load_chat_prompt
+    from app.modules.chat.services.prompts.templates import load_chat_prompt
 
     raw = load_chat_prompt("attachments")
     if "\n---\n" in raw:
@@ -154,8 +154,7 @@ class AttachmentService:
             size_bytes=len(content),
             status="uploaded",
         )
-        db.add(attachment)
-        await db.flush()
+        await ChatAttachmentRepository(db).create(attachment)
 
         path = storage_path_for(session_db_id, str(attachment.id), filename)
         # Запись 5 MB на loop заблокировала бы остальные запросы.
@@ -191,19 +190,8 @@ async def load_turn_attachments(
     Scope сессии-владельца: чужой id не найден — чужой документ не попадёт в промпт.
     Неизвестный id отбрасывается без raise — ответ на сообщение всё равно идёт.
     """
-    wanted = [str(attachment_id) for attachment_id in attachment_ids if attachment_id]
-    if not wanted:
-        return []
-    rows = (
-        await db.execute(
-            select(ChatAttachment).where(
-                ChatAttachment.id.in_(wanted),
-                ChatAttachment.session_id == session_db_id,
-            )
-        )
-    ).scalars().all()
-    by_id = {str(row.id): row for row in rows}
-    return [by_id[attachment_id] for attachment_id in wanted if attachment_id in by_id]
+    return await ChatAttachmentRepository(db).list_for_turn(session_db_id, attachment_ids)
+
 
 async def bind_turn_attachments(
     db: AsyncSession,
@@ -218,19 +206,10 @@ async def bind_turn_attachments(
     Returns:
         Число привязанных строк.
     """
-    wanted = [str(attachment_id) for attachment_id in attachment_ids if attachment_id]
-    if not wanted:
-        return 0
-    result = await db.execute(
-        update(ChatAttachment)
-        .where(
-            ChatAttachment.id.in_(wanted),
-            ChatAttachment.session_id == session_db_id,
-            ChatAttachment.message_id.is_(None),
-        )
-        .values(message_id=message_id)
+    return await ChatAttachmentRepository(db).bind_to_message(
+        session_db_id, attachment_ids, message_id
     )
-    return result.rowcount or 0
+
 
 def build_attachment_block(attachments: Sequence[Any]) -> str:
     """Текст вложений хода в ОДНОМ untrusted-блоке ('' если пусто).

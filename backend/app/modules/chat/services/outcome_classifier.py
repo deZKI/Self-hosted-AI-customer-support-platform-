@@ -31,7 +31,7 @@ from sqlalchemy import or_, select
 
 from app.modules.agents.exports import Agent
 from app.modules.chat.models import ChatMessage, ChatSession
-from app.modules.chat.answer_quality import normalize_text
+from app.modules.chat.services.answer_quality import normalize_text
 
 logger = logging.getLogger(__name__)
 

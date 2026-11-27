@@ -114,14 +114,16 @@ async def test_chat_stream_without_api_key_reports_api_key_missing(setup_test_db
 
 async def test_missing_key_never_builds_a_mock_llm(monkeypatch, setup_test_db):
     """`prepare_chat_request` падает до вызова `get_llm_service`."""
-    from app.modules.chat.exports import router as endpoints
+    from app.modules.chat.exports import prepare_chat_request
 
     agent_id = await _keyless_agent()
 
     def _explode(**kwargs):  # pragma: no cover - must never be reached
         raise AssertionError("get_llm_service must not be called without a key")
 
-    monkeypatch.setattr(endpoints, "get_llm_service", _explode)
+    monkeypatch.setattr(
+        "app.modules.chat.services.chat.get_llm_service", _explode
+    )
 
     class _Request:
         headers: dict[str, str] = {}
@@ -129,7 +131,7 @@ async def test_missing_key_never_builds_a_mock_llm(monkeypatch, setup_test_db):
     from app.modules.chat.exports import ChatRequest
     async with database.AsyncSessionLocal() as session:
         with pytest.raises(Exception) as excinfo:
-            await endpoints.prepare_chat_request(
+            await prepare_chat_request(
                 ChatRequest(agent_id=agent_id, message="hi"), _Request(), session
             )
 

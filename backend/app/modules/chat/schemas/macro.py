@@ -1,4 +1,4 @@
-"""Wire-схемы macros (request/response)."""
+"""Wire-схемы macros."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ from typing import List, Optional
 
 from pydantic import BaseModel, Field, field_validator
 
-from app.modules.chat.macro_entities import MacroPayload
+from app.modules.chat.entities import MacroPayload
 
 MACRO_NAME_MAX_LENGTH = 200
 MACRO_BODY_MAX_LENGTH = 2500
@@ -25,7 +25,6 @@ class MacroCreateRequest(BaseModel):
         if not text:
             raise ValueError("must not be blank")
         return text
-
 
 
 class MacroUpdateRequest(BaseModel):
@@ -49,10 +48,8 @@ class MacroUpdateRequest(BaseModel):
         return text
 
 
-
 class MacroListResponse(BaseModel):
-    """`GET /api/v1/admin/macros` — форма для picker консоли."""
+    """`GET /api/v1/admin/macros`."""
 
     items: List[MacroPayload] = Field(default_factory=list)
     total: int = 0
-

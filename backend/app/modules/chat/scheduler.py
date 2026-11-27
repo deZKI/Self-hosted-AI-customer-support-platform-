@@ -10,8 +10,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import AsyncSessionLocal
 from app.core.logging import safe_error_message
-from app.modules.agents.exports import AgentRepository
-from app.modules.chat.outcome_classifier import (
+from app.modules.agents.repository import AgentRepository
+from app.modules.chat.services.outcome_classifier import (
     CLASSIFY_QUIET_MINUTES,
     DEFAULT_CLASSIFIER,
     OUTCOMES as OUTCOME_VALUES,

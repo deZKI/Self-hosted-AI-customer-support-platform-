@@ -79,7 +79,7 @@ async def test_fixed_facts_outrank_a_contradicting_chunk_and_come_before_it(
                 }
             ]
 
-    monkeypatch.setattr("app.modules.chat.router.KbRetrievalService", FakeRetriever)
+    monkeypatch.setattr("app.modules.chat.services.chat.KbRetrievalService", FakeRetriever)
 
     content = await _system_content(default_agent_id)
     assert CONTRADICTING_CHUNK in content

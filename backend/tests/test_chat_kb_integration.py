@@ -53,8 +53,8 @@ def _patched_chat_deps(agent: MagicMock):
     mock_chat_session.id = "session_123"
     mock_chat_session.status = "active"
 
-    mock_get_db = patch("app.modules.chat.router.get_db")
-    mock_session_fn = patch("app.modules.chat.router.get_or_create_chat_session")
+    mock_get_db = patch("app.core.database.get_db")
+    mock_session_fn = patch("app.modules.chat.services.chat.get_or_create_chat_session")
 
     return mock_session, mock_get_db, mock_session_fn, mock_chat_session
 
@@ -88,7 +88,7 @@ async def test_playground_chat_uses_kb_context_after_indexing():
         mock_get_db.return_value.__aexit__ = AsyncMock(return_value=False)
         with session_p as mock_session_fn:
             mock_session_fn.return_value = chat_session
-            with patch("app.modules.chat.router.KbRetrievalService") as mock_kb_svc_cls:
+            with patch("app.modules.chat.services.chat.KbRetrievalService") as mock_kb_svc_cls:
                 mock_kb_svc = MagicMock()
                 # Simulate retrieval returning content from an indexed document
                 mock_kb_svc.retrieve = AsyncMock(
@@ -317,7 +317,7 @@ async def test_kb_ingestion_to_retrieval_regression_path():
         with session_p as mock_session_fn:
             mock_session_fn.return_value = chat_session
             # Simulate KB retrieval returning content from a "ready" indexed document
-            with patch("app.modules.chat.router.KbRetrievalService") as mock_kb_svc_cls:
+            with patch("app.modules.chat.services.chat.KbRetrievalService") as mock_kb_svc_cls:
                 mock_kb_svc = MagicMock()
                 mock_kb_svc.retrieve = AsyncMock(
                     return_value=[
@@ -402,7 +402,7 @@ async def test_chat_context_ignores_a_document_that_failed_ingestion():
         mock_get_db.return_value.__aexit__ = AsyncMock(return_value=False)
         with session_p as mock_session_fn:
             mock_session_fn.return_value = chat_session
-            with patch("app.modules.chat.router.KbRetrievalService") as mock_kb_svc_cls:
+            with patch("app.modules.chat.services.chat.KbRetrievalService") as mock_kb_svc_cls:
                 mock_kb_svc = MagicMock()
                 mock_kb_svc.retrieve = AsyncMock(return_value=[])
                 mock_kb_svc_cls.return_value = mock_kb_svc

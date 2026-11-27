@@ -36,7 +36,7 @@ def captured_prompts(monkeypatch):
     def _factory(*args, **kwargs):
         return CapturingLLM(*args, **kwargs)
 
-    monkeypatch.setattr("app.modules.chat.router.get_llm_service", _factory)
+    monkeypatch.setattr("app.modules.chat.services.chat.get_llm_service", _factory)
     return captured
 
 async def _agent_id() -> str:
