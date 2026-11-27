@@ -58,7 +58,7 @@ def failing_embedding_provider(monkeypatch):
 
 async def _run_real_ingest(kb_id: str, workspace_id: int, filename: str) -> str:
     """Drive the production ingest path and return the doc id it failed on."""
-    from app.modules.knowledge.document_processor import KbDocumentProcessor
+    from app.modules.knowledge.services.documents import KbDocumentProcessor
 
     processor = KbDocumentProcessor()
     async with database.AsyncSessionLocal() as session:

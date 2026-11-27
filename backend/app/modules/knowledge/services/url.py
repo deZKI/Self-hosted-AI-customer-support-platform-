@@ -10,19 +10,17 @@ import logging
 
 from app.core.logging import safe_error_message
 from typing import List, Optional
-from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
-from app.modules.knowledge.models import URLSource, normalize_url
+from app.common import compute_content_hash, compute_item_hash, normalize_url
+from app.modules.knowledge.models import URLSource
 import app.core.database as database
 
 logger = logging.getLogger(__name__)
 
 # ========== Хелперы diffed refetch (#47) ==========
 
-from app.modules.knowledge.repositories.url_repository import (
-    UrlRepository,
-    url_document_filename,
-)
+from app.modules.knowledge.constants import url_document_filename
+from app.modules.knowledge.repositories.url_repository import UrlRepository
 
 async def _url_document(session, kb_id: str, url_id: int):
     """Последний документ от этой строки URL (None, если не индексировали)."""
@@ -56,7 +54,7 @@ async def _drop_stale_url_documents(
                 safe_error_message(exc),
             )
         await repo.delete_chunks_for_doc(doc.id)
-        await repo.delete_entity(doc)
+        await repo.delete_document(doc)
     return len(stale)
 
 # ========== Фоновые задачи обработки ==========
@@ -85,7 +83,7 @@ async def process_url_refetch(
     """
     from app.integrations.redis.task_lock import task_lock
     from app.integrations.crawler.crawler import SiteCrawler
-    from app.modules.knowledge.document_processor import KbDocumentProcessor
+    from app.modules.knowledge.services.documents import KbDocumentProcessor
     from app.integrations.crawler.url_safety import validate_url_safe
 
     logger.info(
@@ -114,12 +112,8 @@ async def process_url_refetch(
             return
 
         async with database.AsyncSessionLocal() as session:
-            from app.modules.knowledge.models import KnowledgeBase
-
-            kb_result = await session.execute(
-                select(KnowledgeBase).where(KnowledgeBase.id == kb_id)
-            )
-            kb = kb_result.scalar_one_or_none()
+            repo = UrlRepository(session)
+            kb = await repo.get_kb(kb_id)
             if not kb:
                 logger.error(
                     "[URL Refetch] KB %s не найдена",
@@ -131,15 +125,7 @@ async def process_url_refetch(
             workspace_id = int(kb.workspace_id)
 
             # Запрос URL для обработки
-            query = select(URLSource).where(
-                URLSource.kb_id == kb_id,
-                URLSource.status.in_(["pending", "success", "failed"]),
-            )
-            if url_ids:
-                query = query.where(URLSource.id.in_(url_ids))
-
-            result = await session.execute(query)
-            urls_to_process = result.scalars().all()
+            urls_to_process = list(await repo.list_for_refetch(kb_id, url_ids))
 
             logger.info(
                 "[URL Refetch] Обработка %s URL",
@@ -178,7 +164,6 @@ async def process_url_refetch(
 
                 # Статус fetching
                 from datetime import datetime, timezone
-                from app.modules.knowledge.models import KbDocument, compute_item_hash
 
                 try:
                     # Commit внутри try намеренно: сбой раньше уходил во внешний
@@ -206,8 +191,6 @@ async def process_url_refetch(
                     # #47 diffed refetch: ключ по *нормализованному* тексту,
                     # который реально проиндексирован, а не по сырому ответу crawler.
                     # Без изменений — только `last_fetched_at`, без parse/chunk/embed.
-                    from app.modules.knowledge.models import compute_content_hash
-
                     content_hash = compute_content_hash(page_result.content or "")
                     item_hash = compute_item_hash(page_result.content or "")
                     previous_doc = await _url_document(session, kb_id, url_id)
@@ -292,12 +275,9 @@ async def process_url_refetch(
                     # `populate_existing` обязателен: при expire_on_commit=False identity map
                     # иначе вернёт строку до записи из сессии process_document —
                     # status=pending и is_indexed=False у всех URL.
-                    doc_result = await session.execute(
-                        select(KbDocument)
-                        .where(KbDocument.id == doc.id, KbDocument.kb_id == kb_id)
-                        .execution_options(populate_existing=True)
+                    updated_doc = await UrlRepository(session).get_document_fresh(
+                        kb_id, str(doc.id)
                     )
-                    updated_doc = doc_result.scalar_one_or_none()
 
                     # is_indexed только при успешной обработке документа
                     if updated_doc and getattr(updated_doc, "status", None) == "ready":
@@ -367,17 +347,9 @@ async def _store_crawl_error(
 
     Upsert: при том же normalized URL — обновить `last_error`, иначе новая строка.
     """
-    import sqlalchemy as sa
-
+    repo = UrlRepository(session)
     normalized = normalize_url(start_url)
-    existing = (
-        await session.execute(
-            sa.select(URLSource).where(
-                URLSource.kb_id == kb_id,
-                URLSource.normalized_url == normalized,
-            )
-        )
-    ).scalar_one_or_none()
+    existing = await repo.find_by_kb_and_normalized(kb_id, normalized)
 
     if existing:
         existing.status = "failed"
@@ -390,7 +362,7 @@ async def _store_crawl_error(
             status="failed",
             last_error=error_msg,
         )
-        session.add(url_source)
+        await repo.create_source(url_source)
 
 async def process_site_crawl(
     kb_id: str,
@@ -515,12 +487,8 @@ async def process_site_crawl(
                     return
 
                 normalized = normalize_url(page.url)
-                exists = await session.scalar(
-                    select(URLSource).where(
-                        URLSource.kb_id == kb_id,
-                        URLSource.normalized_url == normalized,
-                    )
-                )
+                repo = UrlRepository(session)
+                exists = await repo.find_by_kb_and_normalized(kb_id, normalized)
                 if exists:
                     continue
 
@@ -531,7 +499,7 @@ async def process_site_crawl(
                     status="pending",
                     title=page.title,
                 )
-                session.add(url_source)
+                await repo.create_source(url_source)
                 created_count += 1
 
             # Нет страниц — сохранить ошибку для UI
@@ -642,13 +610,8 @@ async def process_index_rebuild(
 
     try:
         async with database.AsyncSessionLocal() as session:
-            from app.modules.knowledge.models import KnowledgeBase
-
-            kb_row = (
-                await session.execute(
-                    select(KnowledgeBase).where(KnowledgeBase.id == kb_id)
-                )
-            ).scalar_one_or_none()
+            repo = UrlRepository(session)
+            kb_row = await repo.get_kb(kb_id)
             if kb_row is None:
                 logger.error(
                     "[Index Rebuild] KB %s не найдена",
@@ -675,10 +638,7 @@ async def process_index_rebuild(
                 await qdrant.ensure_collection(kb_id, dimension)
 
                 # Сброс is_indexed у всех URL
-                result = await session.execute(
-                    select(URLSource).where(URLSource.kb_id == kb_id)
-                )
-                for url_source in result.scalars():
+                for url_source in await repo.list_by_kb(kb_id):
                     url_source.is_indexed = False
                 await session.commit()
 
@@ -720,17 +680,10 @@ async def repair_url_indexed_status(kb_id: str) -> dict:
     Returns:
         Статистика: ``{"fixed", "already_correct", "errors"}``
     """
-    from app.modules.knowledge.models import KbDocument
-
     async with database.AsyncSessionLocal() as session:
+        repo = UrlRepository(session)
         # URL success, но is_indexed=False
-        stmt = select(URLSource).where(
-            URLSource.kb_id == kb_id,
-            URLSource.status == "success",
-            URLSource.is_indexed == False,
-        )
-        result = await session.execute(stmt)
-        urls_to_fix = result.scalars().all()
+        urls_to_fix = list(await repo.list_success_not_indexed(kb_id))
 
         fixed = 0
         errors = 0
@@ -740,12 +693,7 @@ async def repair_url_indexed_status(kb_id: str) -> dict:
             try:
                 # Соответствующий KbDocument (filename=url_{url_id}.txt)
                 doc_filename = f"url_{url_source.id}.txt"
-                doc_stmt = select(KbDocument).where(
-                    KbDocument.filename == doc_filename,
-                    KbDocument.kb_id == kb_id,
-                )
-                doc_result = await session.execute(doc_stmt)
-                doc = doc_result.scalar_one_or_none()
+                doc = await repo.get_document_by_filename(kb_id, doc_filename)
 
                 if doc and getattr(doc, "status", None) == "ready":
                     url_source.is_indexed = True
@@ -785,13 +733,7 @@ async def repair_url_indexed_status(kb_id: str) -> dict:
         await session.commit()
 
         # Уже корректно проиндексированные URL (для статистики)
-        correct_stmt = select(URLSource).where(
-            URLSource.kb_id == kb_id,
-            URLSource.status == "success",
-            URLSource.is_indexed == True,
-        )
-        correct_result = await session.execute(correct_stmt)
-        already_correct = len(list(correct_result.scalars().all()))
+        already_correct = len(list(await repo.list_success_indexed(kb_id)))
 
         logger.info(
             "[Repair] KB %s: исправлено=%s, уже корректно=%s, ошибок=%s",

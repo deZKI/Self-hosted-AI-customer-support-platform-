@@ -8,7 +8,8 @@ import pytest
 from sqlalchemy import select
 
 import app.core.database as database
-from app.modules.knowledge.models import KbDocument, URLSource, compute_item_hash, normalise_page_text
+from app.modules.knowledge.models import KbDocument, URLSource
+from app.common import compute_item_hash, normalise_page_text
 
 #: Long enough for the parser to produce at least one chunk.
 PAGE_TEXT = (
@@ -111,7 +112,7 @@ async def _release_locks(kb_id: str) -> None:
 
 
 async def _refetch(kb_id: str, url_id: int, job_id: str) -> None:
-    from app.modules.knowledge.url_service import process_url_refetch
+    from app.modules.knowledge.services.url import process_url_refetch
 
     await process_url_refetch(
         kb_id=kb_id,
@@ -244,7 +245,7 @@ async def test_force_refetch_still_re_embeds_even_when_unchanged(
         await _refetch(bound_kb_id, url_id, "job-force-1")
         calls_after_first = embedder.call_count
 
-        from app.modules.knowledge.url_service import process_url_refetch
+        from app.modules.knowledge.services.url import process_url_refetch
 
         await process_url_refetch(
             kb_id=bound_kb_id,

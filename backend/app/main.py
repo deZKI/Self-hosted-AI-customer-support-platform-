@@ -36,17 +36,8 @@ from app.modules.auth.router import router as auth_router
 from app.modules.chat.attachments_router import router as attachments_router
 from app.modules.chat.macros_router import router as macros_router
 from app.modules.chat.router import router as chat_router
-from app.modules.knowledge.qa_router import router as qa_router
-from app.modules.knowledge.router import router as knowledge_router
-from app.modules.knowledge.scheduler import (
-    agent_purge_scheduler,
-    document_processing_scheduler,
-    history_cleanup_scheduler,
-    outcome_classifier_scheduler,
-    session_auto_close_scheduler,
-    url_fetch_scheduler,
-    webhook_delivery_scheduler,
-)
+from app.modules.knowledge.routers import api_router as knowledge_api_router
+from app.schedulers import start_all_schedulers, stop_all_schedulers
 from app.modules.leads.router import router as leads_router
 from app.i18n.core import I18nMiddleware
 
@@ -101,21 +92,7 @@ async def lifespan(app: FastAPI):
                 event="app.redis.connect.failed",
             )
 
-        log_event(logger, logging.INFO, "Запуск планировщиков…", event="app.scheduler.start")
-        url_fetch_scheduler.start()
-        history_cleanup_scheduler.start()
-        session_auto_close_scheduler.start()
-        await agent_purge_scheduler.purge_expired_agents()
-        agent_purge_scheduler.start()
-        document_processing_scheduler.start()
-        webhook_delivery_scheduler.start()
-        outcome_classifier_scheduler.start()
-        log_event(
-            logger,
-            logging.INFO,
-            "Планировщики запущены",
-            event="app.scheduler.started",
-        )
+        await start_all_schedulers()
     else:
         log_event(
             logger,
@@ -127,14 +104,7 @@ async def lifespan(app: FastAPI):
     yield
 
     if not test_mode:
-        log_event(logger, logging.INFO, "Остановка планировщиков…", event="app.scheduler.stop")
-        url_fetch_scheduler.stop()
-        history_cleanup_scheduler.stop()
-        session_auto_close_scheduler.stop()
-        agent_purge_scheduler.stop()
-        document_processing_scheduler.stop()
-        webhook_delivery_scheduler.stop()
-        outcome_classifier_scheduler.stop()
+        stop_all_schedulers()
         log_event(
             logger,
             logging.INFO,
@@ -304,8 +274,7 @@ app.include_router(auth_router, prefix="/api/admin", tags=["auth"])
 # v1 API — порядок важен: static/dynamic пути могут конфликтовать
 app.include_router(agents_router, tags=["v1"])
 app.include_router(chat_router, tags=["v1"])
-app.include_router(knowledge_router, tags=["knowledge-bases"])
-app.include_router(qa_router, tags=["qa"])
+app.include_router(knowledge_api_router)
 app.include_router(leads_router, tags=["leads"])
 app.include_router(analytics_router, tags=["analytics"])
 app.include_router(attachments_router, tags=["attachments"])

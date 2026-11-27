@@ -7,7 +7,6 @@
 """
 
 import logging
-import os
 import shutil
 from pathlib import Path
 
@@ -16,32 +15,18 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 import app.core.database as database
 from app.modules.agents.models import Agent
+from app.modules.agents.repository import AgentRepository
+from app.modules.knowledge.constants import (
+    EMBEDDING_FIELDS,
+    UPDATABLE_FIELDS,
+    UPLOAD_ROOT,
+)
 from app.modules.knowledge.models import KnowledgeBase
-from app.modules.knowledge.repositories import KnowledgeRepository
+from app.modules.knowledge.repositories import DocumentRepository, KnowledgeRepository, QaRepository
 from app.integrations.qdrant.service import QdrantKbService, get_kb_collection_name, get_embedding_dimension
 from app.integrations.redis.task_lock import TaskType, task_lock
 
 logger = logging.getLogger(__name__)
-
-# Корень загрузок: ``UPLOAD_ROOT/<workspace_id>/<kb_id>/<doc_id>/<file>``.
-UPLOAD_ROOT = Path(os.environ.get("KB_UPLOAD_ROOT", "/app/data/kb_uploads"))
-
-UPDATABLE_FIELDS = {
-    "name",
-    "chunk_size",
-    "chunk_overlap",
-    "embedding_provider",
-    "embedding_model",
-    "embedding_base_url",
-    "embedding_api_key",
-}
-
-EMBEDDING_FIELDS = {
-    "embedding_provider",
-    "embedding_model",
-    "embedding_base_url",
-    "embedding_api_key",
-}
 
 
 class KbService:
@@ -86,11 +71,11 @@ class KbService:
             raise ValueError("KB not found")
 
         async with await self._get_session() as session:
-            repo = KnowledgeRepository(session)
-            doc_count = await repo.count_documents(kb_id)
-            ready_count = await repo.count_ready_documents(kb_id)
-            chunk_count = await repo.count_chunks(kb_id)
-            bound_agent = await repo.find_bound_agent_meta(kb_id)
+            docs = DocumentRepository(session)
+            doc_count = await docs.count_in_kb(kb_id)
+            ready_count = await docs.count_ready_in_kb(kb_id)
+            chunk_count = await docs.count_chunks(kb_id)
+            bound_agent = await AgentRepository(session).find_bound_meta(kb_id)
 
         return {
             "id": kb.id,
@@ -151,8 +136,7 @@ class KbService:
                 qdrant_collection="",
                 status="active",
             )
-            repo.add(kb)
-            await repo.flush()
+            await repo.create(kb)
 
             kb_id_str = str(kb.id)
             object.__setattr__(kb, "qdrant_collection", get_kb_collection_name(kb_id_str))
@@ -195,7 +179,7 @@ class KbService:
                     get_embedding_dimension(str(getattr(kb, "embedding_model", "")))
                 )
                 if get_embedding_dimension(str(new_model)) != current_dim:
-                    chunk_count = await repo.count_chunks(kb_id)
+                    chunk_count = await DocumentRepository(session).count_chunks(kb_id)
                     if chunk_count:
                         raise HTTPException(
                             409,
@@ -225,7 +209,7 @@ class KbService:
                 logger.info("KB %s не в workspace %s; удалять нечего", kb_id, workspace_id)
                 return
 
-            agent_ref = await repo.find_binding_agent_id(kb_id)
+            agent_ref = await AgentRepository(session).find_binding_id(kb_id)
             if agent_ref:
                 raise HTTPException(409, "KB is bound to an agent. Unbind it first.")
 
@@ -240,16 +224,16 @@ class KbService:
             if upload_dir.exists():
                 shutil.rmtree(upload_dir, ignore_errors=True)
 
-            await repo.delete_entity(kb)
+            await repo.delete(kb)
             await session.commit()
 
     async def _reindex_qa_items(self, kb_id: str) -> None:
         """Пере-embed кураторских пар KB после удаления collection."""
-        from app.modules.knowledge.qa import QaService
+        from app.modules.knowledge.services.qa import QaService
 
         try:
             async with await self._get_session() as session:
-                items = await KnowledgeRepository(session).list_enabled_qa(kb_id)
+                items = await QaRepository(session).list_enabled(kb_id)
                 service = QaService()
                 for item in items:
                     item.embedding_hash = None
@@ -291,7 +275,7 @@ class KbService:
         acquired, err = await task_lock.acquire_task(kb_id, TaskType.KB_RESET, task_id)
         if not acquired:
             async with await self._get_session() as session:
-                kb = await KnowledgeRepository(session).get(KnowledgeBase, kb_id)
+                kb = await KnowledgeRepository(session).get_by_id(kb_id)
                 if kb:
                     object.__setattr__(kb, "status", "error")
                     object.__setattr__(kb, "error_message", f"Lock failed: {err}"[:500])
@@ -305,9 +289,9 @@ class KbService:
             async with await self._get_session() as session:
                 repo = KnowledgeRepository(session)
                 await repo.delete_chunks_for_kb(kb_id)
-                await repo.mark_documents_pending(kb_id)
+                await DocumentRepository(session).mark_pending_for_kb(kb_id)
 
-                kb = await repo.get(KnowledgeBase, kb_id)
+                kb = await repo.get_by_id(kb_id)
                 if kb:
                     object.__setattr__(
                         kb,
@@ -329,7 +313,7 @@ class KbService:
                 await session.commit()
 
             async with await self._get_session() as session:
-                doc_ids = await KnowledgeRepository(session).list_document_ids(kb_id)
+                doc_ids = await DocumentRepository(session).list_ids_for_kb(kb_id)
 
             await self._reindex_qa_items(kb_id)
 
@@ -337,7 +321,7 @@ class KbService:
 
         except Exception as e:
             async with await self._get_session() as session:
-                kb = await KnowledgeRepository(session).get(KnowledgeBase, kb_id)
+                kb = await KnowledgeRepository(session).get_by_id(kb_id)
                 if kb:
                     object.__setattr__(kb, "status", "error")
                     object.__setattr__(kb, "error_message", str(e)[:500])
@@ -359,18 +343,19 @@ class KbService:
             raise ValueError("workspace_id is required")
 
         async with await self._get_session() as session:
-            repo = KnowledgeRepository(session)
-            agent = await repo.get(Agent, agent_id)
+            agents = AgentRepository(session)
+            kb_repo = KnowledgeRepository(session)
+            agent = await agents.get_by_id(agent_id)
             if not agent:
                 raise HTTPException(404, f"Agent {agent_id} not found")
 
             if kb_id is None:
                 object.__setattr__(agent, "kb_id", None)
                 await session.commit()
-                await repo.refresh(agent)
+                await agents.refresh(agent)
                 return agent
 
-            kb = await repo.get_in_workspace(kb_id, workspace_id)
+            kb = await kb_repo.get_in_workspace(kb_id, workspace_id)
             if not kb:
                 raise HTTPException(404, "Knowledge base not found")
 
@@ -380,9 +365,9 @@ class KbService:
             if agent.kb_id == kb_id:
                 return agent
 
-            await repo.clear_stale_bindings(kb_id, agent_id)
+            await agents.clear_stale_bindings(kb_id, agent_id)
 
-            other_agent = await repo.find_other_live_binding(kb_id, agent_id)
+            other_agent = await agents.find_other_live_binding(kb_id, agent_id)
             if other_agent:
                 raise HTTPException(409, "KB is already bound to another agent")
 
@@ -393,7 +378,7 @@ class KbService:
                 await session.rollback()
                 raise HTTPException(409, "KB is already bound to another agent") from exc
 
-            await repo.refresh(agent)
+            await agents.refresh(agent)
             logger.info(
                 "KB %s привязана к агенту %s",
                 kb_id,
@@ -409,6 +394,6 @@ class KbService:
     async def unbind_kb_from_agents(self, kb_id: str) -> int:
         """Снять все привязки на *kb_id*. Returns: сколько очищено."""
         async with await self._get_session() as session:
-            count = await KnowledgeRepository(session).unbind_all_agents(kb_id)
+            count = await AgentRepository(session).unbind_all_from_kb(kb_id)
             await session.commit()
             return count

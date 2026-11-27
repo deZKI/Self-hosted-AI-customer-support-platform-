@@ -1,23 +1,21 @@
-"""Кураторский Q&A, write-back revise-answer, fixed facts и процедуры (#39).
+"""Кураторский Q&A и write-back revise-answer (#39).
 
 Q&A принадлежит **KB**, не агенту: пара эмбеддится в свою collection `qa_<hex>`
 моделью KB и переживает любых привязанных агентов. Маршруты write-back в области агента резолвят KB через
 привязку `agents.kb_id` (`require_bound_kb`) и отвечают 409, если её нет.
 
-Используются те же зависимости админ-авторизации, что в `api.v1.endpoints`;
-новая модель прав здесь не вводится.
+Процедуры и fixed facts — в ``agents.router`` (принадлежат агенту).
 """
 
 import logging
-import re
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import aliased
+
+from app.common import parse_iso_datetime
 
 from app.modules.auth.router import (
     get_current_admin,
@@ -25,13 +23,7 @@ from app.modules.auth.router import (
     require_chat_operator,
 )
 from app.modules.agents.deps import require_bound_kb
-from app.api.schemas import (
-    FixedFactsRequest,
-    FixedFactsResponse,
-    ProcedureCreateRequest,
-    ProcedureListResponse,
-    ProcedurePayload,
-    ProcedureUpdateRequest,
+from app.modules.knowledge.schemas import (
     QaFromMessageResponse,
     QaImportRequest,
     QaImportResponse,
@@ -48,12 +40,17 @@ from app.api.schemas import (
 )
 from app.core.database import get_db
 from app.modules.users.models import AdminUser
-from app.modules.agents.models import Agent, AgentMember, Procedure
-from app.modules.chat.models import ChatMessage, ChatSession
+from app.modules.agents.models import Agent
+from app.modules.chat.models import ChatSession
 from app.modules.knowledge.models import KnowledgeBase, QaItem
+from app.modules.knowledge.repositories import KnowledgeRepository, QaRepository
 from app.modules.chat.answer_quality import UNANSWERED_MIN_QUESTION_CHARS
 from app.modules.chat.keyword_fallback import MIN_KEYWORD_LENGTH, match_for_kb, normalize
-from app.modules.knowledge.qa import QaService
+from app.modules.chat.repositories import ChatMessageRepository, ChatSessionRepository
+from app.modules.knowledge.services.qa import QaService
+from app.modules.knowledge.constants import MAX_QA_KEYWORDS, MAX_QA_KEYWORD_LENGTH
+from app.modules.knowledge.deps import load_kb_in_workspace
+from app.modules.agents.repository import AgentRepository
 
 logger = logging.getLogger(__name__)
 
@@ -64,38 +61,9 @@ MIN_QA_QUESTION_LENGTH = UNANSWERED_MIN_QUESTION_CHARS
 
 # #60 — лимиты keyword-path на write. Нижняя граница — `MIN_KEYWORD_LENGTH`
 # matcher'а: отказ при записи и «никогда не сматчится» не расходятся.
-MAX_QA_KEYWORDS = 20
-MAX_QA_KEYWORD_LENGTH = 40
-
-def _require_workspace(current_user: AdminUser) -> int:
-    workspace_id = getattr(current_user, "workspace_id", None)
-    if not workspace_id:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Current admin has no workspace assigned",
-        )
-    return int(workspace_id)
-
-async def _load_kb_in_workspace(
-    db: AsyncSession, kb_id: str, current_user: AdminUser
-) -> KnowledgeBase:
-    """KB из другого workspace — как отсутствующая."""
-    kb = await db.scalar(
-        select(KnowledgeBase).where(
-            KnowledgeBase.id == kb_id,
-            KnowledgeBase.workspace_id == _require_workspace(current_user),
-        )
-    )
-    if not kb:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Knowledge base not found"
-        )
-    return kb
 
 async def _load_qa_item(db: AsyncSession, kb_id: str, qa_id: str) -> QaItem:
-    item = await db.scalar(
-        select(QaItem).where(QaItem.id == qa_id, QaItem.kb_id == kb_id)
-    )
+    item = await QaRepository(db).get_in_kb(kb_id, qa_id)
     if not item:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Q&A item not found"
@@ -177,11 +145,8 @@ async def _create_qa_item(
     Уникальность `(kb_id, question)` — повтор вопроса правит ответ (idempotent revise-answer).
     `keywords` на обеих ветках; write-back из транскрипта передаёт `None`.
     """
-    existing = await db.scalar(
-        select(QaItem).where(
-            QaItem.kb_id == kb.id, QaItem.question == question
-        )
-    )
+    repo = QaRepository(db)
+    existing = await repo.find_by_question(kb.id, question)
     if existing:
         existing.answer = answer
         existing.enabled = True
@@ -209,8 +174,8 @@ async def _create_qa_item(
         source=source,
         source_message_id=source_message_id,
     )
-    db.add(item)
     try:
+        await repo.create_item(item)
         await db.commit()
     except IntegrityError as error:
         await db.rollback()
@@ -234,18 +199,12 @@ async def list_qa_items(
     db: AsyncSession = Depends(get_db),
 ):
     """Кураторские пары KB, сначала новые."""
-    await _load_kb_in_workspace(db, kb_id, current_user)
-    total = await db.scalar(
-        select(func.count(QaItem.id)).where(QaItem.kb_id == kb_id)
+    await load_kb_in_workspace(db, kb_id, current_user)
+    repo = QaRepository(db)
+    total = await repo.count_in_kb(kb_id)
+    items = await repo.list_page(
+        kb_id, skip=max(0, skip), limit=max(1, min(limit, 500))
     )
-    result = await db.execute(
-        select(QaItem)
-        .where(QaItem.kb_id == kb_id)
-        .order_by(QaItem.created_at.desc(), QaItem.id.desc())
-        .offset(max(0, skip))
-        .limit(max(1, min(limit, 500)))
-    )
-    items = result.scalars().all()
     return QaItemListResponse(
         items=[QaItemPayload.model_validate(item) for item in items],
         total=int(total or 0),
@@ -263,12 +222,10 @@ async def create_qa_item(
     db: AsyncSession = Depends(get_db),
 ):
     """Создать пару и сразу проиндексировать (без reindex всей KB)."""
-    kb = await _load_kb_in_workspace(db, kb_id, current_user)
+    kb = await load_kb_in_workspace(db, kb_id, current_user)
     question = _validate_question(payload.question)
     keywords = _validate_keywords(payload.keywords)
-    existing = await db.scalar(
-        select(QaItem.id).where(QaItem.kb_id == kb.id, QaItem.question == question)
-    )
+    existing = await QaRepository(db).find_id_by_question(kb.id, question)
     if existing:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -291,18 +248,12 @@ async def update_qa_item(
     db: AsyncSession = Depends(get_db),
 ):
     """Обновить пару; правка только ответа переиспользует вектор (совпадение hash)."""
-    await _load_kb_in_workspace(db, kb_id, current_user)
+    await load_kb_in_workspace(db, kb_id, current_user)
     item = await _load_qa_item(db, kb_id, qa_id)
 
     if payload.question is not None:
         question = payload.question.strip()
-        clash = await db.scalar(
-            select(QaItem.id).where(
-                QaItem.kb_id == kb_id,
-                QaItem.question == question,
-                QaItem.id != item.id,
-            )
-        )
+        clash = await QaRepository(db).find_clash_id(kb_id, question, item.id)
         if clash:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
@@ -330,12 +281,12 @@ async def delete_qa_item(
     db: AsyncSession = Depends(get_db),
 ):
     """Удалить пару и точку вектора — в следующем промпте её нет."""
-    await _load_kb_in_workspace(db, kb_id, current_user)
+    await load_kb_in_workspace(db, kb_id, current_user)
     item = await _load_qa_item(db, kb_id, qa_id)
     qa_id_value = item.id
     kb_id_value = item.kb_id
     await QaService().delete_item(item, db)
-    await db.delete(item)
+    await QaRepository(db).delete_item(item)
     await db.commit()
     logger.info(
         "Удалён Q&A элемент %s из kb %s",
@@ -359,15 +310,13 @@ async def match_qa_items(
     Read-only: один `SELECT`, без embed/Qdrant/провайдера; тот же `match_for_kb`, что в chat.
     Промах — `200` и `matched: null`, как в реальном outage.
     """
-    await _load_kb_in_workspace(db, kb_id, current_user)
+    await load_kb_in_workspace(db, kb_id, current_user)
     hit = await match_for_kb(db, kb_id, payload.message)
     if hit is None:
         return QaMatchResponse(matched=None, score=None, matched_keywords=[])
     # Полный payload на строке — читаем по id от matcher, только эта KB:
     # тестер не покажет пару из чужой базы.
-    item = await db.scalar(
-        select(QaItem).where(QaItem.id == hit.qa_id, QaItem.kb_id == kb_id)
-    )
+    item = await QaRepository(db).get_in_kb(kb_id, hit.qa_id)
     if item is None:
         return QaMatchResponse(matched=None, score=None, matched_keywords=[])
     return QaMatchResponse(
@@ -386,7 +335,7 @@ async def import_qa_items(
     db: AsyncSession = Depends(get_db),
 ):
     """Массовый импорт; пустые строки и дубликаты пропускаются, не фатально."""
-    kb = await _load_kb_in_workspace(db, kb_id, current_user)
+    kb = await load_kb_in_workspace(db, kb_id, current_user)
     created = 0
     skipped = 0
     for pair in payload.items:
@@ -415,7 +364,7 @@ async def import_qa_items(
 async def _agent_bound_kb(db: AsyncSession, agent: Agent) -> KnowledgeBase:
     """KB для write-back агента; 409 без привязки."""
     kb_id = require_bound_kb(agent)
-    kb = await db.scalar(select(KnowledgeBase).where(KnowledgeBase.id == kb_id))
+    kb = await KnowledgeRepository(db).get_by_id(kb_id)
     if not kb:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -451,12 +400,7 @@ async def revise_answer(
     session, agent = await _load_session_for_admin(db, session_id, current_user)
     kb = await _agent_bound_kb(db, agent)
 
-    last_user = await db.scalar(
-        select(ChatMessage)
-        .where(ChatMessage.session_id == session.id, ChatMessage.role == "user")
-        .order_by(ChatMessage.created_at.desc(), ChatMessage.id.desc())
-        .limit(1)
-    )
+    last_user = await ChatMessageRepository(db).last_user_message(session.id)
     if not last_user:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -489,7 +433,8 @@ async def qa_from_message(
 
     Вопрос — ближайшее раннее `role="user"` в той же сессии; ответ — content ассистента.
     """
-    message = await db.get(ChatMessage, message_id)
+    messages = ChatMessageRepository(db)
+    message = await messages.get_by_id(message_id)
     if not message:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Message not found"
@@ -505,15 +450,8 @@ async def qa_from_message(
     )
     kb = await _agent_bound_kb(db, agent)
 
-    question_row = await db.scalar(
-        select(ChatMessage)
-        .where(
-            ChatMessage.session_id == message.session_id,
-            ChatMessage.role == "user",
-            ChatMessage.id < message.id,
-        )
-        .order_by(ChatMessage.id.desc())
-        .limit(1)
+    question_row = await messages.preceding_user_message(
+        message.session_id, message.id
     )
     if not question_row:
         raise HTTPException(
@@ -542,70 +480,18 @@ async def qa_from_message(
 
 # --------------------------------------------------- unanswered triage (#42)
 
-def _scope_session_query(query, current_user: AdminUser, agent_id: Optional[str]):
-    """Правило workspace/членства, как у маршрутов сессий.
-
-    super_admin — только свой workspace; член — только свои агенты;
-    `agent_id` проходит `require_agent_for_admin`, чужой — 403 до чтения строк.
-    """
-    if agent_id:
-        query = query.where(ChatSession.agent_id == agent_id)
-    elif current_user.role == "super_admin":
-        if not current_user.workspace_id:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Current admin has no workspace assigned",
-            )
-        query = query.join(Agent, Agent.id == ChatSession.agent_id).where(
-            Agent.workspace_id == current_user.workspace_id
-        )
-    else:
-        query = query.where(
-            ChatSession.agent_id.in_(
-                select(AgentMember.agent_id).where(
-                    AgentMember.admin_user_id == current_user.id
-                )
-            )
-        )
-    return query
-
-#: `2026-01-01T00:00:00+08:00` без encoding приходит как `...00:00 08:00`
-#: (`+` в query = пробел). Восстанавливаем знак offset.
-_UNENCODED_OFFSET = re.compile(r"^(\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?) (\d{2}:?\d{2})$")
-
 def _parse_since(since: Optional[str]) -> datetime:
     """ISO-8601 `since`, по умолчанию 30 суток назад; неверное значение — 400, не 500."""
     if not since:
         return datetime.now(timezone.utc) - timedelta(days=30)
-    text = since.strip()
-    if text.endswith("Z"):
-        text = text[:-1] + "+00:00"
-    unencoded = _UNENCODED_OFFSET.match(text)
-    if unencoded:
-        text = f"{unencoded.group(1)}+{unencoded.group(2)}"
     try:
-        parsed = datetime.fromisoformat(text)
+        return parse_iso_datetime(since, field="since")
     except ValueError as error:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="`since` must be an ISO-8601 timestamp",
+            detail=str(error),
         ) from error
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
-    return parsed
 
-def normalized_question_sql(column):
-    """`normalize_text` как SQL: trim, схлопывание пробелов, lowercase.
-
-    `occurrences` — GROUP BY по этому ключу; очередь одним запросом, без Python-scan.
-    В SQLite нет regexp replace — пробелы делим пополам 8 раз (256 → один).
-    """
-    text = func.lower(column)
-    for whitespace in ("\t", "\n", "\r"):
-        text = func.replace(text, whitespace, " ")
-    for _ in range(8):
-        text = func.replace(text, "  ", " ")
-    return func.trim(text)
 
 @router.get("/admin/sessions/unanswered", response_model=UnansweredListResponse)
 async def list_unanswered(
@@ -627,83 +513,27 @@ async def list_unanswered(
         await require_agent_for_admin(db, agent_id, current_user)
     cutoff = _parse_since(since)
 
-    assistant = aliased(ChatMessage)
-    question_sq = (
-        select(ChatMessage.content)
-        .where(
-            ChatMessage.session_id == assistant.session_id,
-            ChatMessage.role == "user",
-            ChatMessage.id < assistant.id,
-        )
-        .order_by(ChatMessage.id.desc())
-        .limit(1)
-        .correlate(assistant)
-        .scalar_subquery()
-    )
+    agent_ids = None
+    if not agent_id:
+        agents = AgentRepository(db)
+        if current_user.role == "super_admin":
+            if not current_user.workspace_id:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Current admin has no workspace assigned",
+                )
+            agent_ids = list(
+                await agents.list_active_ids_in_workspace(int(current_user.workspace_id))
+            )
+        else:
+            agent_ids = list(await agents.list_member_agent_ids(int(current_user.id)))
 
-    base = (
-        select(
-            assistant.id.label("message_id"),
-            ChatSession.session_id.label("session_public_id"),
-            ChatSession.agent_id.label("agent_id"),
-            assistant.content.label("answer"),
-            assistant.confidence.label("confidence"),
-            assistant.created_at.label("created_at"),
-            # trim для UI; в паре из `from-message` вопрос тоже trimmed;
-            # ключ группировки ниже — collapse + lowercase.
-            func.trim(question_sq).label("question"),
-        )
-        .join(ChatSession, ChatSession.id == assistant.session_id)
-        .where(
-            assistant.role == "assistant",
-            assistant.is_unanswered.is_(True),
-            assistant.created_at >= cutoff,
-        )
-    )
-    base = _scope_session_query(base, current_user, agent_id)
-    rows_cte = base.cte("unanswered_rows")
-
-    # COALESCE: assistant без предшествующего user (ответ человека) всё равно в очереди.
-    # Иначе ключ NULL, `NULL = NULL` не джойнится — строка пропадает.
-    keyed = select(
-        rows_cte,
-        func.coalesce(
-            normalized_question_sql(rows_cte.c.question), ""
-        ).label("question_key"),
-    ).cte("unanswered_keyed")
-
-    counts = (
-        select(
-            keyed.c.agent_id.label("agent_id"),
-            keyed.c.question_key.label("question_key"),
-            func.count().label("occurrences"),
-        )
-        .group_by(keyed.c.agent_id, keyed.c.question_key)
-        .cte("unanswered_counts")
-    )
-
-    joined = keyed.join(
-        counts,
-        (counts.c.agent_id == keyed.c.agent_id)
-        & (counts.c.question_key == keyed.c.question_key),
-    )
-
-    total = await db.scalar(select(func.count()).select_from(joined))
-
-    result = await db.execute(
-        select(
-            keyed.c.message_id,
-            keyed.c.session_public_id,
-            keyed.c.question,
-            keyed.c.answer,
-            keyed.c.confidence,
-            keyed.c.created_at,
-            counts.c.occurrences,
-        )
-        .select_from(joined)
-        .order_by(keyed.c.created_at.desc(), keyed.c.message_id.desc())
-        .offset(max(0, skip))
-        .limit(limit)
+    rows, total = await ChatMessageRepository(db).list_unanswered(
+        cutoff=cutoff,
+        skip=skip,
+        limit=limit,
+        agent_id=agent_id,
+        agent_ids=agent_ids,
     )
 
     items = [
@@ -716,9 +546,10 @@ async def list_unanswered(
             created_at=row.created_at,
             occurrences=int(row.occurrences or 1),
         )
-        for row in result.all()
+        for row in rows
     ]
     return UnansweredListResponse(items=items, total=int(total or 0))
+
 
 @router.post("/admin/sessions/unanswered/{message_id}:dismiss")
 async def dismiss_unanswered(
@@ -729,12 +560,12 @@ async def dismiss_unanswered(
     """Убрать строку из очереди триажа без удаления сообщения."""
     from app.modules.agents.deps import require_agent_for_admin
 
-    message = await db.get(ChatMessage, message_id)
+    message = await ChatMessageRepository(db).get_by_id(message_id)
     if not message or message.role != "assistant":
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Message not found"
         )
-    session = await db.get(ChatSession, message.session_id)
+    session = await ChatSessionRepository(db).get_by_id(message.session_id)
     if not session:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Message not found"
@@ -752,143 +583,3 @@ async def dismiss_unanswered(
     message.is_unanswered = False
     await db.commit()
     return {"dismissed": True}
-
-# ------------------------------------------------------------- procedures
-
-async def _load_agent_for_admin(
-    db: AsyncSession, agent_id: str, current_user: AdminUser
-) -> Agent:
-    from app.modules.agents.deps import require_agent_admin
-
-    return await require_agent_admin(db, agent_id, current_user)
-
-def _procedure_payload(procedure: Procedure) -> ProcedurePayload:
-    steps = procedure.steps if isinstance(procedure.steps, list) else []
-    return ProcedurePayload(
-        id=procedure.id,
-        agent_id=procedure.agent_id,
-        name=procedure.name,
-        steps=[
-            {
-                "text": str(step.get("text", "")),
-                "requires_action": step.get("requires_action"),
-            }
-            for step in steps
-            if isinstance(step, dict) and str(step.get("text", "")).strip()
-        ],
-        enabled=bool(procedure.enabled),
-        created_at=procedure.created_at,
-        updated_at=procedure.updated_at,
-    )
-
-def _steps_to_json(steps) -> list[dict]:
-    return [
-        {"text": step.text, "requires_action": step.requires_action}
-        for step in steps
-    ]
-
-@router.get("/agents/{agent_id}/procedures", response_model=ProcedureListResponse)
-async def list_procedures(
-    agent_id: str,
-    current_user: AdminUser = Depends(require_admin_or_super_admin),
-    db: AsyncSession = Depends(get_db),
-):
-    await _load_agent_for_admin(db, agent_id, current_user)
-    result = await db.execute(
-        select(Procedure)
-        .where(Procedure.agent_id == agent_id)
-        .order_by(Procedure.created_at.asc(), Procedure.id.asc())
-    )
-    items = [_procedure_payload(procedure) for procedure in result.scalars().all()]
-    return ProcedureListResponse(items=items, total=len(items))
-
-@router.post(
-    "/agents/{agent_id}/procedures",
-    response_model=ProcedurePayload,
-    status_code=status.HTTP_201_CREATED,
-)
-async def create_procedure(
-    agent_id: str,
-    payload: ProcedureCreateRequest,
-    current_user: AdminUser = Depends(get_current_admin),
-    db: AsyncSession = Depends(get_db),
-):
-    await _load_agent_for_admin(db, agent_id, current_user)
-    procedure = Procedure(
-        agent_id=agent_id,
-        name=payload.name.strip(),
-        steps=_steps_to_json(payload.steps),
-        enabled=payload.enabled,
-    )
-    db.add(procedure)
-    await db.commit()
-    await db.refresh(procedure)
-    return _procedure_payload(procedure)
-
-@router.put(
-    "/agents/{agent_id}/procedures/{proc_id}", response_model=ProcedurePayload
-)
-async def update_procedure(
-    agent_id: str,
-    proc_id: str,
-    payload: ProcedureUpdateRequest,
-    current_user: AdminUser = Depends(get_current_admin),
-    db: AsyncSession = Depends(get_db),
-):
-    await _load_agent_for_admin(db, agent_id, current_user)
-    procedure = await db.scalar(
-        select(Procedure).where(
-            Procedure.id == proc_id, Procedure.agent_id == agent_id
-        )
-    )
-    if not procedure:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Procedure not found"
-        )
-    if payload.name is not None:
-        procedure.name = payload.name.strip()
-    if payload.steps is not None:
-        procedure.steps = _steps_to_json(payload.steps)
-    if payload.enabled is not None:
-        procedure.enabled = payload.enabled
-    await db.commit()
-    await db.refresh(procedure)
-    return _procedure_payload(procedure)
-
-@router.delete("/agents/{agent_id}/procedures/{proc_id}")
-async def delete_procedure(
-    agent_id: str,
-    proc_id: str,
-    current_user: AdminUser = Depends(get_current_admin),
-    db: AsyncSession = Depends(get_db),
-):
-    await _load_agent_for_admin(db, agent_id, current_user)
-    procedure = await db.scalar(
-        select(Procedure).where(
-            Procedure.id == proc_id, Procedure.agent_id == agent_id
-        )
-    )
-    if not procedure:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Procedure not found"
-        )
-    await db.delete(procedure)
-    await db.commit()
-    return {"deleted": True, "id": proc_id}
-
-# ------------------------------------------------------------ fixed facts
-
-@router.put("/agents/{agent_id}/fixed-facts", response_model=FixedFactsResponse)
-async def update_fixed_facts(
-    agent_id: str,
-    payload: FixedFactsRequest,
-    current_user: AdminUser = Depends(get_current_admin),
-    db: AsyncSession = Depends(get_db),
-):
-    """Сохранить fixed facts оператора; промпт читает их на каждом сообщении."""
-    agent = await _load_agent_for_admin(db, agent_id, current_user)
-    value = payload.fixed_facts
-    agent.fixed_facts = value.strip() if isinstance(value, str) and value.strip() else None
-    await db.commit()
-    await db.refresh(agent)
-    return FixedFactsResponse(fixed_facts=agent.fixed_facts)

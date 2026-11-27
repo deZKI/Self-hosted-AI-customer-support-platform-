@@ -7,37 +7,30 @@
 import asyncio
 import contextlib
 import logging
-
-from app.core.logging import safe_error_message
 import os
 import uuid
 from pathlib import Path
 from typing import cast
 
-from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import app.core.database as database
 from app.core.encryption import decrypt_api_key
-from app.modules.knowledge.models import KbChunk, KbDocument, KnowledgeBase
+from app.core.logging import safe_error_message
 from app.integrations.embeddings.document_parser import DocumentParser, INVALID_TEXT_EMPTY_MESSAGE
 from app.integrations.qdrant.service import QdrantKbService
+from app.modules.knowledge.constants import (
+    MAX_UPLOAD_FILENAME_LENGTH,
+    PROCESSING_ERROR_MESSAGE_FALLBACK,
+    PROCESSING_ERROR_MESSAGE_MAX_LENGTH,
+    UPLOAD_ROOT,
+    WINDOWS_RESERVED_BASENAMES,
+)
+from app.modules.knowledge.models import KbChunk, KbDocument, KnowledgeBase
+from app.modules.knowledge.repositories import DocumentRepository
 from app.modules.webhooks.service import enqueue_webhook_for_agent_id
 
 logger = logging.getLogger(__name__)
-
-# Корень загрузок: по умолчанию /app/data/kb_uploads; для тестов — через env
-UPLOAD_ROOT = Path(os.environ.get("KB_UPLOAD_ROOT", "/app/data/kb_uploads"))
-
-PROCESSING_ERROR_MESSAGE_MAX_LENGTH = 500
-PROCESSING_ERROR_MESSAGE_FALLBACK = "DOCUMENT_PROCESSING_FAILED"
-
-MAX_UPLOAD_FILENAME_LENGTH = 200
-WINDOWS_RESERVED_BASENAMES = frozenset(
-    {"CON", "PRN", "AUX", "NUL"}
-    | {f"COM{i}" for i in range(1, 10)}
-    | {f"LPT{i}" for i in range(1, 10)}
-)
 
 def sanitise_upload_filename(name: str) -> str:
     """Единственное допустимое имя файла для строки БД и файловой системы.
@@ -110,6 +103,8 @@ class KbDocumentProcessor:
         """
         if not workspace_id:
             raise ValueError("workspace_id required")
+        from app.modules.knowledge.repositories import DocumentRepository
+
         doc = KbDocument(
             kb_id=kb_id,
             filename=filename,
@@ -117,8 +112,8 @@ class KbDocumentProcessor:
             source_agent_id=source_agent_id,
             status="pending",
         )
-        db.add(doc)
-        await db.flush()
+        repo = DocumentRepository(db)
+        await repo.create_document(doc)
         # Transient-подсказка (не колонка): путь с workspace без лишнего round-trip
         object.__setattr__(doc, "_workspace_id", workspace_id)
         return doc
@@ -161,11 +156,8 @@ class KbDocumentProcessor:
         не только `pending`, но `ready` здесь не переиндексируется.
         """
         async with database.AsyncSessionLocal() as session:
-            stmt = select(KbDocument).where(
-                KbDocument.id == doc_id, KbDocument.kb_id == kb_id
-            )
-            res = await session.execute(stmt)
-            doc = res.scalar_one_or_none()
+            repo = DocumentRepository(session)
+            doc = await repo.get_in_kb(kb_id, doc_id)
             if not doc:
                 return
             if getattr(doc, "status", None) not in ("pending", "processing"):
@@ -177,9 +169,7 @@ class KbDocumentProcessor:
 
             try:
                 # Chunking и embedding — только из KB
-                kb = await session.scalar(
-                    select(KnowledgeBase).where(KnowledgeBase.id == kb_id)
-                )
+                kb = await repo.get_kb(kb_id)
                 if not kb:
                     raise ValueError("KB not found")
 
@@ -258,7 +248,7 @@ class KbDocumentProcessor:
                 await self.qdrant.batch_upsert_points(kb_id, points, batch_size=100)
 
                 # вставка chunks
-                session.add_all(chunk_records)
+                await repo.insert_chunks(chunk_records)
                 object.__setattr__(doc, "status", "ready")
                 object.__setattr__(doc, "processing_stage", "done")
                 object.__setattr__(doc, "chunk_count", len(chunks))
@@ -303,9 +293,7 @@ class KbDocumentProcessor:
                 await session.commit()
 
     async def get_document_progress(self, doc_id: str, db: AsyncSession) -> dict:
-        stmt = select(KbDocument).where(KbDocument.id == doc_id)
-        res = await db.execute(stmt)
-        doc = res.scalar_one_or_none()
+        doc = await DocumentRepository(db).get_by_id(doc_id)
         if not doc:
             return {"status": "not_found"}
         return {
@@ -318,22 +306,19 @@ class KbDocumentProcessor:
 
     async def delete_document(self, kb_id: str, doc_id: str, db: AsyncSession):
         """Полное удаление: точки Qdrant → chunks → doc → файл."""
+        repo = DocumentRepository(db)
         # 1. Qdrant
         await self.qdrant.delete_points_by_doc_id(kb_id, doc_id)
 
         # 2. chunks
-        await db.execute(delete(KbChunk).where(KbChunk.doc_id == doc_id))
+        await repo.delete_chunks_for_doc(doc_id)
 
         # 3. doc
-        stmt = select(KbDocument).where(
-            KbDocument.id == doc_id, KbDocument.kb_id == kb_id
-        )
-        res = await db.execute(stmt)
-        doc = res.scalar_one_or_none()
+        doc = await repo.get_in_kb(kb_id, doc_id)
         storage_path = str(getattr(doc, "storage_path", "")) if doc else ""
         if doc and storage_path and os.path.exists(storage_path):
             with contextlib.suppress(Exception):
                 os.remove(storage_path)
         if doc:
-            await db.delete(doc)
+            await repo.delete_document(doc)
         await db.commit()

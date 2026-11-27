@@ -193,7 +193,7 @@ async def test_context_layer_order_preserved(
         ]
 
     monkeypatch.setattr(
-        "app.modules.knowledge.qa.QaService.search", fake_qa_search
+        "app.modules.knowledge.services.qa.QaService.search", fake_qa_search
     )
 
     async with database.AsyncSessionLocal() as session:

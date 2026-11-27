@@ -12,10 +12,6 @@ from app.modules.knowledge.models import (
     KbChunk,
     URLSource,
     QaItem,
-    normalize_url,
-    compute_content_hash,
-    normalise_page_text,
-    compute_item_hash,
 )
 from app.modules.chat.models import ChatSession, ChatMessage, ChatAttachment, ReplyMacro
 from app.modules.leads.models import Lead
@@ -40,8 +36,4 @@ __all__ = [
     "Lead",
     "Webhook",
     "WebhookDelivery",
-    "normalize_url",
-    "compute_content_hash",
-    "normalise_page_text",
-    "compute_item_hash",
 ]

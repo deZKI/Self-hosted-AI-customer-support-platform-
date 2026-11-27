@@ -7,7 +7,7 @@ from typing import List, Dict, Any, Optional, Callable
 from dataclasses import dataclass
 
 from .scraper import URLScraper
-from app.modules.knowledge.models import normalize_url
+from app.common import normalize_url
 
 logger = logging.getLogger(__name__)
 

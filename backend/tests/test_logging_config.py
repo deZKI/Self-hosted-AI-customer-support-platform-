@@ -35,11 +35,11 @@ def _reset_logging_state():
 def test_text_format_includes_cyrillic_and_logger_name():
     stream = StringIO()
     setup_logging(level="INFO", log_format="text", stream=stream, force=True)
-    logger = logging.getLogger("app.modules.knowledge.retrieval")
+    logger = logging.getLogger("app.modules.knowledge.services.retrieval")
     logger.info("Поиск по базе знаний завершён")
     line = stream.getvalue().strip()
     assert "INFO" in line
-    assert "app.modules.knowledge.retrieval" in line
+    assert "app.modules.knowledge.services.retrieval" in line
     assert "Поиск по базе знаний завершён" in line
     assert " | " in line
 
@@ -50,7 +50,7 @@ def test_json_format_unicode_and_event_fields():
     set_request_id("req-abc")
     token = bind_context(agent_id="agt_1", kb_id="kb_2")
     try:
-        logger = logging.getLogger("app.modules.knowledge.retrieval")
+        logger = logging.getLogger("app.modules.knowledge.services.retrieval")
         log_event(
             logger,
             logging.INFO,
@@ -64,7 +64,7 @@ def test_json_format_unicode_and_event_fields():
 
     payload = json.loads(stream.getvalue().strip())
     assert payload["level"] == "INFO"
-    assert payload["logger"] == "app.modules.knowledge.retrieval"
+    assert payload["logger"] == "app.modules.knowledge.services.retrieval"
     assert payload["message"] == "Поиск по базе знаний завершён"
     assert payload["event"] == "knowledge.retrieval.completed"
     assert payload["request_id"] == "req-abc"

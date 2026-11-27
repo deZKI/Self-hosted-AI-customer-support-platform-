@@ -23,7 +23,7 @@ from app.modules.knowledge.models import KbDocument, URLSource
 # Захвачено при импорте, ДО того как autouse-фикстура `hermetic_url_network`
 # подменит атрибут модуля на заглушку без сети. Нужно тесту контракта сигнатуры,
 # который должен видеть реально поставляемую функцию.
-from app.modules.knowledge.url_service import process_url_refetch as _real_process_url_refetch
+from app.modules.knowledge.services.url import process_url_refetch as _real_process_url_refetch
 
 # ========== Герметичный каркас ==========
 #
@@ -131,7 +131,7 @@ def hermetic_url_network(monkeypatch):
     )
 
     # 3. Точки входа фона — patch там, откуда их импортирует роутер.
-    import app.modules.knowledge.url_service as url_service_module
+    import app.modules.knowledge.services.url as url_service_module
 
     monkeypatch.setattr(
         url_service_module, "process_url_refetch", _hermetic_url_refetch, raising=True
@@ -496,7 +496,7 @@ async def test_store_crawl_error_stores_error_message(client, default_agent_id, 
     2. last_error = текст ошибки
     3. status = failed
     """
-    from app.modules.knowledge.url_service import _store_crawl_error
+    from app.modules.knowledge.services.url import _store_crawl_error
 
     test_url = "https://example-crawl-error.com/page"
     error_message = "Crawl failed: connection timeout"
@@ -538,7 +538,7 @@ async def test_store_crawl_error_stores_error_message(client, default_agent_id, 
 @pytest.mark.asyncio
 async def test_store_crawl_error_updates_existing_url(client, default_agent_id, bound_kb_id):
     """_store_crawl_error обновляет существующий URLSource, без дубликата."""
-    from app.modules.knowledge.url_service import _store_crawl_error
+    from app.modules.knowledge.services.url import _store_crawl_error
 
     test_url = "https://example-existing-url.com/page"
     original_error = "Original error"
@@ -595,7 +595,7 @@ async def test_store_crawl_error_updates_existing_url(client, default_agent_id, 
 @pytest.mark.asyncio
 async def test_store_crawl_error_retrievable_via_url_list(client, default_agent_id, bound_kb_id):
     """Ошибки _store_crawl_error видны в urls:list после commit."""
-    from app.modules.knowledge.url_service import _store_crawl_error
+    from app.modules.knowledge.services.url import _store_crawl_error
 
     test_url = "https://example-api-visible.com/page"
     error_message = "Site crawl failed: SSL certificate error"
@@ -682,7 +682,7 @@ async def test_is_indexed_true_on_process_success(client, default_agent_id):
 async def test_is_indexed_false_on_process_failure(client, default_agent_id):
     """При внутреннем провале process_document is_indexed остаётся False (регресс фикса)."""
     from app.modules.knowledge.models import KbDocument
-    from app.modules.knowledge.document_processor import KbDocumentProcessor
+    from app.modules.knowledge.services.documents import KbDocumentProcessor
     import uuid
 
     # Создать URL source and ensure agent has KB
@@ -866,7 +866,7 @@ async def test_fetch_metadata_uses_metadata_dict_for_status_code(
         url_id = url_source.id
 
     # Patch refetch — отдельная сессия в фоне
-    with patch("app.modules.knowledge.url_service.process_url_refetch") as mock_refetch:
+    with patch("app.modules.knowledge.services.url.process_url_refetch") as mock_refetch:
         # Вызов refetch
         refetch_response = await client.post(
             f"/api/v1/knowledge-bases/{bound_kb_id}/urls:refetch",
@@ -891,7 +891,7 @@ async def test_create_urls_auto_dispatches_background_fetch(client, default_agen
     from unittest.mock import patch
 
     # Mock refetch для проверки вызова
-    with patch("app.modules.knowledge.url_service.process_url_refetch") as mock_refetch:
+    with patch("app.modules.knowledge.services.url.process_url_refetch") as mock_refetch:
         mock_refetch.return_value = None
 
         response = await client.post(
@@ -1148,7 +1148,7 @@ async def test_process_url_refetch_signature_is_keyword_only_and_kb_scoped():
     """process_url_refetch — только frozen keyword-only kwargs (контракт §4)."""
     import inspect
 
-    import app.modules.knowledge.url_service as url_service_module
+    import app.modules.knowledge.services.url as url_service_module
 
     # Autouse подменяет атрибут; реальная
     # функция — импорт при collection.

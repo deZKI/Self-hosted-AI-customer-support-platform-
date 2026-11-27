@@ -1968,7 +1968,7 @@ class BasjooWidget {
         display: none;
       }
 
-      /* #73: prechat. `required` заменяет композер до submit; `optional` сверху + skip.
+      /* #73: prechat. required заменяет композер до submit; optional сверху + skip.
          Значения — оверлей: уходят в первом ходе как prechat, не строки транскрипта. */
       .basjoo-prechat {
         display: flex;

@@ -12,7 +12,7 @@ import app.core.database as database
 from app.modules.agents.models import Agent
 from app.modules.knowledge.models import KbChunk, KbDocument, KnowledgeBase
 from app.modules.workspaces.models import Workspace, WorkspaceQuota
-from app.modules.knowledge.service import KbService
+from app.modules.knowledge.services.kb import KbService
 from app.integrations.qdrant.service import QdrantKbService
 
 EMBED_KEY = "test-jina-key"
@@ -288,7 +288,7 @@ async def test_unbind_then_bind_to_agent_b_retrieves_agent_a_content(setup_test_
     await service.bind_agent(agent_a, workspace_id, None)
     await service.bind_agent(agent_b, workspace_id, kb_id)
 
-    from app.modules.knowledge.retrieval import KbRetrievalService
+    from app.modules.knowledge.services.retrieval import KbRetrievalService
 
     async def fake_embed_texts(self, texts, model, base_url, api_key=None):
         return [[0.02] * EMBED_DIMENSION for _ in texts]
@@ -311,7 +311,7 @@ async def test_unbind_then_bind_to_agent_b_retrieves_agent_a_content(setup_test_
             }
         ]
 
-    import app.modules.knowledge.retrieval as retrieval_module
+    import app.modules.knowledge.services.retrieval as retrieval_module
 
     original_embed = retrieval_module.DocumentParser.embed_texts
     original_search = retrieval_module.QdrantKbService.search_kb

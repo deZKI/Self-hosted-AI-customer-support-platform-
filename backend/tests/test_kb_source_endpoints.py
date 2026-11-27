@@ -12,7 +12,7 @@ from app.modules.agents.models import Agent
 from app.modules.knowledge.models import KbDocument, URLSource
 
 # Imported at collection time on purpose: `services.scheduler` binds
-# `from app.modules.knowledge.url_service import process_url_refetch` at import time, so if it
+# `from app.modules.knowledge.services.url import process_url_refetch` at import time, so if it
 # is first imported from inside `hermetic_sources` (the app factory pulls it in)
 # the scheduler keeps this module's stub for the whole session and
 # `tests/test_scheduler_fetch_indexing.py` silently indexes nothing.
@@ -25,13 +25,13 @@ pytestmark = pytest.mark.asyncio
 def hermetic_sources(monkeypatch):
     """Stub out every outbound seam these routes can reach."""
     from app.integrations.crawler import scrapling_client as scrapling_client_module
-    from app.modules.knowledge import url_service as url_service_module
+    import app.modules.knowledge.services.url as url_service_module
     from app.integrations.crawler.crawler import SiteCrawler
     from app.integrations.embeddings.document_parser import DocumentParser
-    from app.modules.knowledge.document_processor import KbDocumentProcessor
+    from app.modules.knowledge.services.documents import KbDocumentProcessor
     from app.integrations.crawler.scrapling_client import ScraplingClient
     from app.integrations.crawler import url_safety as url_safety_module
-    import app.modules.knowledge.document_processor as processor_module
+    import app.modules.knowledge.services.documents as processor_module
 
     async def _noop(*args, **kwargs):
         return None

@@ -70,10 +70,10 @@ async def _session_row(session_db_id: str) -> ChatSession:
 
 def _scheduler(monkeypatch):
     """The real scheduler class, pointed at this test's database."""
-    from app.modules.knowledge.scheduler import OutcomeClassifierScheduler
+    from app.modules.chat.scheduler import OutcomeClassifierScheduler
 
     monkeypatch.setattr(
-        "app.modules.knowledge.scheduler.AsyncSessionLocal", database.AsyncSessionLocal
+        "app.modules.chat.scheduler.AsyncSessionLocal", database.AsyncSessionLocal
     )
     return OutcomeClassifierScheduler()
 
@@ -452,7 +452,7 @@ async def test_a_keyless_install_skips_a_model_backed_classifier_and_logs_once(
     model_classifier.requires_provider = True
     assert requires_provider(model_classifier) is True
 
-    caplog.set_level(logging.INFO, logger="app.modules.knowledge.scheduler")
+    caplog.set_level(logging.INFO, logger="app.modules.chat.scheduler")
     first = await tick.classify_pending_sessions(classifier=model_classifier)
     second = await tick.classify_pending_sessions(classifier=model_classifier)
 
@@ -463,7 +463,7 @@ async def test_a_keyless_install_skips_a_model_backed_classifier_and_logs_once(
     skip_lines = [
         record
         for record in caplog.records
-        if record.name == "app.modules.knowledge.scheduler"
+        if record.name == "app.modules.chat.scheduler"
         and (
             "Классификация исходов пропущена" in record.getMessage()
             or "Outcome classification skipped" in record.getMessage()

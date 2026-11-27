@@ -15,8 +15,8 @@ import app.core.database as database
 from app.core.encryption import encrypt_api_key
 from app.modules.agents.models import Agent
 from app.modules.workspaces.models import Workspace, WorkspaceQuota
-from app.modules.knowledge.retrieval import KbRetrievalService
-from app.modules.knowledge.service import KbService
+from app.modules.knowledge.services.retrieval import KbRetrievalService
+from app.modules.knowledge.services.kb import KbService
 
 
 @pytest.mark.asyncio

@@ -101,8 +101,8 @@ class TestSchedulerIsolation:
         """
 URLFetch, HistoryCleanup и SessionAutoClose не должны делить один планировщик.
         """
-        from app.modules.knowledge.scheduler import (
-            URLFetchScheduler,
+        from app.modules.knowledge.scheduler import URLFetchScheduler
+        from app.modules.chat.scheduler import (
             HistoryCleanupScheduler,
             SessionAutoCloseScheduler,
         )

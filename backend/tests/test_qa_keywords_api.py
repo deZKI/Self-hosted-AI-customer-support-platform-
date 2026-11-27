@@ -233,7 +233,7 @@ async def test_create_helper_carries_keywords_on_the_correction_branch(
     revise-answer, not from `POST /qa-items` (which 409s), so it is exercised at
     the helper it lives in.
     """
-    from app.modules.knowledge.qa_router import _create_qa_item
+    from app.modules.knowledge.routers.qa import _create_qa_item
     from app.modules.knowledge.models import KnowledgeBase
 
     async with database.AsyncSessionLocal() as session:

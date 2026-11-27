@@ -329,7 +329,9 @@ class AgentService:
         kb_payload = None
         kb = None
         if agent.kb_id:
-            kb = await self._repo.get_kb(agent.kb_id)
+            from app.modules.knowledge.repositories import KnowledgeRepository
+
+            kb = await KnowledgeRepository(self._session).get_by_id(agent.kb_id)
         if kb is not None:
             kb_payload = {
                 "id": kb.id,

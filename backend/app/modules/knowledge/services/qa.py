@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 import app.core.database as database
 from app.modules.knowledge.models import KnowledgeBase, QaItem
 from app.integrations.embeddings.document_parser import DocumentParser
-from app.modules.knowledge.document_processor import get_embedding_api_key
+from app.modules.knowledge.services.documents import get_embedding_api_key
 from app.modules.knowledge.repositories import QaRepository
 from app.integrations.qdrant.service import QdrantKbService
 
@@ -60,7 +60,9 @@ class QaService:
         self.qdrant = QdrantKbService()
 
     async def _load_kb(self, db: AsyncSession, kb_id: str) -> KnowledgeBase | None:
-        return await QaRepository(db).get_kb(kb_id)
+        from app.modules.knowledge.repositories import KnowledgeRepository
+
+        return await KnowledgeRepository(db).get_by_id(kb_id)
 
     async def sync_item(self, item: QaItem, db: AsyncSession) -> None:
         """Embed вопроса и upsert одной точки в ``qa_<hex>``.
@@ -164,9 +166,10 @@ class QaService:
 
         `max_qa_items` — лимит пар, считается по строкам, не по колонке-счётчику.
         """
-        repo = QaRepository(db)
-        quota = await repo.get_quota(workspace_id)
+        from app.modules.workspaces.repository import WorkspaceRepository
+
+        quota = await WorkspaceRepository(db).get_quota(workspace_id)
         if not quota or quota.max_qa_items is None:
             return False
-        used = await repo.count_items_in_workspace(workspace_id)
+        used = await QaRepository(db).count_items_in_workspace(workspace_id)
         return used >= int(quota.max_qa_items)

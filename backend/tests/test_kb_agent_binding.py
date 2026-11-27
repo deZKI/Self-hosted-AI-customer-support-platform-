@@ -13,7 +13,7 @@ import app.core.database as database
 from app.modules.agents.models import Agent
 from app.modules.knowledge.models import KbChunk, KbDocument, KnowledgeBase
 from app.modules.workspaces.models import Workspace
-from app.modules.knowledge.service import KbService
+from app.modules.knowledge.services.kb import KbService
 
 EMBED_DIMENSION = 1024
 

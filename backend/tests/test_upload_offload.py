@@ -68,7 +68,7 @@ def hermetic_ingest(monkeypatch):
         QdrantKbService, "ensure_collection", fake_ensure_collection, raising=True
     )
 
-    from app.modules.knowledge.document_processor import KbDocumentProcessor
+    from app.modules.knowledge.services.documents import KbDocumentProcessor
 
     real_process_document = KbDocumentProcessor.process_document
     state = {"eager_calls": [], "run_for_real": False}

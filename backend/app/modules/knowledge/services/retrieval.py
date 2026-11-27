@@ -9,14 +9,11 @@ import logging
 from app.core.logging import safe_error_message
 from typing import Any
 
-from sqlalchemy import select
-
 import app.core.database as database
-from app.modules.agents.models import Agent
-from app.modules.knowledge.models import KnowledgeBase
 from app.integrations.embeddings.document_parser import DocumentParser
-from app.modules.knowledge.document_processor import get_embedding_api_key
-from app.modules.knowledge.service import KbService
+from app.modules.knowledge.services.documents import get_embedding_api_key
+from app.modules.knowledge.repositories import KnowledgeRepository
+from app.modules.knowledge.services.kb import KbService
 from app.integrations.qdrant.service import QdrantKbService
 
 logger = logging.getLogger(__name__)
@@ -45,18 +42,18 @@ class KbRetrievalService:
             return []
 
         async with database.AsyncSessionLocal() as session:
-            # 1. Агент и KB (outer join: без kb_id агент всё равно грузится)
-            stmt = (
-                select(Agent, KnowledgeBase)
-                .join(KnowledgeBase, Agent.kb_id == KnowledgeBase.id, isouter=True)
-                .where(Agent.id == agent_id)
-            )
-            res = await session.execute(stmt)
-            row = res.first()
-            if not row or not row[0]:
+            from app.modules.agents.repository import AgentRepository
+
+            # 1. Агент, затем KB по Agent.kb_id (без join чужой модели в knowledge-repo)
+            agent = await AgentRepository(session).get_by_id(agent_id)
+            if not agent:
                 logger.info("Агент %s не найден", agent_id)
                 return []
-            agent, kb = row[0], row[1]
+            kb = (
+                await KnowledgeRepository(session).get_by_id(agent.kb_id)
+                if agent.kb_id
+                else None
+            )
 
             if not agent.kb_id or not kb:
                 logger.info(

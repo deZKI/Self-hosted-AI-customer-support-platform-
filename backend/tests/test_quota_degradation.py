@@ -172,7 +172,7 @@ async def test_the_agent_limit_still_enforces(client, default_agent_id, monkeypa
 @pytest.mark.asyncio
 async def test_the_qa_item_limit_still_enforces(bound_kb_id):
     """`max_qa_items` читает quota; cap 0 = reached."""
-    from app.modules.knowledge.qa import QaService
+    from app.modules.knowledge.services.qa import QaService
 
     from app.modules.knowledge.models import KnowledgeBase
 

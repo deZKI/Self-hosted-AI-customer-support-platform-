@@ -443,7 +443,7 @@ async def test_document_indexed_is_queued_by_the_real_processor(
     emitted when the index is" is a property of the shipped code, not of a helper.
     """
     from app.integrations.embeddings.document_parser import DocumentParser
-    from app.modules.knowledge.document_processor import KbDocumentProcessor
+    from app.modules.knowledge.services.documents import KbDocumentProcessor
     from app.integrations.qdrant.service import QdrantKbService
 
     await _agent_with_webhook(default_agent_id)

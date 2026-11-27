@@ -130,7 +130,7 @@ class RecordingEmbeddings:
         return len(self.calls)
 
     def install(self, monkeypatch) -> "RecordingEmbeddings":
-        monkeypatch.setattr("app.modules.knowledge.qa.embed_qa_texts", self)
+        monkeypatch.setattr("app.modules.knowledge.services.qa.embed_qa_texts", self)
         return self
 
 @pytest.fixture

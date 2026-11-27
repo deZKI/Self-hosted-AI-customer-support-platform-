@@ -180,7 +180,7 @@ async def test_answer_only_edit_skips_reembedding(
     async with database.AsyncSessionLocal() as session:
         item = await session.get(QaItem, qa_id)
         assert item is not None
-        from app.modules.knowledge.qa import qa_embedding_hash
+        from app.modules.knowledge.services.qa import qa_embedding_hash
 
         assert item.embedding_hash == qa_embedding_hash(QUESTION)
 
@@ -206,7 +206,7 @@ async def test_sync_item_skips_embed_when_hash_unchanged(
     default_agent_id, bound_kb_id, fake_qa_index, recording_embeddings
 ):
     """Проверка 10 на service seam: 2 sync, 1 embedding."""
-    from app.modules.knowledge.qa import QaService
+    from app.modules.knowledge.services.qa import QaService
 
     async with database.AsyncSessionLocal() as session:
         item = QaItem(

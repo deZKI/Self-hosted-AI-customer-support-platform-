@@ -22,7 +22,7 @@ from app.api.schemas import (
     normalize_widget_origin,
 )
 from app.core.encryption import decrypt_api_key
-from app.modules.knowledge.qa import QaService
+from app.modules.knowledge.services.qa import QaService
 from app.modules.chat.keyword_fallback import KeywordHit, match_for_kb
 from app.modules.chat.business_hours import (
     away_message as business_hours_away_message,
@@ -329,20 +329,25 @@ async def build_agent_config_with_stats(agent: Agent, db: AsyncSession) -> dict:
 
     `file_count` — строки KbDocument KB агента.
     """
+    from app.modules.knowledge.repositories import (
+        DocumentRepository,
+        KnowledgeRepository,
+        UrlRepository,
+    )
+
     repo = AgentRepository(db)
     kb_name = None
     kb_status = None
-    if getattr(agent, "kb_id", None):
-        kb_meta = await repo.get_kb_name_status(agent.kb_id)
-        if kb_meta:
-            kb_name, kb_status = kb_meta
-
-    config = build_agent_config(agent, kb_name=kb_name, kb_status=kb_status)
     url_count = 0
     file_count = 0
     if getattr(agent, "kb_id", None):
-        url_count = await repo.count_urls_for_kb(agent.kb_id)
-        file_count = await repo.count_files_for_kb(agent.kb_id)
+        kb_meta = await KnowledgeRepository(db).get_name_status(agent.kb_id)
+        if kb_meta:
+            kb_name, kb_status = kb_meta
+        url_count = await UrlRepository(db).count_by_kb(agent.kb_id)
+        file_count = await DocumentRepository(db).count_files(agent.kb_id)
+
+    config = build_agent_config(agent, kb_name=kb_name, kb_status=kb_status)
     config.update(
         {
             "url_count": url_count,

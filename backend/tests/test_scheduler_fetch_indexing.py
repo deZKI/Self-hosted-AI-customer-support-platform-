@@ -204,7 +204,7 @@ async def test_scheduler_catch_all_indexes_url_document(
             "is_indexed must be True once the document reached ready"
         )
 
-        from app.modules.knowledge.router import build_kb_sources_summary
+        from app.modules.knowledge.services.sources import build_kb_sources_summary
 
         summary = await build_kb_sources_summary(session, bound_kb_id)
         assert summary.urls.total >= 1, summary
@@ -305,7 +305,7 @@ def _install_fetching_write_breaker(monkeypatch):
 
     monkeypatch.setattr(core_database, "AsyncSessionLocal", _factory)
     monkeypatch.setattr(
-        "app.modules.knowledge.url_service.database.AsyncSessionLocal",
+        "app.modules.knowledge.services.url.database.AsyncSessionLocal",
         _factory,
         raising=False,
     )
@@ -316,7 +316,7 @@ def _install_fetching_write_breaker(monkeypatch):
 async def test_refetch_records_failure_when_the_fetching_write_breaks(bound_kb_id, monkeypatch):
     """Сбой при записи ``fetching`` → ``failed`` + last_error."""
     from app.integrations.redis.task_lock import TaskType, task_lock
-    from app.modules.knowledge.url_service import process_url_refetch
+    from app.modules.knowledge.services.url import process_url_refetch
 
     state = _install_fetching_write_breaker(monkeypatch)
 

@@ -238,7 +238,7 @@ async def test_unbind_then_bind_to_agent_b_reads_agent_a_content(
     # (The previous patch targeted a module-level `AsyncSessionLocal` that the service
     # no longer imports — it never had the attribute, so the test errored at setup.)
 
-    from app.modules.knowledge.retrieval import KbRetrievalService
+    from app.modules.knowledge.services.retrieval import KbRetrievalService
 
     results = await KbRetrievalService().retrieve(
         agent_id=other_agent_id, query="anything", top_k=5, threshold=0.1

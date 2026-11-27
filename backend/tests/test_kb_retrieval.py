@@ -9,8 +9,8 @@ import app.core.database as database
 from app.modules.agents.models import Agent
 from app.modules.knowledge.models import KnowledgeBase
 from app.modules.workspaces.models import Workspace, WorkspaceQuota
-from app.modules.knowledge.retrieval import KbRetrievalService
-from app.modules.knowledge.service import KbService
+from app.modules.knowledge.services.retrieval import KbRetrievalService
+from app.modules.knowledge.services.kb import KbService
 
 DIMENSION = 4
 
@@ -291,8 +291,8 @@ async def test_default_threshold_is_used_when_the_agent_row_has_none(setup_test_
             )
             return SimpleNamespace(first=lambda: (agent, kb))
 
-    monkeypatch_target = "app.modules.knowledge.retrieval.database.AsyncSessionLocal"
-    import app.modules.knowledge.retrieval as retrieval_module
+    monkeypatch_target = "app.modules.knowledge.services.retrieval.database.AsyncSessionLocal"
+    import app.modules.knowledge.services.retrieval as retrieval_module
 
     original = retrieval_module.database.AsyncSessionLocal
     retrieval_module.database.AsyncSessionLocal = lambda: FakeSession()

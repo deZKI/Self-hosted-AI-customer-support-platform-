@@ -43,8 +43,8 @@ from app.api.schemas import (
 )
 from app.integrations.llm import get_llm_service
 from app.modules.auth.service import AuthService
-from app.modules.knowledge.retrieval import KbRetrievalService
-from app.modules.knowledge.qa import QaService
+from app.modules.knowledge.services.retrieval import KbRetrievalService
+from app.modules.knowledge.services.qa import QaService
 from app.modules.agents.procedure_service import resolve_active_procedure
 from app.modules.chat.session_state import (
     AFTER_HOURS,

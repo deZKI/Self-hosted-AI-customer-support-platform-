@@ -9,12 +9,11 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Optional, Sequence
 
-from sqlalchemy import delete, distinct, func, or_, select
+from sqlalchemy import delete, distinct, func, or_, select, update as sa_update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.agents.models import Agent, AgentMember, Procedure
 from app.modules.chat.models import ChatSession
-from app.modules.knowledge.models import KbDocument, KnowledgeBase, URLSource
 from app.modules.users.models import AdminUser
 from app.modules.workspaces.models import WorkspaceQuota
 
@@ -210,50 +209,80 @@ class AgentRepository:
         )
         return result.scalar_one_or_none()
 
-    # --- KB / счётчики для payload ---
+    # --- привязка KB (колонка Agent.kb_id принадлежит агенту) ---
 
-    async def get_kb(self, kb_id: str) -> Optional[KnowledgeBase]:
-        result = await self._session.execute(
-            select(KnowledgeBase).where(KnowledgeBase.id == kb_id)
-        )
-        return result.scalar_one_or_none()
-
-    async def get_kb_name_status(
+    async def find_bound_meta(
         self, kb_id: str
     ) -> Optional[tuple[str, str]]:
+        """Живой агент, привязанный к KB: (id, name)."""
         row = (
             await self._session.execute(
-                select(KnowledgeBase.name, KnowledgeBase.status).where(
-                    KnowledgeBase.id == kb_id
-                )
+                select(Agent.id, Agent.name)
+                .where(Agent.kb_id == kb_id, Agent.deleted_at.is_(None))
+                .limit(1)
             )
         ).first()
         if not row:
             return None
-        return row[0], str(row[1])
+        return row[0], row[1]
 
-    async def count_urls_for_kb(self, kb_id: str) -> int:
-        return int(
-            (
-                await self._session.scalar(
-                    select(func.count(URLSource.id)).where(URLSource.kb_id == kb_id)
-                )
-            )
-            or 0
+    async def find_binding_id(self, kb_id: str) -> Optional[str]:
+        return await self._session.scalar(
+            select(Agent.id)
+            .where(Agent.kb_id == kb_id, Agent.deleted_at.is_(None))
+            .limit(1)
         )
 
-    async def count_files_for_kb(self, kb_id: str) -> int:
-        return int(
-            (
-                await self._session.scalar(
-                    select(func.count(KbDocument.id)).where(
-                        KbDocument.kb_id == kb_id,
-                        ~KbDocument.filename.like("url\\_%", escape="\\"),
-                    )
-                )
+    async def clear_stale_bindings(
+        self, kb_id: str, keep_agent_id: str
+    ) -> None:
+        """Сбросить kb_id у soft-deleted агентов, чтобы UNIQUE не блокировал rebind."""
+        await self._session.execute(
+            sa_update(Agent)
+            .where(
+                Agent.kb_id == kb_id,
+                Agent.id != keep_agent_id,
+                Agent.deleted_at.is_not(None),
             )
-            or 0
+            .values(kb_id=None)
         )
+
+    async def find_other_live_binding(
+        self, kb_id: str, exclude_agent_id: str
+    ) -> Optional[str]:
+        return await self._session.scalar(
+            select(Agent.id)
+            .where(
+                Agent.kb_id == kb_id,
+                Agent.id != exclude_agent_id,
+                Agent.deleted_at.is_(None),
+            )
+            .limit(1)
+        )
+
+    async def unbind_all_from_kb(self, kb_id: str) -> int:
+        result = await self._session.execute(
+            sa_update(Agent).where(Agent.kb_id == kb_id).values(kb_id=None)
+        )
+        return int(result.rowcount or 0)
+
+    async def map_bound_by_kb(
+        self, kb_ids: Sequence[str]
+    ) -> dict[str, dict[str, str]]:
+        """Привязанный агент на KB одним запросом (без N+1)."""
+        if not kb_ids:
+            return {}
+        result = await self._session.execute(
+            select(Agent.id, Agent.name, Agent.kb_id).where(
+                Agent.kb_id.in_(list(kb_ids)),
+                Agent.deleted_at.is_(None),
+            )
+        )
+        return {
+            agent_kb_id: {"id": agent_id, "name": agent_name}
+            for agent_id, agent_name, agent_kb_id in result.all()
+            if agent_kb_id
+        }
 
     async def count_active_sessions(self, agent_id: str) -> int:
         return int(
@@ -295,3 +324,29 @@ class AgentRepository:
             .limit(1)
         )
         return result.scalars().first()
+
+    # --- планировщики / purge ---
+
+    async def list_with_auto_fetch(self) -> Sequence[Agent]:
+        result = await self._session.execute(
+            select(Agent).where(Agent.enable_auto_fetch == True)  # noqa: E712
+        )
+        return result.scalars().all()
+
+    async def list_all(self) -> Sequence[Agent]:
+        result = await self._session.execute(select(Agent))
+        return result.scalars().all()
+
+    async def list_due_purge(self) -> Sequence[Agent]:
+        result = await self._session.execute(
+            select(Agent).where(Agent.purge_after.is_not(None))
+        )
+        return result.scalars().all()
+
+    async def delete_members_for_agent(self, agent_id: str) -> None:
+        await self._session.execute(
+            delete(AgentMember).where(AgentMember.agent_id == agent_id)
+        )
+
+    async def delete_agent(self, agent: Agent) -> None:
+        await self._session.delete(agent)

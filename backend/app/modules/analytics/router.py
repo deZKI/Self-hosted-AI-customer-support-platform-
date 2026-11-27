@@ -6,13 +6,14 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import Optional
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.common import parse_iso_datetime
 from app.modules.auth.router import require_chat_operator
 from app.modules.agents.deps import require_agent_for_admin
 from app.modules.agents.repository import AgentRepository
@@ -174,16 +175,7 @@ def _parse_bound(value: Optional[str], field: str) -> datetime:
     """Парсит ISO-8601 границу; плохое значение — 400, не 500."""
     if not value:
         raise ValueError(f"`{field}` is required when the other bound is given")
-    text = value.strip()
-    if text.endswith("Z"):
-        text = text[:-1] + "+00:00"
-    try:
-        parsed = datetime.fromisoformat(text)
-    except ValueError as error:
-        raise ValueError(f"`{field}` must be an ISO-8601 timestamp") from error
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
-    return parsed
+    return parse_iso_datetime(value, field=field)
 
 
 @router.get("/admin/stats/overview")

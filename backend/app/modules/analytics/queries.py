@@ -296,7 +296,7 @@ class AnalyticsQueries:
     ) -> list[dict[str, Any]]:
         from sqlalchemy.orm import aliased
 
-        from app.modules.knowledge.qa_router import normalized_question_sql
+        from app.common import normalized_question_sql
 
         db = self._session
         ids = list(agent_ids) or ["__none__"]

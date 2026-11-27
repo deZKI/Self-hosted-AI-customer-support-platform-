@@ -21,7 +21,8 @@ from app.modules.auth.router import (
     require_admin_or_super_admin,
     require_chat_operator,
 )
-from app.modules.agents.models import Agent
+from app.modules.agents.models import Agent, Procedure
+from app.modules.agents.procedure_repository import ProcedureRepository
 from app.modules.agents.repository import AgentRepository
 from app.modules.agents.service import AgentService
 from app.modules.users.models import AdminUser
@@ -33,7 +34,13 @@ from app.api.schemas import (
     AgentMemberCreateRequest,
     AgentMemberItem,
     AgentMemberListResponse,
+    FixedFactsRequest,
+    FixedFactsResponse,
     ModelsListRequest,
+    ProcedureCreateRequest,
+    ProcedureListResponse,
+    ProcedurePayload,
+    ProcedureUpdateRequest,
     QuotaInfo,
 )
 from app.core.encryption import decrypt_api_key
@@ -562,3 +569,131 @@ async def get_agent_embed_script(
     )
 
 # ========== Эндпоинты управления сессиями ==========
+
+# ------------------------------------------------------------- procedures / fixed facts
+
+def _procedure_payload(procedure: Procedure) -> ProcedurePayload:
+    steps = procedure.steps if isinstance(procedure.steps, list) else []
+    return ProcedurePayload(
+        id=procedure.id,
+        agent_id=procedure.agent_id,
+        name=procedure.name,
+        steps=[
+            {
+                "text": str(step.get("text", "")),
+                "requires_action": step.get("requires_action"),
+            }
+            for step in steps
+            if isinstance(step, dict) and str(step.get("text", "")).strip()
+        ],
+        enabled=bool(procedure.enabled),
+        created_at=procedure.created_at,
+        updated_at=procedure.updated_at,
+    )
+
+
+def _steps_to_json(steps) -> list[dict]:
+    return [
+        {"text": step.text, "requires_action": step.requires_action}
+        for step in steps
+    ]
+
+
+@router.get("/agents/{agent_id}/procedures", response_model=ProcedureListResponse)
+async def list_procedures(
+    agent_id: str,
+    current_user: AdminUser = Depends(require_admin_or_super_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    await require_agent_admin(db, agent_id, current_user)
+    procedures = await ProcedureRepository(db).list_for_agent(agent_id)
+    items = [_procedure_payload(procedure) for procedure in procedures]
+    return ProcedureListResponse(items=items, total=len(items))
+
+
+@router.post(
+    "/agents/{agent_id}/procedures",
+    response_model=ProcedurePayload,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_procedure(
+    agent_id: str,
+    payload: ProcedureCreateRequest,
+    current_user: AdminUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    await require_agent_admin(db, agent_id, current_user)
+    procedure = Procedure(
+        agent_id=agent_id,
+        name=payload.name.strip(),
+        steps=_steps_to_json(payload.steps),
+        enabled=payload.enabled,
+    )
+    repo = ProcedureRepository(db)
+    await repo.create(procedure)
+    await db.commit()
+    await repo.refresh(procedure)
+    return _procedure_payload(procedure)
+
+
+@router.put(
+    "/agents/{agent_id}/procedures/{proc_id}", response_model=ProcedurePayload
+)
+async def update_procedure(
+    agent_id: str,
+    proc_id: str,
+    payload: ProcedureUpdateRequest,
+    current_user: AdminUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    await require_agent_admin(db, agent_id, current_user)
+    repo = ProcedureRepository(db)
+    procedure = await repo.get_for_agent(agent_id, proc_id)
+    if not procedure:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Procedure not found"
+        )
+    if payload.name is not None:
+        procedure.name = payload.name.strip()
+    if payload.steps is not None:
+        procedure.steps = _steps_to_json(payload.steps)
+    if payload.enabled is not None:
+        procedure.enabled = payload.enabled
+    await db.commit()
+    await repo.refresh(procedure)
+    return _procedure_payload(procedure)
+
+
+@router.delete("/agents/{agent_id}/procedures/{proc_id}")
+async def delete_procedure(
+    agent_id: str,
+    proc_id: str,
+    current_user: AdminUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    await require_agent_admin(db, agent_id, current_user)
+    repo = ProcedureRepository(db)
+    procedure = await repo.get_for_agent(agent_id, proc_id)
+    if not procedure:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Procedure not found"
+        )
+    await repo.delete(procedure)
+    await db.commit()
+    return {"deleted": True, "id": proc_id}
+
+
+@router.put("/agents/{agent_id}/fixed-facts", response_model=FixedFactsResponse)
+async def update_fixed_facts(
+    agent_id: str,
+    payload: FixedFactsRequest,
+    current_user: AdminUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Сохранить fixed facts оператора; промпт читает их на каждом сообщении."""
+    agent = await require_agent_admin(db, agent_id, current_user)
+    value = payload.fixed_facts
+    agent.fixed_facts = value.strip() if isinstance(value, str) and value.strip() else None
+    await db.commit()
+    await db.refresh(agent)
+    return FixedFactsResponse(fixed_facts=agent.fixed_facts)
