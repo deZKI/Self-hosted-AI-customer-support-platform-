@@ -147,7 +147,7 @@ class TestSystemRobustness:
             # Test with various endpoints
             endpoints = [
                 f"/api/v1/quota?agent_id={malformed_id}",
-                f"/api/v1/index:info?agent_id={malformed_id}",
+                f"/api/v1/knowledge-bases/{malformed_id}",
                 f"/api/v1/agent?agent_id={malformed_id}",
             ]
 
@@ -165,9 +165,9 @@ class TestSystemRobustness:
     @pytest.mark.skip(reason="Environment-sensitive concurrent session stress path remains flaky under ASGI/SQLite test runtime")
     async def test_concurrent_same_session_id(self, client):
         """Test concurrent requests with same session ID"""
-        import database
+        import app.core.database as database
         from sqlalchemy import func, select
-        from models import ChatMessage, ChatSession
+        from app.modules.chat.models import ChatMessage, ChatSession
 
         response = await client.get("/api/v1/agent:default")
         agent_id = response.json()["id"]

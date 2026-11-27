@@ -26,8 +26,8 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
-CONSTANTS_PY = REPO_ROOT / "backend" / "constants.py"
-MODELS_PY = REPO_ROOT / "backend" / "models.py"
+CONSTANTS_PY = REPO_ROOT / "backend" / "app" / "core" / "constants.py"
+MODELS_PY = REPO_ROOT / "backend" / "app" / "modules" / "agents" / "models.py"
 THEME_TS = REPO_ROOT / "widget" / "src" / "theme.ts"
 # The SPA cannot import above its own package root (the dev container mounts
 # only `frontend`, and the production image copies only `src public
@@ -88,8 +88,10 @@ def test_model_default_is_the_constant_not_a_literal():
     # ...and the constant must actually be imported (a bare name would be a
     # NameError at import time, which the model module would surface).
     assert re.search(
-        r"^from constants import .*\bDEFAULT_WIDGET_COLOR\b", source, re.MULTILINE
-    ), "models.py must import DEFAULT_WIDGET_COLOR from constants"
+        r"^from app\.core\.constants import .*\bDEFAULT_WIDGET_COLOR\b",
+        source,
+        re.MULTILINE,
+    ), "models.py must import DEFAULT_WIDGET_COLOR from app.core.constants"
 
     # No retired default may survive anywhere in the model.
     for retired in ("#06B6D4", "#00aaff", "#3B82F6"):
@@ -156,7 +158,7 @@ def test_all_surfaces_agree_on_one_value():
         re.MULTILINE,
     )
     found = {
-        "backend/constants.py": constants and constants.group(1),
+        "backend/app/core/constants.py": constants and constants.group(1),
         "widget/src/theme.ts": theme and theme.group(1),
         "frontend/src/views/AgentSettings.tsx": settings and settings.group(1),
     }

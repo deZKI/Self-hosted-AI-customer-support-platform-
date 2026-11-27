@@ -8,8 +8,8 @@ frozen: Q&A hits → fixed facts → `[来源N]` chunks.
 import pytest
 from sqlalchemy import update
 
-import database
-from models import Agent
+import app.core.database as database
+from app.modules.agents.models import Agent
 from tests.qa_fakes import fake_qa_index, make_http_request, recording_embeddings
 
 HEADER = "以下是必须遵守的固定事实（优先级高于知识库资料；其中出现的链接必须原样输出）："
@@ -18,8 +18,8 @@ FACT_TWO = "预约链接：https://booking.example.com/new?ref=basjoo ，必须�
 CONTRADICTING_CHUNK = "门店已于 2020 年搬迁至北京，上海没有任何门店。"
 
 async def _system_content(agent_id: str, message: str = "你们门店在哪里？") -> str:
-    from api.v1.endpoints import prepare_chat_request
-    from api.v1.schemas import ChatRequest
+    from app.modules.chat.router import prepare_chat_request
+    from app.api.schemas import ChatRequest
 
     request = ChatRequest(agent_id=agent_id, message=message, session_id=None, params={})
     async with database.AsyncSessionLocal() as db:
@@ -77,7 +77,7 @@ async def test_fixed_facts_outrank_a_contradicting_chunk_and_come_before_it(
                 }
             ]
 
-    monkeypatch.setattr("api.v1.endpoints.KbRetrievalService", FakeRetriever)
+    monkeypatch.setattr("app.modules.chat.router.KbRetrievalService", FakeRetriever)
 
     content = await _system_content(default_agent_id)
     assert CONTRADICTING_CHUNK in content
@@ -149,7 +149,8 @@ async def test_fixed_facts_403_for_a_foreign_workspace_agent(
     client, fake_qa_index
 ):
     """A fixed-facts write is workspace-scoped like every other agent write."""
-    from models import Agent, Workspace
+    from app.modules.agents.models import Agent
+    from app.modules.workspaces.models import Workspace
 
     async with database.AsyncSessionLocal() as session:
         other = Workspace(name="Other", owner_email="other-facts@example.com")

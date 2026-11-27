@@ -13,10 +13,10 @@ returns the right JSON and writes nothing would pass a response-only test.
 import pytest
 from sqlalchemy import select
 
-import database
+import app.core.database as database
 
 async def _agent_id() -> str:
-    from models import Agent
+    from app.modules.agents.models import Agent
 
     async with database.AsyncSessionLocal() as session:
         agent = (
@@ -31,7 +31,7 @@ async def _conversation(agent_id: str, visitor_id: str = "visitor-fb"):
     """Return `(public_session_id, assistant_message_id)` from a real turn."""
     from httpx import ASGITransport, AsyncClient
 
-    from main import app
+    from app.main import app
 
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as ac:
@@ -58,7 +58,7 @@ async def _conversation(agent_id: str, visitor_id: str = "visitor-fb"):
 
 async def _rating_of(assistant_message_id: int):
     """The stored rating on the visitor turn that answer replied to."""
-    from models import ChatMessage
+    from app.modules.chat.models import ChatMessage
 
     async with database.AsyncSessionLocal() as db:
         assistant = await db.scalar(
@@ -215,7 +215,7 @@ async def test_admin_session_view_returns_the_rating(public_client, client):
         json={"value": -1},
     )
 
-    from models import ChatSession
+    from app.modules.chat.models import ChatSession
 
     async with database.AsyncSessionLocal() as db:
         internal_id = await db.scalar(
@@ -262,7 +262,7 @@ async def test_unknown_message_is_404(public_client):
 @pytest.mark.asyncio(loop_scope="function")
 async def test_cannot_rate_a_visitor_message(public_client):
     """Only an answer can be rated; a vote on a question would skew analytics."""
-    from models import ChatMessage, ChatSession
+    from app.modules.chat.models import ChatMessage, ChatSession
 
     agent_id = await _agent_id()
     session_id, _ = await _conversation(agent_id, "visitor-fb-user")
@@ -307,7 +307,7 @@ async def test_invalid_value_is_422(public_client):
 @pytest.mark.asyncio(loop_scope="function")
 async def test_feedback_does_not_create_a_message(public_client):
     """A vote annotates an existing turn; it is not a message of its own."""
-    from models import ChatMessage, ChatSession
+    from app.modules.chat.models import ChatMessage, ChatSession
 
     agent_id = await _agent_id()
     session_id, message_id = await _conversation(agent_id, "visitor-fb-count")

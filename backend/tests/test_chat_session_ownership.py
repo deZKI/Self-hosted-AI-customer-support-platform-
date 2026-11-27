@@ -4,9 +4,10 @@ import pytest
 import pytest_asyncio
 from sqlalchemy import func, select
 
-import database
-from core.encryption import encrypt_api_key
-from models import Agent, ChatMessage, ChatSession
+import app.core.database as database
+from app.core.encryption import encrypt_api_key
+from app.modules.agents.models import Agent
+from app.modules.chat.models import ChatMessage, ChatSession
 
 OWNING_VISITOR = "visitor-owner-1"
 OTHER_VISITOR = "visitor-attacker-1"

@@ -18,8 +18,8 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from sqlalchemy import select
 
-import database
-from models import Agent
+import app.core.database as database
+from app.modules.agents.models import Agent
 
 PAUSED_DETAIL = "Agent is paused"
 KEYLESS_DETAIL = "Agent has no LLM API key configured"
@@ -265,7 +265,7 @@ def test_stream_error_code_map_covers_pause_and_delete():
     """Unit pin on the SSE mapping helpers; every old mapping stays intact."""
     from fastapi import HTTPException
 
-    from api.v1.endpoints import get_safe_stream_error_message, get_stream_error_code
+    from app.modules.chat.router import get_safe_stream_error_message, get_stream_error_code
 
     paused = HTTPException(status_code=403, detail=PAUSED_DETAIL)
     assert get_stream_error_code(paused) == "AGENT_PAUSED"
@@ -303,8 +303,8 @@ async def test_chat_guards_are_ordered_and_independent():
 
     from fastapi import HTTPException
 
-    from api.v1.endpoints import prepare_chat_request
-    from api.v1.schemas import ChatRequest
+    from app.modules.chat.router import prepare_chat_request
+    from app.api.schemas import ChatRequest
 
     request = ChatRequest(
         agent_id="agent_guard", message="Hello?", session_id=None, params={}

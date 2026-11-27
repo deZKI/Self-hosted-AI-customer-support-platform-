@@ -1,4 +1,5 @@
 import { test, expect, type APIRequestContext } from '@playwright/test';
+import { ensureBoundKb } from '../fixtures/e2e-context';
 
 const ADMIN_EMAIL = process.env.ADMIN_EMAIL || 'test@example.com';
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'testpassword123';
@@ -12,18 +13,20 @@ const DEEPSEEK_API_KEY = process.env.E2E_DEEPSEEK_API_KEY || '';
 
 type Agent = {
   id: string;
+  kb_id?: string | null;
   provider_type?: string;
   model?: string;
   api_base?: string;
-  embedding_provider?: 'jina' | 'siliconflow';
-  embedding_model?: string;
   api_key_set?: boolean;
   api_key_masked?: string | null;
-  jina_api_key_set?: boolean;
-  jina_api_key_masked?: string | null;
-  siliconflow_api_key_set?: boolean;
-  siliconflow_api_key_masked?: string | null;
-  embedding_api_key_set?: boolean;
+  [key: string]: unknown;
+};
+
+type KnowledgeBase = {
+  id: string;
+  embedding_provider?: string;
+  embedding_model?: string;
+  embedding_base_url?: string | null;
   [key: string]: unknown;
 };
 
@@ -59,18 +62,89 @@ async function updateAgent(
   return updateRes.json() as Promise<Agent>;
 }
 
+async function getKnowledgeBase(
+  request: APIRequestContext,
+  token: string,
+  kbId: string,
+): Promise<KnowledgeBase> {
+  const res = await request.get(`${API_BASE}/api/v1/knowledge-bases/${kbId}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  expect(res.status(), await res.text()).toBe(200);
+  return res.json() as Promise<KnowledgeBase>;
+}
+
+/**
+ * Persist embedding settings on the knowledge base.
+ *
+ * PATCH is refused once the KB is locked (has chunks). Reset is the supported
+ * path for switching providers after content exists.
+ */
+async function saveKbEmbedding(
+  request: APIRequestContext,
+  token: string,
+  kbId: string,
+  data: {
+    embedding_provider: 'jina' | 'siliconflow' | 'custom' | 'local';
+    embedding_model: string;
+    embedding_api_key: string;
+    embedding_base_url?: string | null;
+  },
+): Promise<KnowledgeBase> {
+  const headers = {
+    Authorization: `Bearer ${token}`,
+    'Content-Type': 'application/json',
+  };
+  const patchRes = await request.patch(`${API_BASE}/api/v1/knowledge-bases/${kbId}`, {
+    headers,
+    data,
+  });
+  if (patchRes.status() === 200) {
+    return patchRes.json() as Promise<KnowledgeBase>;
+  }
+  expect(
+    [409, 422].includes(patchRes.status()),
+    `unexpected PATCH status ${patchRes.status()}: ${await patchRes.text()}`,
+  ).toBe(true);
+
+  const resetRes = await request.post(`${API_BASE}/api/v1/knowledge-bases/${kbId}/reset`, {
+    headers,
+    data,
+  });
+  expect(resetRes.status(), await resetRes.text()).toBe(200);
+  return getKnowledgeBase(request, token, kbId);
+}
+
+async function probeEmbedding(
+  request: APIRequestContext,
+  token: string,
+  data: {
+    embedding_provider: 'jina' | 'siliconflow' | 'custom' | 'local';
+    embedding_model: string;
+    embedding_api_key: string;
+    embedding_base_url?: string | null;
+  },
+): Promise<void> {
+  const res = await request.post(`${API_BASE}/api/v1/knowledge-bases/test-embedding`, {
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    data,
+  });
+  expect(res.status(), await res.text()).toBe(200);
+  await expect(res.json()).resolves.toMatchObject({ success: true });
+}
+
 
 test.describe.configure({ mode: 'serial' });
 
 test.describe('Recent commit regressions', () => {
   let token: string;
   let agent: Agent;
+  let kbId: string;
 
   test.beforeAll(async ({ request }) => {
     token = await loginByApi(request);
     agent = await getDefaultAgent(request, token);
-    // `agent:kb-reset` is gone by design (the per-agent embedding routes were
-    // replaced by KB-scoped configuration), so there is nothing to reset here.
+    kbId = await ensureBoundKb(request, agent.id);
   });
 
   test('provider keys are saved, masked, switchable, and usable for embedding API tests', async ({ request }) => {
@@ -86,70 +160,56 @@ test.describe('Recent commit regressions', () => {
     expect(deepseekAgent.api_key_set).toBe(true);
     expect(JSON.stringify(deepseekAgent)).not.toContain(DEEPSEEK_API_KEY);
 
-    const jinaAgent = await updateAgent(request, token, agent.id, {
+    const jinaKb = await saveKbEmbedding(request, token, kbId, {
       embedding_provider: 'jina',
       embedding_model: 'jina-embeddings-v3',
-      jina_api_key: JINA_API_KEY,
+      embedding_api_key: JINA_API_KEY,
     });
-    expect(jinaAgent.embedding_provider).toBe('jina');
-    expect(jinaAgent.jina_api_key_set).toBe(true);
-    expect(jinaAgent.embedding_api_key_set).toBe(true);
-    expect(JSON.stringify(jinaAgent)).not.toContain(JINA_API_KEY);
+    expect(jinaKb.embedding_provider).toBe('jina');
+    expect(jinaKb.embedding_model).toBe('jina-embeddings-v3');
+    expect(JSON.stringify(jinaKb)).not.toContain(JINA_API_KEY);
 
-    const jinaTestRes = await request.post(`${API_BASE}/api/v1/agent:test-embedding-api?agent_id=${agent.id}`, {
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-      data: { embedding_provider: 'jina', jina_api_key: JINA_API_KEY },
+    await probeEmbedding(request, token, {
+      embedding_provider: 'jina',
+      embedding_model: 'jina-embeddings-v3',
+      embedding_api_key: JINA_API_KEY,
     });
-    expect(jinaTestRes.status(), await jinaTestRes.text()).toBe(200);
-    await expect(jinaTestRes.json()).resolves.toMatchObject({ success: true });
 
-    const siliconflowAgent = await updateAgent(request, token, agent.id, {
+    const siliconflowKb = await saveKbEmbedding(request, token, kbId, {
       embedding_provider: 'siliconflow',
       embedding_model: 'BAAI/bge-m3',
-      siliconflow_api_key: SILICONFLOW_API_KEY,
+      embedding_api_key: SILICONFLOW_API_KEY,
     });
-    expect(siliconflowAgent.embedding_provider).toBe('siliconflow');
-    expect(siliconflowAgent.siliconflow_api_key_set).toBe(true);
-    expect(siliconflowAgent.embedding_api_key_set).toBe(true);
-    expect(JSON.stringify(siliconflowAgent)).not.toContain(SILICONFLOW_API_KEY);
+    expect(siliconflowKb.embedding_provider).toBe('siliconflow');
+    expect(siliconflowKb.embedding_model).toBe('BAAI/bge-m3');
+    expect(JSON.stringify(siliconflowKb)).not.toContain(SILICONFLOW_API_KEY);
 
-    const siliconflowTestRes = await request.post(`${API_BASE}/api/v1/agent:test-embedding-api?agent_id=${agent.id}`, {
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-      data: {
-        provider_type: 'deepseek',
-        embedding_provider: 'siliconflow',
-        embedding_model: 'BAAI/bge-m3',
-        siliconflow_api_key: SILICONFLOW_API_KEY,
-      },
+    await probeEmbedding(request, token, {
+      embedding_provider: 'siliconflow',
+      embedding_model: 'BAAI/bge-m3',
+      embedding_api_key: SILICONFLOW_API_KEY,
     });
-    expect(siliconflowTestRes.status(), await siliconflowTestRes.text()).toBe(200);
-    await expect(siliconflowTestRes.json()).resolves.toMatchObject({ success: true });
   });
 
   test('SiliconFlow embedding key can be saved and validated without legacy QA index', async ({ request }) => {
     test.skip(!SILICONFLOW_API_KEY, 'SiliconFlow test key is required');
 
-    const updated = await updateAgent(request, token, agent.id, {
+    const updated = await saveKbEmbedding(request, token, kbId, {
       embedding_provider: 'siliconflow',
       embedding_model: 'BAAI/bge-m3',
-      siliconflow_api_key: SILICONFLOW_API_KEY,
+      embedding_api_key: SILICONFLOW_API_KEY,
     });
     expect(updated.embedding_provider).toBe('siliconflow');
-    expect(updated.siliconflow_api_key_set).toBe(true);
+    expect(updated.embedding_model).toBe('BAAI/bge-m3');
     expect(JSON.stringify(updated)).not.toContain(SILICONFLOW_API_KEY);
 
-    const testRes = await request.post(`${API_BASE}/api/v1/agent:test-embedding-api?agent_id=${agent.id}`, {
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-      data: {
-        embedding_provider: 'siliconflow',
-        embedding_model: 'BAAI/bge-m3',
-        siliconflow_api_key: SILICONFLOW_API_KEY,
-      },
+    await probeEmbedding(request, token, {
+      embedding_provider: 'siliconflow',
+      embedding_model: 'BAAI/bge-m3',
+      embedding_api_key: SILICONFLOW_API_KEY,
     });
-    expect(testRes.status(), await testRes.text()).toBe(200);
-    await expect(testRes.json()).resolves.toMatchObject({ success: true });
 
-    const summaryRes = await request.get(`${API_BASE}/api/v1/sources:summary?agent_id=${agent.id}`, {
+    const summaryRes = await request.get(`${API_BASE}/api/v1/knowledge-bases/${kbId}/sources:summary`, {
       headers: { Authorization: `Bearer ${token}` },
     });
     expect(summaryRes.status(), await summaryRes.text()).toBe(200);
@@ -164,8 +224,9 @@ test.describe('Recent commit regressions', () => {
       'https://user:pass@example.com',
     ];
 
+    expect(kbId, 'SSRF checks go through the knowledge base URL route').toBeTruthy();
     for (const url of blockedUrls) {
-      const res = await request.post(`${API_BASE}/api/v1/urls:create?agent_id=${agent.id}`, {
+      const res = await request.post(`${API_BASE}/api/v1/knowledge-bases/${kbId}/urls:create`, {
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
         data: { urls: [url] },
       });

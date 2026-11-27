@@ -14,10 +14,12 @@ from unittest.mock import AsyncMock
 import pytest
 from sqlalchemy import select
 
-import database
-from core.encryption import encrypt_api_key
-from models import Agent, KbDocument, KnowledgeBase, Workspace, WorkspaceQuota
-from services.kb_document_processor import KbDocumentProcessor, get_embedding_api_key
+import app.core.database as database
+from app.core.encryption import encrypt_api_key
+from app.modules.agents.models import Agent
+from app.modules.knowledge.models import KbDocument, KnowledgeBase
+from app.modules.workspaces.models import Workspace, WorkspaceQuota
+from app.modules.knowledge.document_processor import KbDocumentProcessor, get_embedding_api_key
 
 PLAINTEXT_KEY = "kb-owned-embedding-key"
 ENCRYPTED_KEY = encrypt_api_key(PLAINTEXT_KEY)
@@ -25,7 +27,7 @@ DIMENSION = 8
 
 @pytest.fixture(autouse=True)
 def fake_qdrant(monkeypatch):
-    from services.qdrant_service import QdrantKbService
+    from app.integrations.qdrant.service import QdrantKbService
 
     async def ensure_collection(self, kb_id, dimension):
         return f"kb_{str(kb_id).replace('-', '')[:12]}"
@@ -82,9 +84,6 @@ def test_get_embedding_api_key_ignores_agent_side_columns():
         id="agt_custom_provider",
         workspace_id=1,
         name="Custom Agent",
-        embedding_provider="custom",
-        jina_api_key=None,
-        siliconflow_api_key=None,
     )
     kb = KnowledgeBase(
         workspace_id=1,
@@ -96,7 +95,7 @@ def test_get_embedding_api_key_ignores_agent_side_columns():
     )
 
     assert get_embedding_api_key(kb) == PLAINTEXT_KEY
-    assert agent.jina_api_key is None  # untouched, and never consulted
+    assert agent.id == "agt_custom_provider"
 
 # ---- issue #11 regression, end to end --------------------------------------
 
@@ -116,10 +115,6 @@ async def _seed_custom_provider_agent_and_kb(tmp_path) -> tuple[str, str, str]:
             model="deepseek-v4-flash",
             api_base="https://api.deepseek.com/v1",
             provider_type="deepseek",
-            embedding_provider="custom",
-            embedding_model="text-embedding-v4",
-            jina_api_key=None,
-            siliconflow_api_key=None,
         )
         session.add(agent)
         await session.flush()
@@ -170,7 +165,7 @@ async def test_process_document_passes_the_kb_key_to_embed_texts(
         return [[0.1] * DIMENSION for _ in texts]
 
     monkeypatch.setattr(
-        "services.document_parser.DocumentParser.embed_texts", fake_embed_texts
+        "app.integrations.embeddings.document_parser.DocumentParser.embed_texts", fake_embed_texts
     )
 
     await KbDocumentProcessor().process_document(doc_id, kb_id)
@@ -187,19 +182,12 @@ async def test_process_document_passes_the_kb_key_to_embed_texts(
         assert doc.status == "ready", doc.error_message
         assert doc.chunk_count == 1
 
-        # The agent's legacy key columns stay empty: nothing wrote them.
-        agent = (
-            await session.execute(select(Agent).where(Agent.id == agent_id))
-        ).scalar_one()
-        assert agent.jina_api_key is None
-        assert agent.siliconflow_api_key is None
-
 @pytest.mark.asyncio
 async def test_retrieve_passes_the_kb_key_to_embed_texts(
     setup_test_db, tmp_path, monkeypatch
 ):
     """Retrieval resolves the query-embedding key from the KB as well."""
-    from services.kb_retrieval_service import KbRetrievalService
+    from app.modules.knowledge.retrieval import KbRetrievalService
 
     agent_id, kb_id, _ = await _seed_custom_provider_agent_and_kb(tmp_path)
 
@@ -210,10 +198,10 @@ async def test_retrieve_passes_the_kb_key_to_embed_texts(
         return [[0.2] * DIMENSION for _ in texts]
 
     monkeypatch.setattr(
-        "services.document_parser.DocumentParser.embed_texts", fake_embed_texts
+        "app.integrations.embeddings.document_parser.DocumentParser.embed_texts", fake_embed_texts
     )
 
-    from services.qdrant_service import QdrantKbService
+    from app.integrations.qdrant.service import QdrantKbService
 
     async def fake_search_kb(self, kb_id, query_vector, top_k=5):
         return [
@@ -258,7 +246,7 @@ async def test_process_document_self_heals_a_null_dimension(
         return [[0.3] * 12 for _ in texts]
 
     monkeypatch.setattr(
-        "services.document_parser.DocumentParser.embed_texts", fake_embed_texts
+        "app.integrations.embeddings.document_parser.DocumentParser.embed_texts", fake_embed_texts
     )
 
     await KbDocumentProcessor().process_document(doc_id, kb_id)
@@ -282,11 +270,11 @@ async def test_chunk_payload_carries_provenance_and_no_secrets(
         return [[0.4] * DIMENSION for _ in texts]
 
     monkeypatch.setattr(
-        "services.document_parser.DocumentParser.embed_texts", fake_embed_texts
+        "app.integrations.embeddings.document_parser.DocumentParser.embed_texts", fake_embed_texts
     )
 
     captured: list[list[dict]] = []
-    from services.qdrant_service import QdrantKbService
+    from app.integrations.qdrant.service import QdrantKbService
 
     async def capture_upsert(self, kb_id, points, batch_size=100):
         captured.append(list(points))

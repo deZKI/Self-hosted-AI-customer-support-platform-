@@ -1,5 +1,5 @@
 import pytest
-from services.auth_service import AuthService
+from app.modules.auth.service import AuthService
 
 
 def test_hash_password():

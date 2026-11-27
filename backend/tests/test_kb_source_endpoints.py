@@ -14,15 +14,16 @@ from io import BytesIO
 import pytest
 from sqlalchemy import select
 
-import database
-from models import Agent, KbDocument, URLSource
+import app.core.database as database
+from app.modules.agents.models import Agent
+from app.modules.knowledge.models import KbDocument, URLSource
 
 # Imported at collection time on purpose: `services.scheduler` binds
-# `from services.url_service import process_url_refetch` at import time, so if it
+# `from app.modules.knowledge.url_service import process_url_refetch` at import time, so if it
 # is first imported from inside `hermetic_sources` (the app factory pulls it in)
 # the scheduler keeps this module's stub for the whole session and
 # `tests/test_scheduler_fetch_indexing.py` silently indexes nothing.
-import services.scheduler  # noqa: E402,F401  isort:skip
+import app.modules.knowledge.scheduler  # noqa: E402,F401  isort:skip
 
 pytestmark = pytest.mark.asyncio
 
@@ -30,14 +31,14 @@ pytestmark = pytest.mark.asyncio
 @pytest.fixture(autouse=True)
 def hermetic_sources(monkeypatch):
     """Stub out every outbound seam these routes can reach."""
-    from services import scrapling_client as scrapling_client_module
-    from services import url_service as url_service_module
-    from services.crawler import SiteCrawler
-    from services.document_parser import DocumentParser
-    from services.kb_document_processor import KbDocumentProcessor
-    from services.scrapling_client import ScraplingClient
-    from services import url_safety as url_safety_module
-    import services.kb_document_processor as processor_module
+    from app.integrations.crawler import scrapling_client as scrapling_client_module
+    from app.modules.knowledge import url_service as url_service_module
+    from app.integrations.crawler.crawler import SiteCrawler
+    from app.integrations.embeddings.document_parser import DocumentParser
+    from app.modules.knowledge.document_processor import KbDocumentProcessor
+    from app.integrations.crawler.scrapling_client import ScraplingClient
+    from app.integrations.crawler import url_safety as url_safety_module
+    import app.modules.knowledge.document_processor as processor_module
 
     async def _noop(*args, **kwargs):
         return None
@@ -104,7 +105,7 @@ async def _url_rows(kb_id: str) -> list[URLSource]:
 
 
 async def _release_lock(owner: str, job_id: str):
-    from services.task_lock import task_lock
+    from app.integrations.redis.task_lock import task_lock
 
     await task_lock.release_task(owner, job_id)
 
@@ -373,7 +374,7 @@ async def test_kb_index_status_survives_a_running_task(
     `task_info.get("type")` on it -> `AttributeError: 'datetime' object has no
     attribute 'get'` -> 500 exactly during indexing.
     """
-    from services.task_lock import TaskType, task_lock
+    from app.integrations.redis.task_lock import TaskType, task_lock
 
     job_id = f"rebuild_{bound_kb_id}_b1"
     acquired, error = await task_lock.acquire_task(
@@ -388,12 +389,6 @@ async def test_kb_index_status_survives_a_running_task(
         body = response.json()
         assert body["status"] == "rebuilding"
         assert body["job_id"] == job_id
-
-        legacy = await client.get(
-            f"/api/v1/index:status?agent_id={default_agent_id}"
-        )
-        assert legacy.status_code == 200, legacy.text
-        assert legacy.json()["job_id"] == job_id
 
         active = task_lock.get_active_tasks(bound_kb_id)
         # The contract `kb_task_status` relies on.
@@ -486,7 +481,7 @@ async def test_unknown_kb_is_404_on_every_source_route(client):
 async def test_cross_workspace_kb_is_404(
     client, monkeypatch, unbound_kb_id
 ):
-    from models import Workspace
+    from app.modules.workspaces.models import Workspace
     from tests.conftest import make_test_kb
 
     async with database.AsyncSessionLocal() as session:
@@ -507,91 +502,3 @@ async def test_cross_workspace_kb_is_404(
 
     assert response.status_code == 404
     assert await _url_rows(foreign_kb_id) == []
-
-
-# ── legacy agent-scoped aliases keep working, and delegate ───────────────────
-
-
-async def test_legacy_url_create_alias_still_delegates(
-    client, default_agent_id, bound_kb_id
-):
-    response = await client.post(
-        f"/api/v1/urls:create?agent_id={default_agent_id}",
-        json={"urls": ["https://example.com/legacy-alias"]},
-    )
-
-    assert response.status_code == 200, response.text
-    rows = await _url_rows(bound_kb_id)
-    assert [row.url for row in rows] == ["https://example.com/legacy-alias"]
-    if response.json().get("job_id"):
-        await _release_lock(bound_kb_id, response.json()["job_id"])
-
-
-async def test_legacy_alias_409_when_the_agent_has_no_kb(client):
-    from models import Workspace
-
-    async with database.AsyncSessionLocal() as session:
-        workspace = (
-            await session.execute(select(Workspace).limit(1))
-        ).scalar_one()
-        agent = Agent(
-            workspace_id=workspace.id,
-            name="Unbound Alias Agent",
-            model="deepseek-v4-flash",
-            api_base="https://api.deepseek.com/v1",
-            provider_type="deepseek",
-        )
-        session.add(agent)
-        await session.commit()
-        agent_id = agent.id
-
-    response = await client.post(
-        f"/api/v1/urls:create?agent_id={agent_id}",
-        json={"urls": ["https://example.com/no-kb"]},
-    )
-
-    assert response.status_code == 409
-    assert "knowledge base" in response.json()["detail"].lower()
-
-
-async def test_every_legacy_alias_409_when_the_agent_has_no_kb(client):
-    """All five `files:*` / `sources:summary` aliases share one 409 gate.
-
-    They used to answer 200 with an empty/zero payload for an unbound agent,
-    which is exactly the kind of silent lie #17 removes.
-    """
-    from models import Workspace
-
-    async with database.AsyncSessionLocal() as session:
-        workspace = (
-            await session.execute(select(Workspace).limit(1))
-        ).scalar_one()
-        agent = Agent(
-            workspace_id=workspace.id,
-            name="Unbound Files Alias Agent",
-            model="deepseek-v4-flash",
-            api_base="https://api.deepseek.com/v1",
-            provider_type="deepseek",
-        )
-        session.add(agent)
-        await session.commit()
-        agent_id = agent.id
-
-    responses = [
-        await client.get(f"/api/v1/files:list?agent_id={agent_id}"),
-        await client.post(
-            f"/api/v1/files:upload?agent_id={agent_id}",
-            files={"files": ("x.txt", BytesIO(b"x"), "text/plain")},
-        ),
-        await client.delete(
-            f"/api/v1/files:delete?agent_id={agent_id}&file_id=missing"
-        ),
-        await client.post(f"/api/v1/files:clear_all?agent_id={agent_id}"),
-        await client.get(f"/api/v1/sources:summary?agent_id={agent_id}"),
-    ]
-
-    assert [r.status_code for r in responses] == [409] * len(responses), [
-        (r.status_code, r.text) for r in responses
-    ]
-    for response in responses:
-        assert "knowledge base" in response.json()["detail"].lower()

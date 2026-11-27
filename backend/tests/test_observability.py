@@ -211,7 +211,7 @@ class TestSystemObservability:
 
         # Get index info
         start_time = time.time()
-        response = await client.get(f"/api/v1/index:info?agent_id={response.json()['id']}")
+        response = await client.get("/api/v1/knowledge-bases")
         index_get_time = time.time() - start_time
 
         # Index info should be fast

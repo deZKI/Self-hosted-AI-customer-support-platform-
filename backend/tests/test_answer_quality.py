@@ -15,11 +15,12 @@ import json
 import pytest
 from sqlalchemy import select, update
 
-import database
-from core.encryption import encrypt_api_key
-from models import Agent, ChatMessage, ChatSession
-from services import answer_quality
-from services.answer_quality import (
+import app.core.database as database
+from app.core.encryption import encrypt_api_key
+from app.modules.agents.models import Agent
+from app.modules.chat.models import ChatMessage, ChatSession
+from app.modules.chat import answer_quality
+from app.modules.chat.answer_quality import (
     DEFAULT_EMPTY_ANSWER_REPLY,
     DEFAULT_RESTRICTED_REPLY,
     UNANSWERED_MIN_QUESTION_CHARS,
@@ -97,7 +98,7 @@ class _ScriptedLLM:
 
 def _install_llm(monkeypatch, text: str) -> None:
     monkeypatch.setattr(
-        "api.v1.endpoints.get_llm_service", lambda **kwargs: _ScriptedLLM(text)
+        "app.modules.chat.router.get_llm_service", lambda **kwargs: _ScriptedLLM(text)
     )
 
 def _install_kb_chunks(monkeypatch, chunks: list[tuple[str, float]]):
@@ -119,7 +120,7 @@ def _install_kb_chunks(monkeypatch, chunks: list[tuple[str, float]]):
                 for index, (text, score) in enumerate(chunks)
             ]
 
-    monkeypatch.setattr("api.v1.endpoints.KbRetrievalService", FakeRetriever)
+    monkeypatch.setattr("app.modules.chat.router.KbRetrievalService", FakeRetriever)
 
 async def _set_restricted_reply(agent_id: str, value: str | None) -> None:
     async with database.AsyncSessionLocal() as session:
@@ -508,7 +509,7 @@ async def test_unanswered_queue_404s_for_another_workspace(
     client, default_agent_id, fake_qa_index
 ):
     """Assertion 9: a foreign session/message is a 404, never a 403 leak."""
-    from models import Workspace
+    from app.modules.workspaces.models import Workspace
 
     async with database.AsyncSessionLocal() as session:
         other = Workspace(name="Other Workspace", owner_email="other@example.com")

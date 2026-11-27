@@ -17,7 +17,7 @@ import struct
 import sys
 from pathlib import Path
 
-LOCALES_DIR = Path(__file__).resolve().parents[1] / "i18n" / "locales"
+LOCALES_DIR = Path(__file__).resolve().parents[1] / "app" / "i18n" / "locales"
 
 _ESCAPES = {"n": "\n", "t": "\t", "r": "\r", '"': '"', "\\": "\\"}
 

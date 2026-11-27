@@ -2,7 +2,7 @@ import asyncio
 
 import pytest
 
-from services.task_lock import TaskLock, TaskType
+from app.integrations.redis.task_lock import TaskLock, TaskType
 
 
 @pytest.mark.asyncio

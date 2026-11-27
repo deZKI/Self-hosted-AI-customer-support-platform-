@@ -19,9 +19,12 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-import database
-from models import Agent, ChatMessage, ChatSession, Lead, Workspace
-from services.analytics_service import CSV_COLUMNS, UTF8_BOM, build_csv, csv_cell
+import app.core.database as database
+from app.modules.agents.models import Agent
+from app.modules.chat.models import ChatMessage, ChatSession
+from app.modules.leads.models import Lead
+from app.modules.workspaces.models import Workspace
+from app.modules.analytics.service import CSV_COLUMNS, UTF8_BOM, build_csv, csv_cell
 
 # --------------------------------------------------------- the guard, in unit
 

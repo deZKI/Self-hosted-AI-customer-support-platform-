@@ -5,8 +5,9 @@ import time
 import pytest
 from httpx import AsyncClient
 from sqlalchemy import select
-from models import WorkspaceQuota, Agent
-import database
+from app.modules.workspaces.models import WorkspaceQuota
+from app.modules.agents.models import Agent
+import app.core.database as database
 
 
 async def _set_url_quota(agent_id: str, max_urls: int):
@@ -87,7 +88,7 @@ class TestCORSSecurity:
 
     def test_cors_defaults_no_wildcard(self):
         """Settings should not default to wildcard origin."""
-        from config import Settings
+        from app.core.config import Settings
         s = Settings(allowed_origins="")
         assert s.allowed_origins == ""
         assert s.cors_origins_list == []
@@ -98,7 +99,7 @@ class TestSchedulerIsolation:
 
     def test_schedulers_have_independent_instances(self):
         """URLFetch, HistoryCleanup, and SessionAutoClose should not share a scheduler."""
-        from services.scheduler import (
+        from app.modules.knowledge.scheduler import (
             URLFetchScheduler,
             HistoryCleanupScheduler,
             SessionAutoCloseScheduler,

@@ -13,7 +13,7 @@ still fails. The measured number is printed either way.
 
 import time
 
-from services.keyword_fallback import match
+from app.modules.chat.keyword_fallback import match
 
 PAIR_COUNT = 1000
 MESSAGE_LENGTH = 200

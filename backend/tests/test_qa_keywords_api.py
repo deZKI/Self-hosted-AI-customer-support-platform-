@@ -20,9 +20,9 @@ embedding path turns it red.
 import pytest
 from sqlalchemy import select
 
-import database
-from models import QaItem
-from services.document_parser import DocumentParser
+import app.core.database as database
+from app.modules.knowledge.models import QaItem
+from app.integrations.embeddings.document_parser import DocumentParser
 # `fake_qa_index` is the #39 in-memory Qdrant stand-in; importing it here
 # registers the fixture (it lives beside the tests, not in conftest).
 from tests.qa_fakes import fake_qa_index  # noqa: F401
@@ -248,8 +248,8 @@ async def test_create_helper_carries_keywords_on_the_correction_branch(
     revise-answer, not from `POST /qa-items` (which 409s), so it is exercised at
     the helper it lives in.
     """
-    from api.v1.qa_endpoints import _create_qa_item
-    from models import KnowledgeBase
+    from app.modules.knowledge.qa_router import _create_qa_item
+    from app.modules.knowledge.models import KnowledgeBase
 
     async with database.AsyncSessionLocal() as session:
         kb_row = await session.get(KnowledgeBase, bound_kb_id)

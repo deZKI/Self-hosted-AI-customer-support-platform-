@@ -11,8 +11,8 @@ import email
 import pytest
 from sqlalchemy import select
 
-import database
-from services import transcript_service
+import app.core.database as database
+from app.modules.chat import transcript_service
 
 
 def _same_instant(left: str, right: str) -> bool:
@@ -49,7 +49,7 @@ def smtp_configured(monkeypatch):
 
     recorder = Recorder()
     monkeypatch.setattr(
-        "api.v1.endpoints.send_transcript_email", recorder, raising=True
+        "app.modules.chat.router.send_transcript_email", recorder, raising=True
     )
     return recorder
 
@@ -62,10 +62,10 @@ def smtp_unconfigured(monkeypatch):
     async def _explode(**_kwargs):
         raise AssertionError("Nothing may be sent when SMTP is unconfigured")
 
-    monkeypatch.setattr("api.v1.endpoints.send_transcript_email", _explode)
+    monkeypatch.setattr("app.modules.chat.router.send_transcript_email", _explode)
 
 async def _agent_id() -> str:
-    from models import Agent
+    from app.modules.agents.models import Agent
 
     async with database.AsyncSessionLocal() as session:
         agent = (
@@ -84,8 +84,8 @@ async def _session_with_contact(agent_id: str, email_address="visitor@example.co
     """
     from httpx import ASGITransport, AsyncClient
 
-    from main import app
-    from models import ChatMessage, ChatSession
+    from app.main import app
+    from app.modules.chat.models import ChatMessage, ChatSession
 
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as ac:
@@ -176,7 +176,7 @@ async def test_unconfigured_smtp_is_503_not_500(client, smtp_unconfigured):
     assert "SMTP" in response.text
 
     # The session is still emailable: a 503 must not burn the only attempt.
-    from models import ChatSession
+    from app.modules.chat.models import ChatSession
 
     async with database.AsyncSessionLocal() as db:
         session = await db.scalar(
@@ -193,11 +193,11 @@ async def test_failed_send_releases_the_claim(client, smtp_configured, monkeypat
     async def _fail(**_kwargs):
         raise transcript_service.TranscriptSendFailed("550 mailbox unavailable")
 
-    monkeypatch.setattr("api.v1.endpoints.send_transcript_email", _fail)
+    monkeypatch.setattr("app.modules.chat.router.send_transcript_email", _fail)
     failed = await client.post(f"/api/v1/admin/sessions/{session_id}/email-transcript")
     assert failed.status_code == 502, failed.text
 
-    from models import ChatSession
+    from app.modules.chat.models import ChatSession
 
     async with database.AsyncSessionLocal() as db:
         session = await db.scalar(
@@ -206,7 +206,7 @@ async def test_failed_send_releases_the_claim(client, smtp_configured, monkeypat
         assert session.transcript_sent_at is None
 
     # And the retry, with a working sender, succeeds.
-    monkeypatch.setattr("api.v1.endpoints.send_transcript_email", smtp_configured)
+    monkeypatch.setattr("app.modules.chat.router.send_transcript_email", smtp_configured)
     retried = await client.post(f"/api/v1/admin/sessions/{session_id}/email-transcript")
     assert retried.status_code == 200, retried.text
     assert retried.json()["sent"] is True
@@ -216,7 +216,7 @@ async def test_failed_send_releases_the_claim(client, smtp_configured, monkeypat
 async def test_session_without_contact_email_is_409(client, smtp_configured):
     from httpx import ASGITransport, AsyncClient
 
-    from main import app
+    from app.main import app
 
     agent_id = await _agent_id()
     transport = ASGITransport(app=app)
@@ -224,7 +224,7 @@ async def test_session_without_contact_email_is_409(client, smtp_configured):
         response = await ac.post(
             "/api/v1/chat", json={"agent_id": agent_id, "message": "hello"}
         )
-    from models import ChatSession
+    from app.modules.chat.models import ChatSession
 
     async with database.AsyncSessionLocal() as db:
         internal_id = await db.scalar(
@@ -256,7 +256,7 @@ async def test_transcript_requires_operator_auth(public_client, smtp_configured)
 @pytest.mark.asyncio(loop_scope="function")
 async def test_body_is_plain_text_and_carries_the_transcript(client, smtp_configured):
     """Plain text, both sides of the conversation, no HTML part."""
-    from models import ChatSession
+    from app.modules.chat.models import ChatSession
 
     agent_id = await _agent_id()
     session_id = await _session_with_contact(agent_id)

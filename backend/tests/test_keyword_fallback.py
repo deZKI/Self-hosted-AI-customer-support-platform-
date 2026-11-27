@@ -11,9 +11,10 @@ import contextlib
 import pytest
 from sqlalchemy import event, text
 
-import database
-from models import Agent, QaItem
-from services.keyword_fallback import (
+import app.core.database as database
+from app.modules.agents.models import Agent
+from app.modules.knowledge.models import QaItem
+from app.modules.chat.keyword_fallback import (
     MIN_KEYWORD_LENGTH,
     KeywordHit,
     keyword_mode_enabled,

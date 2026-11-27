@@ -15,8 +15,8 @@ import json
 import pytest
 from sqlalchemy import select
 
-import database
-from models import Agent
+import app.core.database as database
+from app.modules.agents.models import Agent
 
 # Async tests are picked up by the repo-wide `asyncio_mode = auto`.
 
@@ -62,7 +62,7 @@ def _sse_events(body: str) -> list[tuple[str, dict]]:
 
 async def test_chat_without_api_key_returns_400(setup_test_db):
     """The blocking chat endpoint answers 400 with an actionable detail."""
-    from main import app
+    from app.main import app
     from httpx import ASGITransport, AsyncClient
 
     agent_id = await _keyless_agent()
@@ -83,7 +83,7 @@ async def test_chat_without_api_key_returns_400(setup_test_db):
 
 async def test_chat_stream_without_api_key_reports_api_key_missing(setup_test_db):
     """Streaming reports `API_KEY_MISSING` and emits no Mock tokens."""
-    from main import app
+    from app.main import app
     from httpx import ASGITransport, AsyncClient
 
     agent_id = await _keyless_agent()
@@ -115,7 +115,7 @@ async def test_chat_stream_without_api_key_reports_api_key_missing(setup_test_db
 
 async def test_missing_key_never_builds_a_mock_llm(monkeypatch, setup_test_db):
     """`prepare_chat_request` must raise before `get_llm_service` is consulted."""
-    from api.v1 import endpoints
+    from app.modules.chat import router as endpoints
 
     agent_id = await _keyless_agent()
 
@@ -127,7 +127,7 @@ async def test_missing_key_never_builds_a_mock_llm(monkeypatch, setup_test_db):
     class _Request:
         headers: dict[str, str] = {}
 
-    from api.v1.schemas import ChatRequest
+    from app.api.schemas import ChatRequest
 
     async with database.AsyncSessionLocal() as session:
         with pytest.raises(Exception) as excinfo:
@@ -143,7 +143,7 @@ def test_stream_error_code_and_message_for_missing_api_key():
     """The SSE mapping helpers are pinned directly (no HTTP round-trip)."""
     from fastapi import HTTPException
 
-    from api.v1.endpoints import get_safe_stream_error_message, get_stream_error_code
+    from app.modules.chat.router import get_safe_stream_error_message, get_stream_error_code
 
     error = HTTPException(status_code=400, detail=EXPECTED_DETAIL)
 

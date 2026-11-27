@@ -27,8 +27,8 @@ import time
 import pytest
 from sqlalchemy import select
 
-import database
-from models import KbDocument
+import app.core.database as database
+from app.modules.knowledge.models import KbDocument
 
 #: Exactly the per-file limit: the largest upload the API accepts.
 TWENTY_MB = 20 * 1024 * 1024
@@ -56,8 +56,8 @@ MULTIPART_HEADERS = {
 @pytest.fixture(autouse=True)
 def hermetic_ingest(monkeypatch):
     """Fake the provider and the vector store; spy on the eager ingest call."""
-    from services.document_parser import DocumentParser
-    from services.qdrant_service import QdrantKbService
+    from app.integrations.embeddings.document_parser import DocumentParser
+    from app.integrations.qdrant.service import QdrantKbService
 
     calls: list[str] = []
 
@@ -87,7 +87,7 @@ def hermetic_ingest(monkeypatch):
         QdrantKbService, "ensure_collection", fake_ensure_collection, raising=True
     )
 
-    from services.kb_document_processor import KbDocumentProcessor
+    from app.modules.knowledge.document_processor import KbDocumentProcessor
 
     real_process_document = KbDocumentProcessor.process_document
     state = {"eager_calls": [], "run_for_real": False}
@@ -195,10 +195,10 @@ async def test_scheduler_drains_the_queued_upload(
 ):
     """Phase 2: the scheduler picks the row up and finishes the ingest."""
     monkeypatch.setattr(
-        "services.scheduler.AsyncSessionLocal", database.AsyncSessionLocal
+        "app.modules.knowledge.scheduler.AsyncSessionLocal", database.AsyncSessionLocal
     )
 
-    from services.scheduler import DocumentProcessingScheduler
+    from app.modules.knowledge.scheduler import DocumentProcessingScheduler
 
     # A small queued row is enough: the scheduler's job is "drain whatever is
     # queued", and a 20 MB text parse would only test the parser.

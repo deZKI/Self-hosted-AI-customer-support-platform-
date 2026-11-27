@@ -18,7 +18,7 @@ modes; they involve no DNS lookup, so disabling SSRF must not disable them.
 
 import pytest
 
-import services.url_safety as url_safety
+import app.integrations.crawler.url_safety as url_safety
 
 
 def _settings_with(monkeypatch, enabled: bool):
@@ -36,7 +36,7 @@ def _settings_with(monkeypatch, enabled: bool):
 
 def test_default_is_disabled():
     """Shipping default must be off, not merely overridable."""
-    from config import Settings
+    from app.core.config import Settings
 
     assert Settings().ssrf_protection_enabled is False
 

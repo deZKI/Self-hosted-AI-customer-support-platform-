@@ -12,8 +12,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from services import qdrant_service
-from services.qdrant_service import QdrantKbService, get_kb_collection_name
+from app.integrations.qdrant import service as qdrant_service
+from app.integrations.qdrant.service import QdrantKbService, get_kb_collection_name
 
 class FakeAsyncQdrantClient:
     """Minimal stand-in that records every collection call."""

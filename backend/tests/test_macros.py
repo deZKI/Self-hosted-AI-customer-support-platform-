@@ -18,24 +18,22 @@ The contract these tests defend:
 import pytest
 from sqlalchemy import select
 
-import database
+import app.core.database as database
 
 
 def _caps() -> tuple[int, int]:
     """The frozen schema caps, imported lazily.
 
-    ``api.v1.schemas`` cannot be the first module a test file imports: it pulls
-    ``services`` -> ``file_service`` -> ``api.v1.schemas`` again and the
-    partially-initialised module has no ``FileItem`` yet. Every other test file
-    reads it after the app is up, so these do too.
+    The caps live in ``api.v1.schemas``. Import them lazily so this file does not
+    pull the API package in at collection time.
     """
-    from api.v1.schemas import MACRO_BODY_MAX_LENGTH, MACRO_NAME_MAX_LENGTH
+    from app.api.schemas import MACRO_BODY_MAX_LENGTH, MACRO_NAME_MAX_LENGTH
 
     return MACRO_NAME_MAX_LENGTH, MACRO_BODY_MAX_LENGTH
 
 
 async def _admin_id(email: str) -> int:
-    from models import AdminUser
+    from app.modules.users.models import AdminUser
 
     async with database.AsyncSessionLocal() as session:
         admin = await session.scalar(select(AdminUser).where(AdminUser.email == email))
@@ -44,7 +42,7 @@ async def _admin_id(email: str) -> int:
 
 
 async def _macro_count() -> int:
-    from models import ReplyMacro
+    from app.modules.chat.models import ReplyMacro
 
     async with database.AsyncSessionLocal() as session:
         rows = (await session.execute(select(ReplyMacro))).scalars().all()
@@ -187,7 +185,8 @@ async def test_foreign_workspace_macro_is_404_like_a_missing_one(client):
     it for a workspace the caller does not belong to), then patch and delete are
     compared against a genuinely absent id — status *and* body must match.
     """
-    from models import ReplyMacro, Workspace, WorkspaceQuota
+    from app.modules.chat.models import ReplyMacro
+    from app.modules.workspaces.models import Workspace, WorkspaceQuota
 
     async with database.AsyncSessionLocal() as db:
         other = Workspace(name="Other Workspace", owner_email="other@example.com")
@@ -225,7 +224,7 @@ async def test_foreign_workspace_macro_is_404_like_a_missing_one(client):
     listed = await client.get("/api/v1/admin/macros")
     assert listed.json()["total"] == 0
 
-    from models import ReplyMacro as Macro
+    from app.modules.chat.models import ReplyMacro as Macro
 
     async with database.AsyncSessionLocal() as db:
         assert await db.scalar(select(Macro).where(Macro.id == foreign_id)) is not None

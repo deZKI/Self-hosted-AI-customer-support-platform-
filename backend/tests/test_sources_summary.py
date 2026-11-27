@@ -10,8 +10,10 @@ import pytest
 import pytest_asyncio
 from sqlalchemy import select
 
-import database
-from models import Agent, KbDocument, URLSource, Workspace, WorkspaceQuota
+import app.core.database as database
+from app.modules.agents.models import Agent
+from app.modules.knowledge.models import KbDocument, URLSource
+from app.modules.workspaces.models import Workspace, WorkspaceQuota
 from tests.conftest import make_test_kb
 
 @pytest_asyncio.fixture(loop_scope="function")
@@ -127,10 +129,10 @@ async def agent_with_kb_docs(setup_test_db):
 @pytest.mark.asyncio
 async def test_sources_summary_returns_kb_document_counts(client, agent_with_kb_docs):
     """Test that sources:summary returns KbDocument counts instead of deprecated KnowledgeFile."""
-    agent_id = agent_with_kb_docs["agent_id"]
+    kb_id = agent_with_kb_docs["kb_id"]
     total_size_kb = round(agent_with_kb_docs["total_size"] / 1024, 2)
 
-    response = await client.get(f"/api/v1/sources:summary?agent_id={agent_id}")
+    response = await client.get(f"/api/v1/knowledge-bases/{kb_id}/sources:summary")
 
     assert response.status_code == 200, (
         f"Expected 200, got {response.status_code}: {response.text}"
@@ -156,39 +158,6 @@ async def test_sources_summary_returns_kb_document_counts(client, agent_with_kb_
     )
 
 @pytest.mark.asyncio
-async def test_sources_summary_409_when_the_agent_has_no_kb(client):
-    """An unbound agent is 409, not a 200 with every counter zeroed.
-
-    `conftest` always binds a KB to the default agent, so the previous
-    `test_sources_summary_with_no_kb` (200-with-zeros, comment "default agent may
-    not have KB") could never exercise the no-KB path. This builds a real unbound
-    agent instead and pins the 409 contract of every legacy alias.
-    """
-    async with database.AsyncSessionLocal() as session:
-        workspace = (
-            await session.execute(select(Workspace).limit(1))
-        ).scalar_one()
-        agent = Agent(
-            workspace_id=workspace.id,
-            name="Unbound Summary Agent",
-            model="deepseek-v4-flash",
-            api_base="https://api.deepseek.com/v1",
-            provider_type="deepseek",
-        )
-        session.add(agent)
-        await session.commit()
-        agent_id = agent.id
-
-    response = await client.get(f"/api/v1/sources:summary?agent_id={agent_id}")
-
-    assert response.status_code == 409, (
-        f"Expected 409 for an unbound agent, got {response.status_code}: "
-        f"{response.text}"
-    )
-    assert "knowledge base" in response.json()["detail"].lower()
-
-
-@pytest.mark.asyncio
 async def test_sources_summary_counts_a_failed_url(client, agent_with_kb_docs):
     """A KB whose only URL failed still reports it as total + pending.
 
@@ -196,7 +165,6 @@ async def test_sources_summary_counts_a_failed_url(client, agent_with_kb_docs):
     KB reported urls.total == 0 and has_pending == False — hiding exactly the
     failure #17 exists to surface.
     """
-    agent_id = agent_with_kb_docs["agent_id"]
     kb_id = agent_with_kb_docs["kb_id"]
 
     async with database.AsyncSessionLocal() as session:
@@ -211,7 +179,7 @@ async def test_sources_summary_counts_a_failed_url(client, agent_with_kb_docs):
         )
         await session.commit()
 
-    response = await client.get(f"/api/v1/sources:summary?agent_id={agent_id}")
+    response = await client.get(f"/api/v1/knowledge-bases/{kb_id}/sources:summary")
 
     assert response.status_code == 200, (
         f"Expected 200, got {response.status_code}: {response.text}"
@@ -235,7 +203,6 @@ async def test_sources_summary_counts_every_document_of_the_kb(
     NOT counted. `Tenant` has left the KB request path, so a document attached to
     the KB is a document of the KB and must be counted.
     """
-    agent_id = agent_with_kb_docs["agent_id"]
     kb_id = agent_with_kb_docs["kb_id"]
 
     async with database.AsyncSessionLocal() as session:
@@ -251,7 +218,7 @@ async def test_sources_summary_counts_every_document_of_the_kb(
         )
         await session.commit()
 
-    response = await client.get(f"/api/v1/sources:summary?agent_id={agent_id}")
+    response = await client.get(f"/api/v1/knowledge-bases/{kb_id}/sources:summary")
 
     assert response.status_code == 200, (
         f"Expected 200, got {response.status_code}: {response.text}"
@@ -276,14 +243,14 @@ async def test_sources_summary_counts_every_document_of_the_kb(
         doc = result.scalar_one_or_none()
         assert doc is not None, "Attached document should exist in DB"
         assert doc.kb_id == kb_id, "Attached doc should have the KB's id"
-        assert doc.tenant_id is None, "Documents carry no tenant since the decoupling"
+        assert "tenant_id" not in doc.__table__.columns
 
 @pytest.mark.asyncio
 async def test_sources_summary_requires_auth(public_client, agent_with_kb_docs):
     """Test that sources:summary requires authentication."""
-    agent_id = agent_with_kb_docs["agent_id"]
+    kb_id = agent_with_kb_docs["kb_id"]
 
-    response = await public_client.get(f"/api/v1/sources:summary?agent_id={agent_id}")
+    response = await public_client.get(f"/api/v1/knowledge-bases/{kb_id}/sources:summary")
 
     assert response.status_code == 401 or response.status_code == 403, (
         f"Expected 401/403 for unauthenticated request, got {response.status_code}"

@@ -140,9 +140,8 @@ test.describe("Playground KB Context Retrieval", () => {
 		const testContent = `This is a test document for knowledge base verification. The unique test phrase is: ${uniquePhrase}. This content should be retrievable in Playground chat after indexing.`;
 		const fileName = `test-kb-${Date.now()}.txt`;
 
-		// Use agent-scoped upload endpoint: /api/v1/files:upload?agent_id=...
 		const uploadRes = await request.post(
-			`${API_BASE}/api/v1/files:upload?agent_id=${context.agentId}`,
+			`${API_BASE}/api/v1/knowledge-bases/${boundKbId}/files:upload`,
 			{
 				headers: { Authorization: `Bearer ${token}` },
 				multipart: {
@@ -166,7 +165,7 @@ test.describe("Playground KB Context Retrieval", () => {
 		let lastFileError: string | null = null;
 		await expect.poll(async () => {
 			const filesRes = await request.get(
-				`${API_BASE}/api/v1/files:list?agent_id=${context.agentId}`,
+				`${API_BASE}/api/v1/knowledge-bases/${boundKbId}/files:list`,
 				{ headers: { Authorization: `Bearer ${token}` } },
 			);
 			if (filesRes.status() !== 200) {

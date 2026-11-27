@@ -30,7 +30,7 @@ test.describe("KB Ingestion Retrieval Regression", () => {
 		const fileName = `kb-verification-${Date.now()}.txt`;
 
 		const uploadRes = await request.post(
-			`${API_BASE}/api/v1/files:upload?agent_id=${context.agentId}`,
+			`${API_BASE}/api/v1/knowledge-bases/${boundKbId}/files:upload`,
 			{
 				headers: { Authorization: `Bearer ${token}` },
 				multipart: {
@@ -54,7 +54,7 @@ test.describe("KB Ingestion Retrieval Regression", () => {
 
 		await expect.poll(async () => {
 			const filesRes = await request.get(
-				`${API_BASE}/api/v1/files:list?agent_id=${context.agentId}`,
+				`${API_BASE}/api/v1/knowledge-bases/${boundKbId}/files:list`,
 				{ headers: { Authorization: `Bearer ${token}` } },
 			);
 			if (filesRes.status() !== 200) {
@@ -139,8 +139,9 @@ test.describe("KB Ingestion Retrieval Regression", () => {
 		const context = await resolveAgentContext(request);
 
 		// Check current sources summary
+		const boundKbId = await ensureBoundKb(request, context.agentId);
 		const summaryRes = await request.get(
-			`${API_BASE}/api/v1/sources:summary?agent_id=${context.agentId}`,
+			`${API_BASE}/api/v1/knowledge-bases/${boundKbId}/sources:summary`,
 			{ headers: { Authorization: `Bearer ${token}` } },
 		);
 		expect(summaryRes.status()).toBe(200);

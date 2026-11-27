@@ -21,10 +21,11 @@ test.describe("Knowledge Source Flow", () => {
 
 		// 2. Get default agent
 		const agent = await getDefaultAgent(request, token);
+		const kbId = await ensureBoundKb(request, agent.id);
 
 		// 3. Test files:list API shape
 		const filesListRes = await request.get(
-			`${API_BASE}/api/v1/files:list?agent_id=${agent.id}&skip=0&limit=10`,
+			`${API_BASE}/api/v1/knowledge-bases/${kbId}/files:list?skip=0&limit=10`,
 			{ headers: { Authorization: `Bearer ${token}` } },
 		);
 		expect(filesListRes.status()).toBe(200);
@@ -36,7 +37,7 @@ test.describe("Knowledge Source Flow", () => {
 
 		// 4. Test sources:summary API shape
 		const sourcesSummaryRes = await request.get(
-			`${API_BASE}/api/v1/sources:summary?agent_id=${agent.id}`,
+			`${API_BASE}/api/v1/knowledge-bases/${kbId}/sources:summary`,
 			{ headers: { Authorization: `Bearer ${token}` } },
 		);
 		expect(sourcesSummaryRes.status()).toBe(200);

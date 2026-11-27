@@ -13,8 +13,8 @@ from unittest.mock import AsyncMock
 import pytest
 from sqlalchemy import select
 
-import database
-from models import KbChunk, KbDocument, URLSource
+import app.core.database as database
+from app.modules.knowledge.models import KbChunk, KbDocument, URLSource
 
 pytestmark = pytest.mark.asyncio
 
@@ -24,11 +24,11 @@ def stub_qdrant(monkeypatch):
     """No network: every Qdrant method the delete path can reach is a stub."""
     delete_points = AsyncMock(return_value=1)
     monkeypatch.setattr(
-        "services.qdrant_service.QdrantKbService.delete_points_by_doc_id",
+        "app.integrations.qdrant.service.QdrantKbService.delete_points_by_doc_id",
         delete_points,
     )
     monkeypatch.setattr(
-        "services.qdrant_service.QdrantKbService.delete_collection",
+        "app.integrations.qdrant.service.QdrantKbService.delete_collection",
         AsyncMock(return_value=True),
     )
     yield delete_points

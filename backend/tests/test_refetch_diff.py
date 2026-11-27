@@ -21,8 +21,8 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from sqlalchemy import select
 
-import database
-from models import KbDocument, URLSource, compute_item_hash, normalise_page_text
+import app.core.database as database
+from app.modules.knowledge.models import KbDocument, URLSource, compute_item_hash, normalise_page_text
 
 #: Long enough for the parser to produce at least one chunk.
 PAGE_TEXT = (
@@ -51,10 +51,10 @@ class _CountingEmbedder:
 @pytest.fixture(autouse=True)
 def hermetic_refetch_seams(monkeypatch):
     """Fake the crawler, the embedding provider and Qdrant. Nothing else."""
-    import services.url_safety as url_safety_module
-    from services.crawler import SiteCrawler
-    from services.document_parser import DocumentParser
-    from services.qdrant_service import QdrantKbService
+    import app.integrations.crawler.url_safety as url_safety_module
+    from app.integrations.crawler.crawler import SiteCrawler
+    from app.integrations.embeddings.document_parser import DocumentParser
+    from app.integrations.qdrant.service import QdrantKbService
 
     #: Mutable per-test page body, so "changed page" is a one-line swap.
     page = {"content": PAGE_TEXT, "title": "Diff Refetch Page"}
@@ -118,14 +118,14 @@ async def _add_url(kb_id: str, url: str) -> int:
 
 
 async def _release_locks(kb_id: str) -> None:
-    from services.task_lock import task_lock
+    from app.integrations.redis.task_lock import task_lock
 
     for task_id in list(task_lock.get_active_tasks(kb_id).keys()):
         await task_lock.release_task(kb_id, task_id)
 
 
 async def _refetch(kb_id: str, url_id: int, job_id: str) -> None:
-    from services.url_service import process_url_refetch
+    from app.modules.knowledge.url_service import process_url_refetch
 
     await process_url_refetch(
         kb_id=kb_id,
@@ -258,7 +258,7 @@ async def test_force_refetch_still_re_embeds_even_when_unchanged(
         await _refetch(bound_kb_id, url_id, "job-force-1")
         calls_after_first = embedder.call_count
 
-        from services.url_service import process_url_refetch
+        from app.modules.knowledge.url_service import process_url_refetch
 
         await process_url_refetch(
             kb_id=bound_kb_id,
@@ -296,10 +296,10 @@ async def test_scheduler_reports_unchanged_page(
     bound_kb_id, default_agent_id, hermetic_refetch_seams, monkeypatch
 ):
     """`URLFetchScheduler.report_unchanged_urls` names the skipped rows."""
-    from services.scheduler import URLFetchScheduler
+    from app.modules.knowledge.scheduler import URLFetchScheduler
 
     monkeypatch.setattr(
-        "services.scheduler.AsyncSessionLocal", database.AsyncSessionLocal
+        "app.modules.knowledge.scheduler.AsyncSessionLocal", database.AsyncSessionLocal
     )
 
     url_id = await _add_url(bound_kb_id, "https://example.com/report-unchanged")

@@ -11,8 +11,9 @@ import pytest
 from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 
-import database
-from models import Agent, ChatSession
+import app.core.database as database
+from app.modules.agents.models import Agent
+from app.modules.chat.models import ChatSession
 
 
 @pytest.mark.database

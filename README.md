@@ -30,15 +30,46 @@ Self-hosted платформа AI-консультантов для бизнес
 
 ## Архитектура
 
-Консоль и виджет ходят в FastAPI. Публичный чат (`POST /api/v1/chat/stream`) сначала коротко читает базу, затем стримит ответ модели. Текст базы знаний режется на чанки, эмбеддится и пишется в отдельную коллекцию Qdrant на каждую базу. Один агент связан с одной базой через `agents.kb_id`. Схему PostgreSQL меняет только Alembic, до старта процесса.
+Консоль и виджет ходят в FastAPI. Backend — модульный монолит: бизнес-модули в `backend/app/modules/`, внешние адаптеры в `backend/app/integrations/`, общая инфраструктура в `backend/app/core/`. Публичный чат (`POST /api/v1/chat/stream`) сначала коротко читает базу, затем стримит ответ модели, не удерживая соединение с PostgreSQL на время генерации. Текст базы знаний режется на чанки, эмбеддится и пишется в отдельную коллекцию Qdrant на каждую базу. Один агент связан с одной базой через `agents.kb_id`. Схему PostgreSQL меняет только Alembic, до старта процесса.
 
 В production nginx принимает HTTP/HTTPS и проксирует консоль и API. В dev Vite на порту 3000 проксирует `/api` на backend.
+
+### Backend-модули
+
+| Модуль | Ответственность |
+|---|---|
+| `auth` | JWT, логин, первичная регистрация, FastAPI dependencies |
+| `users` | ORM пользователей (`AdminUser`) |
+| `workspaces` | Рабочие пространства, квоты, граница изоляции клиентов |
+| `agents` | AI-консультанты, виджет, процедуры, привязка KB, доступ |
+| `knowledge` | KnowledgeBase, документы, URL, индексация, retrieval, Q&A |
+| `chat` | Сессии, сообщения, streaming, handoff, вложения, макросы |
+| `leads` | Заявки посетителей |
+| `analytics` | Read-oriented метрики и экспорт |
+| `webhooks` | Outbox, подпись и доставка исходящих событий |
+
+Интеграции (`llm`, `embeddings`, `qdrant`, `crawler`, `redis`) не содержат бизнес-решений о workspace/agent/kb. Модули зависят друг от друга через сервисы и ORM; routers чужих модулей не импортируются.
+
+Зависимости между модулями направлены так: `chat` → `agents` / `knowledge` / `leads` / `webhooks`; `agents` → `knowledge`; `analytics` читает нужные таблицы. Обратных циклов быть не должно.
+
+Точка входа: `uvicorn app.main:app`. ORM-модели регистрируются через `app.models_registry` (только для metadata/Alembic; бизнес-код импортирует модели из модулей-владельцев).
+
+### Новая ORM-модель и миграции
+
+1. Добавьте класс в `backend/app/modules/<module>/models.py` на общем `Base` из `app.core.database`.
+2. Импортируйте модель в `app.models_registry`.
+3. `make migration message="описание"` → проверьте diff → `make migration-check`.
+4. Не создавайте миграцию только из-за перемещения Python-файлов.
 
 ## Структура
 
 | Путь | Назначение |
 |---|---|
-| `backend/` | FastAPI: маршруты, сервисы, модели, миграции SQLite, тесты |
+| `backend/app/` | Единственный исходный код приложения (`modules`, `integrations`, `core`, `i18n`, `main`) |
+| `backend/alembic/` | Миграции PostgreSQL |
+| `backend/scripts/` | Утилиты (`compile_mo`, `generate_encryption_key`) |
+| `backend/tests/` | Pytest |
+| `backend/static/` | `sdk.js` и статика виджета |
 | `frontend/` | Консоль администратора (Vite) |
 | `widget/` | Исходники виджета и локальный пример |
 | `scrapling-service/` | Сервис загрузки страниц |
@@ -77,7 +108,7 @@ cd backend
 python3 -m venv venv && source venv/bin/activate
 pip install -r requirements-dev.txt
 alembic upgrade head
-python3 main.py
+uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 ```
 
 Новая ревизия: `make migration message="описание"`. Проверка, что ORM совпадает со схемой: `make migration-check`. Текущая ревизия: `make db-current`.

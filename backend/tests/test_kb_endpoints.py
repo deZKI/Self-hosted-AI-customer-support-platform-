@@ -13,8 +13,9 @@ Covered here:
 import pytest
 from sqlalchemy import func, select
 
-import database
-from models import Agent, KbChunk, KbDocument, KnowledgeBase
+import app.core.database as database
+from app.modules.agents.models import Agent
+from app.modules.knowledge.models import KbChunk, KbDocument, KnowledgeBase
 
 
 def _create_payload(**overrides) -> dict:
@@ -48,7 +49,7 @@ def _patch_probe(monkeypatch, dimension: int, record: list | None = None):
         return [[0.01] * dimension for _ in texts]
 
     monkeypatch.setattr(
-        "services.document_parser.DocumentParser.embed_texts", fake_embed_texts
+        "app.integrations.embeddings.document_parser.DocumentParser.embed_texts", fake_embed_texts
     )
 
 
@@ -95,7 +96,7 @@ async def test_create_with_failing_provider_leaves_no_kb_row(client, monkeypatch
         raise RuntimeError("401 Unauthorized: invalid api key")
 
     monkeypatch.setattr(
-        "services.document_parser.DocumentParser.embed_texts", exploding_embed_texts
+        "app.integrations.embeddings.document_parser.DocumentParser.embed_texts", exploding_embed_texts
     )
 
     response = await client.post(
@@ -170,11 +171,11 @@ async def test_reset_probes_provider_and_recreates_collection(
         return f"kb_{kb_id[:12]}"
 
     monkeypatch.setattr(
-        "services.qdrant_service.QdrantKbService.delete_collection",
+        "app.integrations.qdrant.service.QdrantKbService.delete_collection",
         fake_delete_collection,
     )
     monkeypatch.setattr(
-        "services.qdrant_service.QdrantKbService.ensure_collection",
+        "app.integrations.qdrant.service.QdrantKbService.ensure_collection",
         fake_ensure_collection,
     )
 
@@ -232,7 +233,7 @@ async def test_test_embedding_failure_returns_400(client, monkeypatch):
         raise RuntimeError("connection refused")
 
     monkeypatch.setattr(
-        "services.document_parser.DocumentParser.embed_texts", exploding_embed_texts
+        "app.integrations.embeddings.document_parser.DocumentParser.embed_texts", exploding_embed_texts
     )
 
     response = await client.post(
@@ -259,11 +260,11 @@ async def test_delete_bound_kb_conflicts_then_succeeds_after_unbind(
         return 1
 
     monkeypatch.setattr(
-        "services.qdrant_service.QdrantKbService.delete_collection",
+        "app.integrations.qdrant.service.QdrantKbService.delete_collection",
         fake_delete_collection,
     )
     monkeypatch.setattr(
-        "services.qdrant_service.QdrantKbService.delete_points_by_doc_id",
+        "app.integrations.qdrant.service.QdrantKbService.delete_points_by_doc_id",
         fake_delete_points,
     )
 
@@ -357,7 +358,7 @@ async def test_bind_endpoint_is_super_admin_only(
 
 @pytest.mark.asyncio
 async def test_cross_workspace_kb_is_404(client, monkeypatch):
-    from models import Workspace
+    from app.modules.workspaces.models import Workspace
 
     _patch_probe(monkeypatch, 1024)
 

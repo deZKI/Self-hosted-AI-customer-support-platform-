@@ -31,9 +31,11 @@ from typing import Any, AsyncIterator, Dict, Optional
 import pytest
 from sqlalchemy import select
 
-import database
-from core.encryption import encrypt_api_key
-from models import Agent, ChatMessage, ChatSession, KnowledgeBase, QaItem
+import app.core.database as database
+from app.core.encryption import encrypt_api_key
+from app.modules.agents.models import Agent
+from app.modules.chat.models import ChatMessage, ChatSession
+from app.modules.knowledge.models import KnowledgeBase, QaItem
 
 # A distinct string so "the answer came from the pair" is provable.
 PAIR_QUESTION = "你们的退款窗口是多长时间？"
@@ -99,7 +101,7 @@ def _forbid_provider(monkeypatch: Any) -> None:
             f"get_llm_service was called with model={kwargs.get('model')!r}"
         )
 
-    monkeypatch.setattr("api.v1.endpoints.get_llm_service", factory)
+    monkeypatch.setattr("app.modules.chat.router.get_llm_service", factory)
 
 def _count_embeddings(monkeypatch: Any) -> list[list[str]]:
     """Record every `DocumentParser.embed_texts` call; assert it stays empty."""
@@ -113,7 +115,7 @@ def _count_embeddings(monkeypatch: Any) -> list[list[str]]:
         raise _ProviderExploded(f"embed_texts was called with {recorded!r}")
 
     monkeypatch.setattr(
-        "services.document_parser.DocumentParser.embed_texts", fake_embed_texts
+        "app.integrations.embeddings.document_parser.DocumentParser.embed_texts", fake_embed_texts
     )
     return calls
 
@@ -125,7 +127,7 @@ def _install_provider(monkeypatch: Any, llm: Any) -> list[Any]:
         calls.append(kwargs)
         return llm
 
-    monkeypatch.setattr("api.v1.endpoints.get_llm_service", factory)
+    monkeypatch.setattr("app.modules.chat.router.get_llm_service", factory)
     return calls
 
 async def _configure_agent(
@@ -424,7 +426,7 @@ async def test_an_unset_fallback_mode_reads_as_off_for_a_keyless_agent(
     # in-memory row could still carry (NULL from a legacy SELECT, junk from a
     # hand-edited database). #62 retired `llm` / `llm_then_keyword`: they read
     # as `off` now, because the #44 model they named is gone.
-    from api.v1.endpoints import fallback_mode
+    from app.modules.agents.deps import fallback_mode
 
     class _Row:
         def __init__(self, value: Any) -> None:
@@ -611,8 +613,8 @@ async def test_fallback_mode_round_trips_through_the_agent_api(client, default_a
 
 def test_the_agent_payload_defaults_to_off_without_the_column():
     """`build_agent_config` never returns a value the chat path cannot honour."""
-    from api.v1.endpoints import build_agent_config
-    from models import Agent
+    from app.modules.agents.deps import build_agent_config
+    from app.modules.agents.models import Agent
 
     # A detached row: SQLAlchemy applies the column default at INSERT, so
     # `fallback_mode` is genuinely unset here — the legacy/upgrade shape.

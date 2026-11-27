@@ -207,7 +207,7 @@ def main():
 
     cmd = sys.argv[1:]
     if not cmd:
-        cmd = ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]
+        cmd = ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
 
     print(f"Starting application: {' '.join(cmd)}")
     sys.exit(subprocess.call(cmd))

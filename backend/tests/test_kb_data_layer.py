@@ -10,14 +10,14 @@ import inspect
 import pytest
 from sqlalchemy import inspect as sa_inspect
 
-from models import Agent, KbChunk, KbDocument, KnowledgeBase, Tenant
-from services.kb_document_processor import get_embedding_api_key
-from services.kb_retrieval_service import KbRetrievalService
-from services.kb_service import KbService
-from services.qdrant_service import QdrantKbService
+from app.modules.agents.models import Agent
+from app.modules.knowledge.models import KbChunk, KbDocument, KnowledgeBase
+from app.modules.knowledge.document_processor import get_embedding_api_key
+from app.modules.knowledge.retrieval import KbRetrievalService
+from app.modules.knowledge.service import KbService
+from app.integrations.qdrant.service import QdrantKbService
 
 def test_models_are_importable():
-    assert hasattr(Tenant, "__tablename__")
     assert hasattr(KnowledgeBase, "__tablename__")
     assert hasattr(KbDocument, "__tablename__")
     assert hasattr(KbChunk, "__tablename__")
@@ -40,10 +40,7 @@ def test_kb_ownership_columns():
     assert columns["embedding_batch_size"].default.arg == 4
     assert "embedding_dimension" in columns
     assert columns["embedding_dimension"].nullable is True
-
-    # `tenant_id` is legacy: nullable, still present, no longer authoritative.
-    assert "tenant_id" in columns
-    assert columns["tenant_id"].nullable is True
+    assert "tenant_id" not in columns
 
 def test_kb_status_and_error_message_columns():
     columns = sa_inspect(KnowledgeBase).columns
@@ -71,12 +68,11 @@ def test_document_provenance_column():
     assert "source_agent_id" in columns
     assert columns["source_agent_id"].nullable is True
     assert columns["source_agent_id"].index is True
-    # Legacy tenant scope stays but is nullable.
-    assert columns["tenant_id"].nullable is True
-    assert sa_inspect(KbChunk).columns["tenant_id"].nullable is True
+    assert "tenant_id" not in columns
+    assert "tenant_id" not in sa_inspect(KbChunk).columns
 
-def test_agent_embedding_columns_are_retained_but_deprecated():
-    """They stay for one release (no data loss) and are never read any more."""
+def test_agent_embedding_columns_are_gone():
+    """Embedding config lives on the knowledge base. The agent copies are removed."""
     columns = sa_inspect(Agent).columns
     for name in (
         "embedding_provider",
@@ -87,7 +83,7 @@ def test_agent_embedding_columns_are_retained_but_deprecated():
         "siliconflow_api_key",
         "kb_setup_completed",
     ):
-        assert name in columns, f"{name} must stay in the schema for one release"
+        assert name not in columns, f"{name} must not stay on Agent"
 
 def test_relationship_back_populates_is_consistent():
     """Both sides of Agent ⇄ KnowledgeBase agree on the attribute names."""

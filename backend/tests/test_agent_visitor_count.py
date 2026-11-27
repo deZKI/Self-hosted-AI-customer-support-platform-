@@ -5,10 +5,11 @@ anonymous (`visitor_id=None`). The counter must read 2 — a row count would rea
 5, and an unfiltered distinct would read 3.
 """
 
-import database
+import app.core.database as database
 from sqlalchemy import select
-from api.v1.endpoints import build_agent_config_with_stats
-from models import Agent, ChatSession
+from app.modules.agents.deps import build_agent_config_with_stats
+from app.modules.agents.models import Agent
+from app.modules.chat.models import ChatSession
 
 
 async def test_visitor_count_counts_distinct_non_empty_visitors(setup_test_db):

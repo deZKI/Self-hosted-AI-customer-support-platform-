@@ -89,12 +89,12 @@ test.describe("URL Bug Fixes", () => {
 		const context = await resolveAgentContext(request);
 
 		// 2. Ensure a KB is created and bound
-		await ensureBoundKb(request, context.agentId);
+		const kbId = await ensureBoundKb(request, context.agentId);
 
 		// 3. Add a test URL via API first to ensure we have something to clear
 		const token = await loginByApi(request);
 		const addUrlRes = await request.post(
-			`${API_BASE}/api/v1/urls:create?agent_id=${context.agentId}`,
+			`${API_BASE}/api/v1/knowledge-bases/${kbId}/urls:create`,
 			{
 				headers: {
 					Authorization: `Bearer ${token}`,
@@ -152,7 +152,7 @@ test.describe("URL Bug Fixes", () => {
 		// 11. Also test the API directly to ensure POST method works
 		// Add another URL via API
 		const addUrlRes2 = await request.post(
-			`${API_BASE}/api/v1/urls:create?agent_id=${context.agentId}`,
+			`${API_BASE}/api/v1/knowledge-bases/${kbId}/urls:create`,
 			{
 				headers: {
 					Authorization: `Bearer ${token}`,
@@ -165,7 +165,7 @@ test.describe("URL Bug Fixes", () => {
 
 		// Call clear_all API directly with POST
 		const clearRes = await request.post(
-			`${API_BASE}/api/v1/urls:clear_all?agent_id=${context.agentId}`,
+			`${API_BASE}/api/v1/knowledge-bases/${kbId}/urls:clear_all`,
 			{
 				headers: {
 					Authorization: `Bearer ${token}`,

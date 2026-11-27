@@ -164,20 +164,15 @@ class TestEdgeCases:
             )
 
     @pytest.mark.asyncio
-    async def test_delete_nonexistent_items(self, client):
+    async def test_delete_nonexistent_items(self, client, bound_kb_id):
         """Test deleting items that don't exist"""
-        response = await client.get("/api/v1/agent:default")
-        agent_id = response.json()["id"]
-
-        # Try to delete non-existent file
         response = await client.delete(
-            f"/api/v1/files:delete?agent_id={agent_id}&file_id=kf_nonexistent123"
+            f"/api/v1/knowledge-bases/{bound_kb_id}/files:delete?file_id=kf_nonexistent123"
         )
         assert response.status_code == 404
 
-        # Try to delete non-existent URL
         response = await client.delete(
-            f"/api/v1/urls:delete?agent_id={agent_id}&url_id=99999"
+            f"/api/v1/knowledge-bases/{bound_kb_id}/urls:delete?url_id=99999"
         )
         assert response.status_code == 404
 

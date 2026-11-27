@@ -1,4 +1,4 @@
-from models import normalize_url, compute_content_hash
+from app.modules.knowledge.models import normalize_url, compute_content_hash
 
 
 def test_normalize_url_trailing_slash():

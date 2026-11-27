@@ -23,13 +23,12 @@ vi.mock("../../src/context/AuthContext", () => ({
 	}),
 }));
 
-// `getSourcesSummary` stays in the mock surface on purpose: the point of the
-// spec §17 change is that Dashboard no longer calls it.
+// Dashboard must not load a knowledge-base source summary on its own.
 vi.mock("../../src/services/api", () => ({
 	api: {
 		getAgent: vi.fn(),
 		getQuota: vi.fn(),
-		getSourcesSummary: vi.fn(),
+		getKbSourcesSummary: vi.fn(),
 		// #42 adds a third tile: unanswered answers in the last 7 days.
 		getUnanswered: vi.fn(async () => ({ items: [], total: 0 })),
 		// #45's analytics payload is deliberately *not* stubbed here: this file
@@ -275,7 +274,7 @@ describe("Dashboard statistics", () => {
 		await waitFor(() => {
 			expect(mockedApi.getAgent).toHaveBeenCalledWith("agt_1");
 		});
-		expect(mockedApi.getSourcesSummary).not.toHaveBeenCalled();
+		expect(mockedApi.getKbSourcesSummary).not.toHaveBeenCalled();
 	});
 
 	it("never renders or fetches the daily message quota (#62)", async () => {

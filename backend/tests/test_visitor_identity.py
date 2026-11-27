@@ -28,10 +28,11 @@ import hmac
 import pytest
 from sqlalchemy import select
 
-import database
-from core.encryption import encrypt_api_key
-from models import Agent, ChatMessage, ChatSession
-from services.visitor_identity import (
+import app.core.database as database
+from app.core.encryption import encrypt_api_key
+from app.modules.agents.models import Agent
+from app.modules.chat.models import ChatMessage, ChatSession
+from app.modules.chat.visitor_identity import (
     DIGEST_HEX_LENGTH,
     build_visitor_identity,
     compute_identity_digest,

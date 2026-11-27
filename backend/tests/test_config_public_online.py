@@ -12,8 +12,8 @@ from zoneinfo import ZoneInfo
 import pytest
 from sqlalchemy import select
 
-import database
-from models import Agent
+import app.core.database as database
+from app.modules.agents.models import Agent
 
 
 async def _set_agent(agent_id: str, **fields) -> None:

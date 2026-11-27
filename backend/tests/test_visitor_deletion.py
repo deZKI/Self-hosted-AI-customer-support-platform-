@@ -20,9 +20,12 @@ The other three guarantees:
 import pytest
 from sqlalchemy import func, select
 
-import database
-from core.encryption import encrypt_api_key
-from models import Agent, ChatMessage, ChatSession, Lead, Workspace, WorkspaceQuota
+import app.core.database as database
+from app.core.encryption import encrypt_api_key
+from app.modules.agents.models import Agent
+from app.modules.chat.models import ChatMessage, ChatSession
+from app.modules.leads.models import Lead
+from app.modules.workspaces.models import Workspace, WorkspaceQuota
 
 VISITOR = "delete-me@example.com:aaaa"
 OTHER_VISITOR = "keep-me@example.com:bbbb"
@@ -242,7 +245,7 @@ async def test_signed_identity_also_sweeps_a_lead_without_a_session(
     session-linked deletion alone would leave it behind. For a *verified* signed
     identity the email is known, so the sweep reaches it too.
     """
-    from services.visitor_identity import build_visitor_identity
+    from app.modules.chat.visitor_identity import build_visitor_identity
 
     secret = "sweep-secret-46"
     async with database.AsyncSessionLocal() as db:
@@ -397,8 +400,8 @@ async def test_deletion_sweeps_attachment_rows_and_their_files(
     database and on disk, which is what stops this test passing for the wrong
     reason (e.g. if the sweep deleted every directory under the root).
     """
-    from models import ChatAttachment
-    from services import attachment_service
+    from app.modules.chat.models import ChatAttachment
+    from app.modules.chat import attachment_service
 
     root = tmp_path / "chat_attachments"
     root.mkdir(parents=True, exist_ok=True)

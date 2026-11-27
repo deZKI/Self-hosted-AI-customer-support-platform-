@@ -16,7 +16,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from services.business_hours import (
+from app.modules.chat.business_hours import (
     config_payload,
     is_online,
     next_transition,
@@ -204,7 +204,7 @@ def test_dst_transition_uses_the_local_wall_clock_not_a_fixed_offset():
 
 def test_zoneinfo_is_what_resolves_the_timezone():
     """Guard: the module resolves names through `zoneinfo`, not a table."""
-    import services.business_hours as module
+    import app.modules.chat.business_hours as module
 
     source = open(module.__file__, encoding="utf-8").read()
     assert "ZoneInfo(" in source

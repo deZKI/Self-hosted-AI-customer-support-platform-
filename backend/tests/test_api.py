@@ -82,7 +82,6 @@ async def test_get_default_agent(client):
             "/api/v1/models:list",
             {"provider_type": "google", "api_key": "test-key"},
         ),
-        ("GET", "/api/v1/tasks:status?agent_id={agent_id}", None),
         ("POST", "/api/v1/agent:test-ai-api?agent_id={agent_id}", None),
         ("GET", "/api/v1/knowledge-bases", None),
     ],
@@ -219,6 +218,14 @@ async def test_registration_settings_before_and_after_bootstrap(public_client):
         json={"email": "bs@example.com", "password": "testpassword123", "name": "BS"},
     )
     assert reg.status_code == 200
+    token = reg.json()["access_token"]
+    agents = await public_client.get(
+        "/api/v1/agents",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert agents.status_code == 200, agents.text
+    assert agents.json()["agents"] == []
+    assert agents.json()["total"] == 0
 
     # After bootstrap — still disabled, no longer required.
     res = await public_client.get("/api/admin/registration-settings")

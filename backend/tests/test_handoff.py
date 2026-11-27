@@ -23,9 +23,11 @@ from zoneinfo import ZoneInfo
 import pytest
 from sqlalchemy import select
 
-import database
-from models import Agent, ChatMessage, ChatSession, Workspace, WorkspaceQuota
-from services.session_state import should_ai_answer
+import app.core.database as database
+from app.modules.agents.models import Agent
+from app.modules.chat.models import ChatMessage, ChatSession
+from app.modules.workspaces.models import Workspace, WorkspaceQuota
+from app.modules.chat.session_state import should_ai_answer
 from tests.qa_fakes import fake_qa_index, make_http_request
 
 # ---------------------------------------------------------------- helpers
@@ -33,8 +35,8 @@ from tests.qa_fakes import fake_qa_index, make_http_request
 
 async def _prepare(agent_id: str, session_public_id: str, message: str, visitor_id: str = "v1"):
     """Run the real gate the way both chat endpoints do."""
-    from api.v1.endpoints import prepare_chat_request
-    from api.v1.schemas import ChatRequest
+    from app.modules.chat.router import prepare_chat_request
+    from app.api.schemas import ChatRequest
 
     request = ChatRequest(
         agent_id=agent_id,
@@ -534,8 +536,8 @@ def _pin_clock(monkeypatch, moment=FROZEN_NOW):
     broken schedule parser or a missing wiring shows up here rather than being
     papered over by the patch.
     """
-    import services.session_state as session_state
-    from services.business_hours import is_online as real_is_online
+    import app.modules.chat.session_state as session_state
+    from app.modules.chat.business_hours import is_online as real_is_online
 
     monkeypatch.setattr(
         session_state,

@@ -46,7 +46,7 @@ vi.mock("../../src/services/api", () => ({
 	api: {
 		getAgent: vi.fn(),
 		getQuota: vi.fn(),
-		getSourcesSummary: vi.fn(),
+		getKbSourcesSummary: vi.fn(),
 		getUnanswered: vi.fn(),
 		getAnalyticsOverview: vi.fn(),
 		exportStatsCsv: vi.fn(),

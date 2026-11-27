@@ -18,9 +18,11 @@ same 404 as a missing one.
 import pytest
 from sqlalchemy import func, select
 
-import database
-from models import Agent, ChatAttachment, ChatMessage, ChatSession, KbChunk, KbDocument
-from services import attachment_service
+import app.core.database as database
+from app.modules.agents.models import Agent
+from app.modules.chat.models import ChatAttachment, ChatMessage, ChatSession
+from app.modules.knowledge.models import KbChunk, KbDocument
+from app.modules.chat import attachment_service
 
 ATTACHMENT_TEXT = "ATTACHMENT_SECRET_BODY: the invoice number is INV-90210."
 KB_CHUNK_TEXT = "KB_CHUNK_MARKER: refunds are accepted within 30 days."
@@ -41,7 +43,7 @@ def captured_prompts(monkeypatch):
     call — so the captured array is exactly the one `prepare_chat_request`
     assembled, after every prompt layer composed.
     """
-    from services.llm_service import MockLLMService
+    from app.integrations.llm.service import MockLLMService
 
     captured = []
 
@@ -54,7 +56,7 @@ def captured_prompts(monkeypatch):
             async for chunk in super().chat_completion(messages=messages, **kwargs):
                 yield chunk
 
-    monkeypatch.setattr("api.v1.endpoints.get_llm_service", lambda *a, **k: CapturingLLM(*a, **k))
+    monkeypatch.setattr("app.modules.chat.router.get_llm_service", lambda *a, **k: CapturingLLM(*a, **k))
     return captured
 
 @pytest.fixture()
@@ -76,7 +78,7 @@ def kb_chunks(monkeypatch):
                 }
             ]
 
-    monkeypatch.setattr("api.v1.endpoints.KbRetrievalService", FakeRetriever)
+    monkeypatch.setattr("app.modules.chat.router.KbRetrievalService", FakeRetriever)
 
 async def _upload(public_client, agent_id, *, name="notes.txt", content=b"hello", visitor_id="visitor-att", session_id=None):
     params = {"agent_id": agent_id, "visitor_id": visitor_id}
@@ -404,7 +406,7 @@ async def test_keyless_scripted_turn_binds_attachment(
 ):
     """A keyless keyword/restricted turn is a real answered turn: it binds."""
     monkeypatch.setattr(
-        "api.v1.endpoints.get_agent_plaintext_keys", lambda agent: None
+        "app.modules.chat.router.get_agent_plaintext_keys", lambda agent: None
     )
     async with database.AsyncSessionLocal() as db:
         agent = (

@@ -22,10 +22,11 @@ The rule the tests pin:
 import pytest
 from sqlalchemy import select
 
-import database
-from core.encryption import encrypt_api_key
-from models import Agent, ChatMessage, ChatSession
-from services import spam_check
+import app.core.database as database
+from app.core.encryption import encrypt_api_key
+from app.modules.agents.models import Agent
+from app.modules.chat.models import ChatMessage, ChatSession
+from app.modules.chat import spam_check
 
 BENIGN = "请问你们的退款窗口是多长时间呢？"
 SPAM = (
@@ -48,7 +49,7 @@ class _ScriptedLLM:
 
 def _install_llm(monkeypatch) -> None:
     monkeypatch.setattr(
-        "api.v1.endpoints.get_llm_service",
+        "app.modules.chat.router.get_llm_service",
         lambda **kwargs: _ScriptedLLM("这是助手的正常回答。"),
     )
 
@@ -163,7 +164,7 @@ async def test_the_screened_indices_are_read_from_the_answered_turn_counter(
         sampled_turns.append(spam_check.next_answered_turn(session))
         return await real_screen(session, message, db)
 
-    monkeypatch.setattr("api.v1.endpoints.screen_answered_turn", spy)
+    monkeypatch.setattr("app.modules.chat.router.screen_answered_turn", spy)
     _install_llm(monkeypatch)
     await _configure_agent(default_agent_id)
 

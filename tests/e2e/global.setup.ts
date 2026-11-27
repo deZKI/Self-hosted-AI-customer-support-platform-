@@ -87,17 +87,13 @@ export default async function globalSetup(): Promise<void> {
   if (agentRes.status !== 200 && agentRes.status !== 201) {
     throw new Error(`Failed to get default agent: ${agentRes.status}`);
   }
-  const agent = (await agentRes.json()) as { id: string; jina_api_key_set?: boolean | null };
+  const agent = (await agentRes.json()) as { id: string; kb_id?: string | null; api_key_set?: boolean | null };
   if (!agent.id) {
     throw new Error('Default agent has no id');
   }
 
-  // 4. Set API keys if not already set
-  // Use type assertion to check for api_key_set property
-  const agentWithKeyStatus = agent as { id: string; jina_api_key_set?: boolean | null; api_key_set?: boolean | null };
-
-  // Set main LLM API key if provided via environment and not already set
-  if (E2E_API_KEY && !agentWithKeyStatus.api_key_set) {
+  // 4. Set the LLM API key if provided and not already set.
+  if (E2E_API_KEY && !agent.api_key_set) {
     const setKeyRes = await apiFetch(`/api/v1/agent?agent_id=${agent.id}`, {
       method: 'PUT',
       headers: authHeaders,
@@ -108,22 +104,10 @@ export default async function globalSetup(): Promise<void> {
     }
   }
 
-  // Set Jina API key if not already set (for embedding tests)
-  if (!agent.jina_api_key_set) {
-    const setJinaRes = await apiFetch(`/api/v1/agent?agent_id=${agent.id}`, {
-      method: 'PUT',
-      headers: authHeaders,
-      data: { jina_api_key: E2E_JINA_API_KEY },
-    });
-    if (![200, 201].includes(setJinaRes.status)) {
-      throw new Error(`Failed to set Jina API key: ${setJinaRes.status}`);
-    }
-  }
-
-  // 5. Add sample URL (skip if no crawl target available)
+  // 5. Add a sample URL to the agent's knowledge base, when one is bound.
   const crawlTarget = process.env.CRAWL_TARGET_URL || '';
-  if (crawlTarget) {
-    const urlRes = await apiFetch(`/api/v1/urls:create?agent_id=${agent.id}`, {
+  if (crawlTarget && agent.kb_id) {
+    const urlRes = await apiFetch(`/api/v1/knowledge-bases/${agent.kb_id}/urls:create`, {
       method: 'POST',
       headers: authHeaders,
       data: { urls: [crawlTarget] },
@@ -131,6 +115,8 @@ export default async function globalSetup(): Promise<void> {
     if (![200, 201].includes(urlRes.status)) {
       console.warn(`Warning: Failed to seed URL (status ${urlRes.status}), continuing anyway`);
     }
+  } else if (crawlTarget) {
+    console.warn('Warning: default agent has no knowledge base, skipping URL seed');
   }
 
   console.log(`E2E global setup complete: agentId=${agent.id}, adminEmail=${ADMIN_EMAIL}`);

@@ -11,13 +11,13 @@ from io import BytesIO
 import pytest
 from sqlalchemy import select
 
-import database
-from models import KbDocument
+import app.core.database as database
+from app.modules.knowledge.models import KbDocument
 
 @pytest.fixture(autouse=True)
 def hermetic_processing(monkeypatch):
     """Never let the background ingest task reach a real embedding provider."""
-    from services.kb_document_processor import KbDocumentProcessor
+    from app.modules.knowledge.document_processor import KbDocumentProcessor
 
     async def _noop(*args, **kwargs):
         return None
@@ -43,20 +43,20 @@ class TestSanitiseUploadFilename:
     """The helper itself."""
 
     def test_normal_name_is_unchanged(self):
-        from services.kb_document_processor import sanitise_upload_filename
+        from app.modules.knowledge.document_processor import sanitise_upload_filename
 
         assert sanitise_upload_filename("quarterly report.txt") == (
             "quarterly report.txt"
         )
 
     def test_nul_and_control_characters_are_stripped(self):
-        from services.kb_document_processor import sanitise_upload_filename
+        from app.modules.knowledge.document_processor import sanitise_upload_filename
 
         assert sanitise_upload_filename("a\x00.txt") == "a.txt"
         assert sanitise_upload_filename("a\x1b\x07b.md") == "ab.md"
 
     def test_path_separators_are_neutralised(self):
-        from services.kb_document_processor import sanitise_upload_filename
+        from app.modules.knowledge.document_processor import sanitise_upload_filename
 
         name = sanitise_upload_filename("../../evil.md")
 
@@ -80,7 +80,7 @@ class TestSanitiseUploadFilename:
         ],
     )
     def test_windows_reserved_basenames_are_prefixed(self, name):
-        from services.kb_document_processor import sanitise_upload_filename
+        from app.modules.knowledge.document_processor import sanitise_upload_filename
 
         result = sanitise_upload_filename(name)
 
@@ -95,7 +95,7 @@ class TestSanitiseUploadFilename:
         }
 
     def test_overlong_name_is_capped_but_keeps_its_extension(self):
-        from services.kb_document_processor import sanitise_upload_filename
+        from app.modules.knowledge.document_processor import sanitise_upload_filename
 
         result = sanitise_upload_filename("x" * 300 + ".md")
 
@@ -104,12 +104,12 @@ class TestSanitiseUploadFilename:
         assert result == "x" * 197 + ".md"
 
     def test_whitespace_is_collapsed(self):
-        from services.kb_document_processor import sanitise_upload_filename
+        from app.modules.knowledge.document_processor import sanitise_upload_filename
 
         assert sanitise_upload_filename("  a   b  .txt") == "a b .txt"
 
     def test_nothing_left_returns_empty(self):
-        from services.kb_document_processor import sanitise_upload_filename
+        from app.modules.knowledge.document_processor import sanitise_upload_filename
 
         assert sanitise_upload_filename("\x00\x01\x1b") == ""
         assert sanitise_upload_filename("   ") == ""

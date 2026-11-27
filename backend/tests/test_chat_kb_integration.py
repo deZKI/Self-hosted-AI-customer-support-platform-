@@ -16,11 +16,13 @@ endpoint passes to `KbRetrievalService.retrieve`.
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 
-import database
-from models import Agent, KbDocument, Workspace, WorkspaceQuota
-from core.encryption import encrypt_api_key
-from services.kb_retrieval_service import KbRetrievalService
-from services.kb_service import KbService
+import app.core.database as database
+from app.modules.agents.models import Agent
+from app.modules.knowledge.models import KbDocument
+from app.modules.workspaces.models import Workspace, WorkspaceQuota
+from app.core.encryption import encrypt_api_key
+from app.modules.knowledge.retrieval import KbRetrievalService
+from app.modules.knowledge.service import KbService
 
 DIMENSION = 4
 
@@ -55,8 +57,8 @@ def _patched_chat_deps(agent: MagicMock):
     mock_chat_session.id = "session_123"
     mock_chat_session.status = "active"
 
-    mock_get_db = patch("api.v1.endpoints.get_db")
-    mock_session_fn = patch("api.v1.endpoints.get_or_create_chat_session")
+    mock_get_db = patch("app.modules.chat.router.get_db")
+    mock_session_fn = patch("app.modules.chat.router.get_or_create_chat_session")
 
     return mock_session, mock_get_db, mock_session_fn, mock_chat_session
 
@@ -67,8 +69,8 @@ async def test_playground_chat_uses_kb_context_after_indexing():
     This test mocks the Qdrant layer to simulate indexed content without
     needing actual embedding/Qdrant infrastructure.
     """
-    from api.v1.endpoints import prepare_chat_request
-    from api.v1.schemas import ChatRequest
+    from app.modules.chat.router import prepare_chat_request
+    from app.api.schemas import ChatRequest
 
     mock_agent = _agent_mock("agent_with_kb", "kb_456")
 
@@ -91,7 +93,7 @@ async def test_playground_chat_uses_kb_context_after_indexing():
         mock_get_db.return_value.__aexit__ = AsyncMock(return_value=False)
         with session_p as mock_session_fn:
             mock_session_fn.return_value = chat_session
-            with patch("api.v1.endpoints.KbRetrievalService") as mock_kb_svc_cls:
+            with patch("app.modules.chat.router.KbRetrievalService") as mock_kb_svc_cls:
                 mock_kb_svc = MagicMock()
                 # Simulate retrieval returning content from an indexed document
                 mock_kb_svc.retrieve = AsyncMock(
@@ -291,8 +293,8 @@ async def test_kb_ingestion_to_retrieval_regression_path():
     2. Failed ingestion is distinguishable from chat defects (no context injected for failed docs)
     3. Playground query proves the retrieval path was used by checking response content
     """
-    from api.v1.endpoints import prepare_chat_request
-    from api.v1.schemas import ChatRequest
+    from app.modules.chat.router import prepare_chat_request
+    from app.api.schemas import ChatRequest
 
     # Use a unique phrase that would only appear from successfully indexed content
     unique_test_phrase = "KB_INGESTION_VERIFICATION_2024_UNIQUE_PHRASE"
@@ -321,7 +323,7 @@ async def test_kb_ingestion_to_retrieval_regression_path():
         with session_p as mock_session_fn:
             mock_session_fn.return_value = chat_session
             # Simulate KB retrieval returning content from a "ready" indexed document
-            with patch("api.v1.endpoints.KbRetrievalService") as mock_kb_svc_cls:
+            with patch("app.modules.chat.router.KbRetrievalService") as mock_kb_svc_cls:
                 mock_kb_svc = MagicMock()
                 mock_kb_svc.retrieve = AsyncMock(
                     return_value=[
@@ -383,8 +385,8 @@ async def test_chat_context_ignores_a_document_that_failed_ingestion():
     (the failed document never produced vectors), the retrieval seam returns [] and
     the system message says so instead of inventing content.
     """
-    from api.v1.endpoints import prepare_chat_request
-    from api.v1.schemas import ChatRequest
+    from app.modules.chat.router import prepare_chat_request
+    from app.api.schemas import ChatRequest
 
     mock_agent = _agent_mock("agent_failed_ingestion", "kb_failed_789", 0.04)
 
@@ -407,7 +409,7 @@ async def test_chat_context_ignores_a_document_that_failed_ingestion():
         mock_get_db.return_value.__aexit__ = AsyncMock(return_value=False)
         with session_p as mock_session_fn:
             mock_session_fn.return_value = chat_session
-            with patch("api.v1.endpoints.KbRetrievalService") as mock_kb_svc_cls:
+            with patch("app.modules.chat.router.KbRetrievalService") as mock_kb_svc_cls:
                 mock_kb_svc = MagicMock()
                 mock_kb_svc.retrieve = AsyncMock(return_value=[])
                 mock_kb_svc_cls.return_value = mock_kb_svc

@@ -13,8 +13,8 @@ BACKEND_DIR = Path(__file__).resolve().parents[1]
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
-from database import Base  # noqa: E402
-import models  # noqa: E402,F401
+from app.core.database import Base  # noqa: E402
+import app.models_registry  # noqa: E402,F401
 
 config = context.config
 if config.config_file_name is not None:
@@ -31,9 +31,10 @@ def get_url() -> str:
     # throwaway database without reconstructing Settings.
     url = os.environ.get("DATABASE_URL", "").strip()
     if not url:
-        from config import settings
+        from app.core.config import settings
 
         url = settings.database_url
+
     if not url.startswith("postgresql+asyncpg://"):
         raise RuntimeError(
             "Alembic requires DATABASE_URL=postgresql+asyncpg://user:password@host:5432/database"

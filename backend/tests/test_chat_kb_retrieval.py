@@ -11,18 +11,19 @@ These tests verify that:
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 
-import database
-from core.encryption import encrypt_api_key
-from models import Agent, Workspace, WorkspaceQuota
-from services.kb_retrieval_service import KbRetrievalService
-from services.kb_service import KbService
+import app.core.database as database
+from app.core.encryption import encrypt_api_key
+from app.modules.agents.models import Agent
+from app.modules.workspaces.models import Workspace, WorkspaceQuota
+from app.modules.knowledge.retrieval import KbRetrievalService
+from app.modules.knowledge.service import KbService
 
 
 @pytest.mark.asyncio
 async def test_chat_calls_kb_retrieval_with_agent_threshold():
     """prepare_chat_request should call KbRetrievalService with agent's similarity_threshold."""
-    from api.v1.endpoints import prepare_chat_request
-    from api.v1.schemas import ChatRequest
+    from app.modules.chat.router import prepare_chat_request
+    from app.api.schemas import ChatRequest
 
     # Setup mock agent with kb_id and specific threshold
     mock_agent = MagicMock()
@@ -57,17 +58,17 @@ async def test_chat_calls_kb_retrieval_with_agent_threshold():
     mock_http_request = MagicMock()
     mock_http_request.headers.get.return_value = ""
 
-    with patch("api.v1.endpoints.get_db") as mock_get_db:
+    with patch("app.modules.chat.router.get_db") as mock_get_db:
         mock_get_db.return_value.__aenter__ = AsyncMock(return_value=mock_session)
         mock_get_db.return_value.__aexit__ = AsyncMock(return_value=False)
 
-        with patch("api.v1.endpoints.get_or_create_chat_session") as mock_session_fn:
+        with patch("app.modules.chat.router.get_or_create_chat_session") as mock_session_fn:
             mock_chat_session = MagicMock()
             mock_chat_session.id = "session_123"
             mock_chat_session.status = "active"
             mock_session_fn.return_value = mock_chat_session
 
-            with patch("api.v1.endpoints.KbRetrievalService") as mock_kb_svc_cls:
+            with patch("app.modules.chat.router.KbRetrievalService") as mock_kb_svc_cls:
                 mock_kb_svc = MagicMock()
                 mock_kb_svc.retrieve = AsyncMock(return_value=[
                     {"text": "This contains XYZ123TEST unique phrase", "doc_id": "doc1", "chunk_index": 0, "score": 0.045, "filename": "test.txt"}
@@ -88,8 +89,8 @@ async def test_chat_calls_kb_retrieval_with_agent_threshold():
 @pytest.mark.asyncio
 async def test_chat_system_message_includes_kb_context():
     """System message should include KB context when retrieval returns results."""
-    from api.v1.endpoints import prepare_chat_request
-    from api.v1.schemas import ChatRequest
+    from app.modules.chat.router import prepare_chat_request
+    from app.api.schemas import ChatRequest
 
     mock_agent = MagicMock()
     mock_agent.id = "agent_123"
@@ -124,17 +125,17 @@ async def test_chat_system_message_includes_kb_context():
     mock_http_request = MagicMock()
     mock_http_request.headers.get.return_value = ""
 
-    with patch("api.v1.endpoints.get_db") as mock_get_db:
+    with patch("app.modules.chat.router.get_db") as mock_get_db:
         mock_get_db.return_value.__aenter__ = AsyncMock(return_value=mock_session)
         mock_get_db.return_value.__aexit__ = AsyncMock(return_value=False)
 
-        with patch("api.v1.endpoints.get_or_create_chat_session") as mock_session_fn:
+        with patch("app.modules.chat.router.get_or_create_chat_session") as mock_session_fn:
             mock_chat_session = MagicMock()
             mock_chat_session.id = "session_123"
             mock_chat_session.status = "active"
             mock_session_fn.return_value = mock_chat_session
 
-            with patch("api.v1.endpoints.KbRetrievalService") as mock_kb_svc_cls:
+            with patch("app.modules.chat.router.KbRetrievalService") as mock_kb_svc_cls:
                 mock_kb_svc = MagicMock()
                 # Return KB results with a unique phrase
                 mock_kb_svc.retrieve = AsyncMock(return_value=[
@@ -159,8 +160,8 @@ async def test_chat_system_message_includes_kb_context():
 @pytest.mark.asyncio
 async def test_chat_kb_retrieval_without_kb_id_returns_no_context():
     """Agent without kb_id should not trigger KB retrieval and system message should indicate no KB."""
-    from api.v1.endpoints import prepare_chat_request
-    from api.v1.schemas import ChatRequest
+    from app.modules.chat.router import prepare_chat_request
+    from app.api.schemas import ChatRequest
 
     mock_agent = MagicMock()
     mock_agent.id = "agent_no_kb"
@@ -197,17 +198,17 @@ async def test_chat_kb_retrieval_without_kb_id_returns_no_context():
 
     kb_retrieval_called = False
 
-    with patch("api.v1.endpoints.get_db") as mock_get_db:
+    with patch("app.modules.chat.router.get_db") as mock_get_db:
         mock_get_db.return_value.__aenter__ = AsyncMock(return_value=mock_session)
         mock_get_db.return_value.__aexit__ = AsyncMock(return_value=False)
 
-        with patch("api.v1.endpoints.get_or_create_chat_session") as mock_session_fn:
+        with patch("app.modules.chat.router.get_or_create_chat_session") as mock_session_fn:
             mock_chat_session = MagicMock()
             mock_chat_session.id = "session_123"
             mock_chat_session.status = "active"
             mock_session_fn.return_value = mock_chat_session
 
-            with patch("api.v1.endpoints.KbRetrievalService") as mock_kb_svc_cls:
+            with patch("app.modules.chat.router.KbRetrievalService") as mock_kb_svc_cls:
                 mock_kb_svc = MagicMock()
                 mock_kb_svc.retrieve = AsyncMock(return_value=[])
                 mock_kb_svc_cls.return_value = mock_kb_svc
@@ -352,8 +353,8 @@ async def test_ready_kb_content_with_unique_phrase_passed_to_chat_context():
     This test proves the ingestion-to-retrieval path: when a document is indexed (status=ready),
     its content should be retrievable and passed into the chat system message.
     """
-    from api.v1.endpoints import prepare_chat_request
-    from api.v1.schemas import ChatRequest
+    from app.modules.chat.router import prepare_chat_request
+    from app.api.schemas import ChatRequest
 
     # Setup agent with KB
     mock_agent = MagicMock()
@@ -392,18 +393,18 @@ async def test_ready_kb_content_with_unique_phrase_passed_to_chat_context():
     mock_http_request = MagicMock()
     mock_http_request.headers.get.return_value = ""
 
-    with patch("api.v1.endpoints.get_db") as mock_get_db:
+    with patch("app.modules.chat.router.get_db") as mock_get_db:
         mock_get_db.return_value.__aenter__ = AsyncMock(return_value=mock_session)
         mock_get_db.return_value.__aexit__ = AsyncMock(return_value=False)
 
-        with patch("api.v1.endpoints.get_or_create_chat_session") as mock_session_fn:
+        with patch("app.modules.chat.router.get_or_create_chat_session") as mock_session_fn:
             mock_chat_session = MagicMock()
             mock_chat_session.id = "session_ready_123"
             mock_chat_session.status = "active"
             mock_session_fn.return_value = mock_chat_session
 
             # Mock KB retrieval returning content from a "ready" document
-            with patch("api.v1.endpoints.KbRetrievalService") as mock_kb_svc_cls:
+            with patch("app.modules.chat.router.KbRetrievalService") as mock_kb_svc_cls:
                 mock_kb_svc = MagicMock()
                 # Simulate retrieval returning content from a ready/indexed document
                 mock_kb_svc.retrieve = AsyncMock(return_value=[

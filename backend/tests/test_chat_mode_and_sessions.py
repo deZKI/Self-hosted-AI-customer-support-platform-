@@ -28,9 +28,10 @@ import pytest
 import pytest_asyncio
 from sqlalchemy import select
 
-import database
-from core.encryption import encrypt_api_key
-from models import Agent, ChatSession
+import app.core.database as database
+from app.core.encryption import encrypt_api_key
+from app.modules.agents.models import Agent
+from app.modules.chat.models import ChatSession
 
 LIMIT = 2
 RESTRICTED = "Limited — please try again shortly."

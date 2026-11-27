@@ -77,7 +77,6 @@ vi.mock("../../src/services/api", () => ({
 		bindAgentKnowledgeBase: vi.fn(),
 		getKbSourcesSummary: vi.fn(),
 		getQuota: vi.fn(),
-		getSourcesSummary: vi.fn(),
 		listKbUrls: vi.fn(),
 		createKbUrls: vi.fn(),
 		deleteKbUrl: vi.fn(),
@@ -337,11 +336,6 @@ beforeEach(() => {
 	mockedApi.getKnowledgeBase.mockResolvedValue(kbFixture);
 	mockedApi.getKbSourcesSummary.mockResolvedValue(kbSummaryFixture);
 	mockedApi.getQuota.mockResolvedValue(quotaFixture);
-	mockedApi.getSourcesSummary.mockResolvedValue({
-		urls: { total: 1, indexed: 1, pending: 0, total_size_kb: 1 },
-		files: { total: 1, ready: 1, processing: 0, total_size_kb: 1 },
-		has_pending: false,
-	});
 	mockedApi.listKbUrls.mockResolvedValue({
 		urls: [urlFixture],
 		total: 1,

@@ -7,7 +7,7 @@ import pytest
 @pytest.mark.parametrize(
     ("method", "path", "json_body"),
     [
-        ("get", "/api/v1/sources:summary", None),
+        ("get", "/api/v1/knowledge-bases", None),
     ],
 )
 async def test_management_endpoints_require_auth(

@@ -15,8 +15,8 @@ Also pinned here, because they are the same transcript surface:
 import pytest
 from sqlalchemy import select
 
-import database
-from models import ChatMessage, ChatSession
+import app.core.database as database
+from app.modules.chat.models import ChatMessage, ChatSession
 
 VISITOR = "visitor-end"
 
@@ -230,7 +230,7 @@ async def test_form_action_tracks_prechat_mode():
     collect one, and the switch for that is `prechat_mode` — `off` means no form
     is ever shown, `optional` / `required` mean one is.
     """
-    from services.procedure_service import (
+    from app.modules.agents.procedure_service import (
         FORM_CONFIG_ATTRS,
         available_channel_actions,
     )

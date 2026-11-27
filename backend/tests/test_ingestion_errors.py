@@ -22,8 +22,8 @@ import pytest
 import httpx
 from sqlalchemy import select
 
-import database
-from models import KbDocument
+import app.core.database as database
+from app.modules.knowledge.models import KbDocument
 
 #: The cause the UI must show is provider-shaped like
 #: ``401 Unauthorized from <base_url>/embeddings``. The concrete host is whatever
@@ -40,8 +40,8 @@ GENERIC_FALLBACKS = (
 @pytest.fixture(autouse=True)
 def failing_embedding_provider(monkeypatch):
     """Make the embedding call answer a real 401, exactly like a bad key."""
-    import services.document_parser as document_parser_module
-    from services.document_parser import DocumentParser
+    import app.integrations.embeddings.document_parser as document_parser_module
+    from app.integrations.embeddings.document_parser import DocumentParser
 
     async def fake_embed_texts(self, texts, model, base_url, api_key=None, **kwargs):
         request = httpx.Request("POST", (base_url or "https://api.openai.com/v1") + "/embeddings")
@@ -70,7 +70,7 @@ def failing_embedding_provider(monkeypatch):
 
 async def _run_real_ingest(kb_id: str, workspace_id: int, filename: str) -> str:
     """Drive the production ingest path and return the doc id it failed on."""
-    from services.kb_document_processor import KbDocumentProcessor
+    from app.modules.knowledge.document_processor import KbDocumentProcessor
 
     processor = KbDocumentProcessor()
     async with database.AsyncSessionLocal() as session:
@@ -102,7 +102,7 @@ async def test_failed_row_payload_carries_the_upstream_401(
 ):
     """The list payload's `error_detail` is the provider's words, verbatim."""
     async with database.AsyncSessionLocal() as session:
-        from models import KnowledgeBase
+        from app.modules.knowledge.models import KnowledgeBase
 
         kb = await session.get(KnowledgeBase, bound_kb_id)
         workspace_id = int(kb.workspace_id)

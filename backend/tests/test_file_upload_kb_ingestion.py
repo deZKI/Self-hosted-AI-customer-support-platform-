@@ -10,8 +10,9 @@ from io import BytesIO
 import pytest
 from sqlalchemy import select
 
-import database
-from models import Agent, KbDocument
+import app.core.database as database
+from app.modules.agents.models import Agent
+from app.modules.knowledge.models import KbDocument
 
 pytestmark = pytest.mark.asyncio
 
@@ -46,7 +47,7 @@ class TestFileUploadKbIngestion:
         }
 
         response = await client.post(
-            f"/api/v1/files:upload?agent_id={default_agent_id}", files=files
+            f"/api/v1/knowledge-bases/{bound_kb_id}/files:upload", files=files
         )
 
         assert response.status_code == 200, f"Upload failed: {response.text}"
@@ -68,19 +69,20 @@ class TestFileUploadKbIngestion:
         documents = await _uploads_for(bound_kb_id)
         assert len(documents) == 1
         assert documents[0].filename == "test_document.txt"
-        # Provenance is recorded: the upload knows which agent produced it.
-        assert documents[0].source_agent_id == default_agent_id
+        assert documents[0].kb_id == bound_kb_id
+        # The upload route is knowledge-base scoped, so it does not invent an agent.
+        assert documents[0].source_agent_id is None
 
     async def test_upload_files_enforces_file_count_limit(
         self, client, default_agent_id
-    ):
+    , bound_kb_id):
         files = [
             ("files", (f"file{i}.txt", BytesIO(b"content"), "text/plain"))
             for i in range(6)
         ]
 
         response = await client.post(
-            f"/api/v1/files:upload?agent_id={default_agent_id}", files=files
+            f"/api/v1/knowledge-bases/{bound_kb_id}/files:upload", files=files
         )
 
         assert response.status_code == 400
@@ -99,7 +101,7 @@ class TestFileUploadKbIngestion:
         }
 
         response = await client.post(
-            f"/api/v1/files:upload?agent_id={default_agent_id}", files=files
+            f"/api/v1/knowledge-bases/{bound_kb_id}/files:upload", files=files
         )
 
         assert response.status_code == 200
@@ -108,18 +110,15 @@ class TestFileUploadKbIngestion:
         assert len(data["errors"]) == 1
         assert await _uploads_for(bound_kb_id) == []
 
-    async def test_upload_without_bound_kb_is_409_and_creates_nothing(
-        self, client
-    ):
-        """No implicit KB creation: binding is an explicit super_admin action."""
-        from models import Workspace
+    async def test_upload_to_a_missing_kb_is_404_and_binds_nothing(self, client):
+        """Upload addresses a knowledge base. A missing id does not create or bind one."""
+        from app.modules.workspaces.models import Workspace
 
         async with database.AsyncSessionLocal() as session:
             workspace = (
                 await session.execute(select(Workspace).limit(1))
             ).scalar_one_or_none()
             assert workspace is not None
-
             agent = Agent(
                 workspace_id=workspace.id,
                 name="Test Agent No KB",
@@ -135,27 +134,23 @@ class TestFileUploadKbIngestion:
             "files": ("test.txt", BytesIO(b"Content for auto-KB creation test."), "text/plain")
         }
         response = await client.post(
-            f"/api/v1/files:upload?agent_id={agent_id}", files=files
+            "/api/v1/knowledge-bases/kb-does-not-exist/files:upload", files=files
         )
 
-        assert response.status_code == 409
-        detail = response.json()["detail"].lower()
-        assert "knowledge base" in detail
-        assert "bind" in detail
-
+        assert response.status_code == 404
         async with database.AsyncSessionLocal() as session:
             updated_agent = await session.get(Agent, agent_id)
-            assert updated_agent.kb_id is None, "Upload must not bind a KB on its own"
+            assert updated_agent.kb_id is None
 
     async def test_upload_files_returns_kb_document_status(
         self, client, default_agent_id
-    ):
+    , bound_kb_id):
         files = {
             "files": ("status_test.pdf", BytesIO(b"Status test content."), "application/pdf")
         }
 
         response = await client.post(
-            f"/api/v1/files:upload?agent_id={default_agent_id}", files=files
+            f"/api/v1/knowledge-bases/{bound_kb_id}/files:upload", files=files
         )
 
         assert response.status_code == 200
@@ -168,7 +163,7 @@ class TestFileUploadKbIngestion:
 
     async def test_file_list_exposes_localized_processing_error_details(
         self, client, default_agent_id
-    ):
+    , bound_kb_id):
         files = {
             "files": (
                 "error_prop_test.txt",
@@ -177,7 +172,7 @@ class TestFileUploadKbIngestion:
             )
         }
         response = await client.post(
-            f"/api/v1/files:upload?agent_id={default_agent_id}", files=files
+            f"/api/v1/knowledge-bases/{bound_kb_id}/files:upload", files=files
         )
         assert response.status_code == 200
         file_id = response.json()["files"][0]["id"]
@@ -205,7 +200,7 @@ class TestFileUploadKbIngestion:
             ("zh-CN", ["文件", "文档"]),
         ]:
             response = await client.get(
-                f"/api/v1/files:list?agent_id={default_agent_id}&locale={locale}"
+                f"/api/v1/knowledge-bases/{bound_kb_id}/files:list?locale={locale}"
             )
             assert response.status_code == 200
             data = response.json()
@@ -224,12 +219,12 @@ class TestFileUploadKbIngestion:
 
     async def test_file_list_shows_explicit_processing_state(
         self, client, default_agent_id
-    ):
+    , bound_kb_id):
         files = {
             "files": ("state_test.txt", BytesIO(b"Test content for state tracking"), "text/plain")
         }
         response = await client.post(
-            f"/api/v1/files:upload?agent_id={default_agent_id}", files=files
+            f"/api/v1/knowledge-bases/{bound_kb_id}/files:upload", files=files
         )
         assert response.status_code == 200
         file_id = response.json()["files"][0]["id"]
@@ -239,7 +234,7 @@ class TestFileUploadKbIngestion:
             doc.status = "processing"
             await session.commit()
 
-        response = await client.get(f"/api/v1/files:list?agent_id={default_agent_id}")
+        response = await client.get(f"/api/v1/knowledge-bases/{bound_kb_id}/files:list")
         assert response.status_code == 200
         data = response.json()
 
@@ -255,10 +250,10 @@ class TestFileUploadKbIngestion:
             "files": ("scoped.txt", BytesIO(b"Scoped content"), "text/plain")
         }
         await client.post(
-            f"/api/v1/files:upload?agent_id={default_agent_id}", files=files
+            f"/api/v1/knowledge-bases/{bound_kb_id}/files:upload", files=files
         )
 
-        listed = await client.get(f"/api/v1/files:list?agent_id={default_agent_id}")
+        listed = await client.get(f"/api/v1/knowledge-bases/{bound_kb_id}/files:list")
         assert listed.status_code == 200
         names = {f["filename"] for f in listed.json()["files"]}
         assert "scoped.txt" in names

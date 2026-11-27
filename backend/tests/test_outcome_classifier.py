@@ -27,10 +27,11 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from sqlalchemy import select, update
 
-import database
-from models import Agent, ChatMessage, ChatSession
+import app.core.database as database
+from app.modules.agents.models import Agent
+from app.modules.chat.models import ChatMessage, ChatSession
 from tests.qa_fakes import fake_qa_index  # noqa: F401 — re-exported as a fixture
-from services.outcome_classifier import (
+from app.modules.chat.outcome_classifier import (
     CLASSIFIABLE_STATUSES,
     CLASSIFY_QUIET_MINUTES,
     DEFAULT_CLASSIFIER,
@@ -87,10 +88,10 @@ async def _session_row(session_db_id: str) -> ChatSession:
 
 def _scheduler(monkeypatch):
     """The real scheduler class, pointed at this test's database."""
-    from services.scheduler import OutcomeClassifierScheduler
+    from app.modules.knowledge.scheduler import OutcomeClassifierScheduler
 
     monkeypatch.setattr(
-        "services.scheduler.AsyncSessionLocal", database.AsyncSessionLocal
+        "app.modules.knowledge.scheduler.AsyncSessionLocal", database.AsyncSessionLocal
     )
     return OutcomeClassifierScheduler()
 
@@ -392,7 +393,7 @@ async def test_classifier_failure_never_affects_live_chat(
 
 async def _install_llm_and_chunks(monkeypatch, install_llm, install_chunks) -> None:
     """A real provider reply (`test_answer_quality`'s own fakes)."""
-    from services.answer_quality import DEFAULT_RESTRICTED_REPLY
+    from app.modules.chat.answer_quality import DEFAULT_RESTRICTED_REPLY
 
     text = "收货后 30 天。"
     assert text != DEFAULT_RESTRICTED_REPLY
@@ -469,7 +470,7 @@ async def test_a_keyless_install_skips_a_model_backed_classifier_and_logs_once(
     model_classifier.requires_provider = True
     assert requires_provider(model_classifier) is True
 
-    caplog.set_level(logging.INFO, logger="services.scheduler")
+    caplog.set_level(logging.INFO, logger="app.modules.knowledge.scheduler")
     first = await tick.classify_pending_sessions(classifier=model_classifier)
     second = await tick.classify_pending_sessions(classifier=model_classifier)
 
@@ -480,7 +481,7 @@ async def test_a_keyless_install_skips_a_model_backed_classifier_and_logs_once(
     skip_lines = [
         record
         for record in caplog.records
-        if record.name == "services.scheduler"
+        if record.name == "app.modules.knowledge.scheduler"
         and "Outcome classification skipped" in record.getMessage()
     ]
     assert len(skip_lines) == 1, "the reason is logged once, not every tick"
@@ -550,7 +551,7 @@ async def test_escalation_still_beats_a_visitor_close():
 
 def test_snapshot_from_rows_plumbs_closed_by():
     """The row's `closed_by` reaches the snapshot, so the classifier can see it."""
-    from services.outcome_classifier import snapshot_from_rows
+    from app.modules.chat.outcome_classifier import snapshot_from_rows
 
     row = ChatSession(
         id="sess_db",
@@ -569,7 +570,7 @@ def test_snapshot_from_rows_plumbs_closed_by():
 @pytest.mark.asyncio
 async def test_a_tick_classifies_a_visitor_closed_session_as_resolved(default_agent_id):
     """End to end: the scheduler writes `resolved` on a visitor-ended session."""
-    from services.outcome_classifier import snapshot_from_rows
+    from app.modules.chat.outcome_classifier import snapshot_from_rows
 
     session_db_id = await _insert_session(
         default_agent_id, "sess_visitor_ended", status="closed", closed_by="visitor"

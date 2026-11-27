@@ -14,14 +14,15 @@ from unittest.mock import patch, AsyncMock
 import pytest
 from sqlalchemy import select
 
-import database
-from models import Agent, KnowledgeBase, KbDocument, URLSource, Tenant
+import app.core.database as database
+from app.modules.agents.models import Agent
+from app.modules.knowledge.models import KnowledgeBase, KbDocument, URLSource
 
 
 @pytest.mark.asyncio
 async def test_url_list_exposes_indexing_error_when_fetch_succeeds_but_processing_fails(
     client, default_agent_id
-):
+, bound_kb_id):
     """URL fetch success + KB processing failure should expose error_message to API.
     
     Current gap: URLSource.last_error exists but is only set on fetch failure.
@@ -31,7 +32,7 @@ async def test_url_list_exposes_indexing_error_when_fetch_succeeds_but_processin
     Expected: URL list response should include indexing_error or similar field
     when is_indexed=False but status='success'.
     """
-    from models import URLSource
+    from app.modules.knowledge.models import URLSource
     import uuid
 
     async with database.AsyncSessionLocal() as session:
@@ -44,7 +45,7 @@ async def test_url_list_exposes_indexing_error_when_fetch_succeeds_but_processin
             new_kb_id = str(uuid.uuid4())
             kb = KnowledgeBase(
                 id=new_kb_id,
-                tenant_id=agent.workspace_id,
+                workspace_id=agent.workspace_id,
                 name=f"Agent {default_agent_id} KB",
                 embedding_model="BAAI/bge-m3",
                 qdrant_collection=f"kb_{new_kb_id}",
@@ -53,7 +54,6 @@ async def test_url_list_exposes_indexing_error_when_fetch_succeeds_but_processin
             await session.flush()
             agent.kb_id = kb.id
         kb_id = agent.kb_id
-        tenant_id = str(agent.workspace_id)
 
         # Create URL source: fetch succeeded but not indexed
         url_source = URLSource(
@@ -73,7 +73,6 @@ async def test_url_list_exposes_indexing_error_when_fetch_succeeds_but_processin
         doc = KbDocument(
             id=str(uuid.uuid4()),
             kb_id=kb_id,
-            tenant_id=None,
             filename="url_content.txt",
             file_size=100,
             status="error",
@@ -83,7 +82,7 @@ async def test_url_list_exposes_indexing_error_when_fetch_succeeds_but_processin
         await session.commit()
 
     # Fetch URL list via API
-    response = await client.get(f"/api/v1/urls:list?agent_id={default_agent_id}")
+    response = await client.get(f"/api/v1/knowledge-bases/{bound_kb_id}/urls:list")
     assert response.status_code == 200
     data = response.json()
 
@@ -116,7 +115,7 @@ async def test_url_list_exposes_indexing_error_when_fetch_succeeds_but_processin
 @pytest.mark.asyncio
 async def test_url_list_shows_indexing_status_distinct_from_fetch_status(
     client, default_agent_id
-):
+, bound_kb_id):
     """URL list should distinguish fetch status from indexing status.
     
     Current gap: URLSource has status (pending/fetching/success/failed) and 
@@ -135,19 +134,7 @@ async def test_url_list_shows_indexing_status_distinct_from_fetch_status(
             select(Agent).where(Agent.id == default_agent_id)
         )
         agent = result.scalar_one()
-        if not agent.kb_id:
-            new_kb_id = str(uuid.uuid4())
-            kb = KnowledgeBase(
-                id=new_kb_id,
-                tenant_id=agent.workspace_id,
-                name="Test KB",
-                embedding_model="BAAI/bge-m3",
-                qdrant_collection=f"kb_{new_kb_id}",
-            )
-            session.add(kb)
-            await session.flush()
-            agent.kb_id = kb.id
-            await session.commit()
+        assert agent.kb_id, "the default test agent is bound to a knowledge base"
 
         # Create URL: fetch success, is_indexed=False (processing in progress)
         url_source = URLSource(
@@ -162,7 +149,7 @@ async def test_url_list_shows_indexing_status_distinct_from_fetch_status(
         session.add(url_source)
         await session.commit()
 
-    response = await client.get(f"/api/v1/urls:list?agent_id={default_agent_id}")
+    response = await client.get(f"/api/v1/knowledge-bases/{bound_kb_id}/urls:list")
     assert response.status_code == 200
     data = response.json()
 
@@ -189,34 +176,16 @@ async def test_url_list_shows_indexing_status_distinct_from_fetch_status(
 @pytest.mark.asyncio
 async def test_file_list_exposes_localized_safe_processing_error_message(
     client, default_agent_id
-):
+, bound_kb_id):
     """File list should expose a localized safe error for failed processing."""
     from io import BytesIO
-
-    async with database.AsyncSessionLocal() as session:
-        result = await session.execute(
-            select(Agent).where(Agent.id == default_agent_id)
-        )
-        agent = result.scalar_one()
-        if not agent.kb_id:
-            from services.kb_service import KbService
-            kb_svc = KbService(session=session)
-            tenant = Tenant(name="test_tenant", slug="test_tenant")
-            session.add(tenant)
-            await session.flush()
-            kb = await kb_svc.create_knowledge_base(
-                tenant_id=str(tenant.id),
-                name="Test KB",
-            )
-            agent.kb_id = kb.id
-            await session.commit()
 
     # Upload a file
     test_content = b"Test content for file processing error test"
     files = {"files": ("error_test.txt", BytesIO(test_content), "text/plain")}
 
     response = await client.post(
-        f"/api/v1/files:upload?agent_id={default_agent_id}",
+        f"/api/v1/knowledge-bases/{bound_kb_id}/files:upload",
         files=files,
     )
     assert response.status_code == 200
@@ -241,7 +210,7 @@ async def test_file_list_exposes_localized_safe_processing_error_message(
 
     # Get file list
     response = await client.get(
-        f"/api/v1/files:list?agent_id={default_agent_id}&locale=en-US"
+        f"/api/v1/knowledge-bases/{bound_kb_id}/files:list?locale=en-US"
     )
     assert response.status_code == 200
     data = response.json()
@@ -258,7 +227,7 @@ async def test_file_list_exposes_localized_safe_processing_error_message(
 
 
 @pytest.mark.asyncio
-async def test_file_list_shows_processing_status(client, default_agent_id):
+async def test_file_list_shows_processing_status(client, default_agent_id, bound_kb_id):
     """File list should show explicit processing status (pending/processing/ready/error).
     
     Current gap: FileItem.status has values like 'uploading', 'processing', 'ready', 
@@ -273,30 +242,12 @@ async def test_file_list_shows_processing_status(client, default_agent_id):
     import uuid
     from io import BytesIO
 
-    async with database.AsyncSessionLocal() as session:
-        result = await session.execute(
-            select(Agent).where(Agent.id == default_agent_id)
-        )
-        agent = result.scalar_one()
-        if not agent.kb_id:
-            from services.kb_service import KbService
-            kb_svc = KbService(session=session)
-            tenant = Tenant(name="test_tenant2", slug="test_tenant2")
-            session.add(tenant)
-            await session.flush()
-            kb = await kb_svc.create_knowledge_base(
-                tenant_id=str(tenant.id),
-                name="Test KB 2",
-            )
-            agent.kb_id = kb.id
-            await session.commit()
-
     # Upload a file
     test_content = b"Test content for processing status test"
     files = {"files": ("processing_test.txt", BytesIO(test_content), "text/plain")}
 
     response = await client.post(
-        f"/api/v1/files:upload?agent_id={default_agent_id}",
+        f"/api/v1/knowledge-bases/{bound_kb_id}/files:upload",
         files=files,
     )
     assert response.status_code == 200
@@ -314,7 +265,7 @@ async def test_file_list_shows_processing_status(client, default_agent_id):
             await session.commit()
 
     # Get file list
-    response = await client.get(f"/api/v1/files:list?agent_id={default_agent_id}")
+    response = await client.get(f"/api/v1/knowledge-bases/{bound_kb_id}/files:list")
     assert response.status_code == 200
     data = response.json()
 
@@ -332,7 +283,7 @@ async def test_file_list_shows_processing_status(client, default_agent_id):
 
 
 @pytest.mark.asyncio
-async def test_url_response_includes_last_error_for_fetch_failures(client, default_agent_id):
+async def test_url_response_includes_last_error_for_fetch_failures(client, default_agent_id, bound_kb_id):
     """URL list should expose last_error when fetch failed.
     
     This tests current behavior - URLSource.last_error should already be exposed.
@@ -357,7 +308,7 @@ async def test_url_response_includes_last_error_for_fetch_failures(client, defau
         session.add(url_source)
         await session.commit()
 
-    response = await client.get(f"/api/v1/urls:list?agent_id={default_agent_id}")
+    response = await client.get(f"/api/v1/knowledge-bases/{bound_kb_id}/urls:list")
     assert response.status_code == 200
     data = response.json()
 

@@ -12,7 +12,7 @@
 
 import pytest
 
-from services.llm_service import (
+from app.integrations.llm.service import (
     GOOGLE_OPENAI_BASE_URL,
     BaseLLMService,
     MockLLMService,
@@ -217,7 +217,7 @@ def test_explicit_mock_still_returns_mock_service():
 
 def test_every_provider_the_database_can_store_has_its_own_branch():
     """models.Agent.provider_type 的枚举值都不能意外落到 api.openai.com。"""
-    from models import Agent
+    from app.modules.agents.models import Agent
 
     stored_providers = Agent.provider_type.type.enums
     openai_compatible_keys = {"openai", "openai_native"}

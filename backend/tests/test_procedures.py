@@ -9,8 +9,9 @@ execution, no stray step 1.
 import pytest
 from sqlalchemy import select, update
 
-import database
-from models import ChatSession, Procedure
+import app.core.database as database
+from app.modules.chat.models import ChatSession
+from app.modules.agents.models import Procedure
 from tests.qa_fakes import fake_qa_index, make_http_request
 
 TWO_STEPS = [
@@ -20,8 +21,8 @@ TWO_STEPS = [
 
 async def _call_chat(agent_id: str, session_public_id: str, message: str):
     """Run `prepare_chat_request` for an existing session and return the result."""
-    from api.v1.endpoints import prepare_chat_request
-    from api.v1.schemas import ChatRequest
+    from app.modules.chat.router import prepare_chat_request
+    from app.api.schemas import ChatRequest
 
     request = ChatRequest(
         agent_id=agent_id,
@@ -101,7 +102,7 @@ async def test_procedure_with_unavailable_action_is_never_injected(
     assert created.status_code == 201, created.text
 
     session_public_id = "sess_procedure_unavailable"
-    with caplog.at_level("INFO", logger="services.procedure_service"):
+    with caplog.at_level("INFO", logger="app.modules.agents.procedure_service"):
         result = await _call_chat(default_agent_id, session_public_id, "帮我处理一下。")
 
     content = _system(result)

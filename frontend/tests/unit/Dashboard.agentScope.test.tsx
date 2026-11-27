@@ -29,7 +29,7 @@ vi.mock("../../src/services/api", () => ({
 	api: {
 		getAgent: vi.fn(),
 		getQuota: vi.fn(),
-		getSourcesSummary: vi.fn(),
+		getKbSourcesSummary: vi.fn(),
 		// #42's unanswered tile reads the triage queue's own total.
 		getUnanswered: vi.fn(async () => ({ items: [], total: 0 })),
 	},
@@ -63,9 +63,9 @@ beforeEach(() => {
 		used_messages_today: 0,
 		max_messages_per_day: 100,
 	} as any);
-	mockedApi.getSourcesSummary.mockResolvedValue({
-		urls: { total: 0, indexed: 0, pending: 0 },
-		files: { total: 0, ready: 0, processing: 0 },
+	mockedApi.getKbSourcesSummary.mockResolvedValue({
+		urls: { total: 0, indexed: 0, pending: 0, total_size_kb: 0 },
+		files: { total: 0, ready: 0, processing: 0, total_size_kb: 0 },
 		has_pending: false,
 	} as any);
 });

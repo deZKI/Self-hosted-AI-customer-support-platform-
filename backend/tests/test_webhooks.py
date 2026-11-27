@@ -31,11 +31,13 @@ import httpx
 import pytest
 from sqlalchemy import select
 
-import database
-from core.encryption import decrypt_api_key, encrypt_api_key
-from models import Agent, ChatSession, WebhookDelivery
-from services import webhook_service
-from services.webhook_service import (
+import app.core.database as database
+from app.core.encryption import decrypt_api_key, encrypt_api_key
+from app.modules.agents.models import Agent
+from app.modules.chat.models import ChatSession
+from app.modules.webhooks.models import WebhookDelivery
+from app.modules.webhooks import service as webhook_service
+from app.modules.webhooks.service import (
     SIGNATURE_HEADER,
     WEBHOOK_MAX_ATTEMPTS,
     WEBHOOK_TIMEOUT_SECONDS,
@@ -91,8 +93,8 @@ def no_inline_http(monkeypatch):
     Those two seams are faked so that *any* request reaching ``httpx`` is, by
     construction, a webhook — which makes the assertion unambiguous.
     """
-    from services.document_parser import DocumentParser
-    from services.qdrant_service import QdrantKbService
+    from app.integrations.embeddings.document_parser import DocumentParser
+    from app.integrations.qdrant.service import QdrantKbService
 
     async def fake_embed_texts(self, texts, model, base_url, api_key=None, **kwargs):
         return [[0.01] * 8 for _ in texts]
@@ -444,9 +446,9 @@ async def test_document_indexed_is_queued_by_the_real_processor(
     assertion is on the `webhook_deliveries` row it left behind — so "the event is
     emitted when the index is" is a property of the shipped code, not of a helper.
     """
-    from services.document_parser import DocumentParser
-    from services.kb_document_processor import KbDocumentProcessor
-    from services.qdrant_service import QdrantKbService
+    from app.integrations.embeddings.document_parser import DocumentParser
+    from app.modules.knowledge.document_processor import KbDocumentProcessor
+    from app.integrations.qdrant.service import QdrantKbService
 
     await _agent_with_webhook(default_agent_id)
 
@@ -468,7 +470,7 @@ async def test_document_indexed_is_queued_by_the_real_processor(
     )
 
     async with database.AsyncSessionLocal() as session:
-        from models import KnowledgeBase
+        from app.modules.knowledge.models import KnowledgeBase
 
         kb = await session.get(KnowledgeBase, bound_kb_id)
         workspace_id = int(kb.workspace_id)
@@ -521,7 +523,7 @@ async def test_document_indexed_is_queued_by_the_real_processor(
 @pytest.mark.asyncio
 async def test_lead_created_uses_the_same_queue(default_agent_id):
     """`lead.created` (C5) is queued like every other event, never posted."""
-    from models import Lead
+    from app.modules.leads.models import Lead
 
     agent = await _agent_with_webhook(default_agent_id)
     async with database.AsyncSessionLocal() as session:
@@ -556,7 +558,7 @@ async def test_handoff_requested_is_queued_by_the_visitor_escalation(
     public_client, default_agent_id, no_inline_http
 ):
     """`handoff.requested` is an INSERT in the escalation transaction itself."""
-    from models import ChatSession
+    from app.modules.chat.models import ChatSession
 
     await _agent_with_webhook(default_agent_id)
 

@@ -13,7 +13,7 @@ import math
 import pytest
 from starlette.requests import Request
 
-from services import qdrant_service
+from app.integrations.qdrant import service as qdrant_service
 
 def make_http_request(path: str = "/api/v1/chat/stream") -> Request:
     """A minimal real Starlette request (no MagicMock header surprises)."""
@@ -130,7 +130,7 @@ class RecordingEmbeddings:
         return len(self.calls)
 
     def install(self, monkeypatch) -> "RecordingEmbeddings":
-        monkeypatch.setattr("services.qa_service.embed_qa_texts", self)
+        monkeypatch.setattr("app.modules.knowledge.qa.embed_qa_texts", self)
         return self
 
 @pytest.fixture

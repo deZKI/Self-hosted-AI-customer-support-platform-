@@ -14,10 +14,10 @@ pre-existing auth tests and is deliberately not touched here.
 import pytest
 from sqlalchemy import select
 
-import database
-from api.endpoints import auth as auth_module
-from models import AdminUser
-from services.auth_service import AuthService
+import app.core.database as database
+from app.modules.auth import router as auth_module
+from app.modules.users.models import AdminUser
+from app.modules.auth.service import AuthService
 
 EXISTING_PASSWORD = "testpassword123"  # conftest's test admin
 NEW_PASSWORD = "brandnew-password-456"
@@ -31,7 +31,7 @@ def _no_login_rate_limit_between_tests(monkeypatch):
     and turn an unrelated later test's 401 into a 429. The limiter's own behaviour
     is covered elsewhere; here it only needs to not interfere.
     """
-    from config import settings as cfg
+    from app.core.config import settings as cfg
 
     monkeypatch.setattr(cfg, "login_rate_limit_max_attempts", 10_000)
     auth_module._login_attempt_history.clear()

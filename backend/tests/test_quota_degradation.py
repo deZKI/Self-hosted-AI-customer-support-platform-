@@ -16,8 +16,9 @@ wall is gone AND that the guards still stand.
 import pytest
 from sqlalchemy import select
 
-import database
-from models import Agent, WorkspaceQuota
+import app.core.database as database
+from app.modules.agents.models import Agent
+from app.modules.workspaces.models import WorkspaceQuota
 
 # A distinct marker so "the model answered" is provable.
 MOCK_REPLY_PIECE = None  # set lazily; the MockLLMService speaks for itself.
@@ -26,7 +27,7 @@ MOCK_REPLY_PIECE = None  # set lazily; the MockLLMService speaks for itself.
 
 def test_workspace_quota_has_no_message_columns():
     """The three daily-message columns are gone from the model."""
-    from models import WorkspaceQuota as Q
+    from app.modules.workspaces.models import WorkspaceQuota as Q
 
     columns = {c.name for c in Q.__table__.columns}
     for retired in (
@@ -52,12 +53,12 @@ def test_the_quota_service_module_is_deleted():
     import importlib.util
     import pathlib
 
-    module_path = pathlib.Path(__file__).resolve().parents[1] / "services" / "quota.py"
-    assert not module_path.exists(), "services/quota.py must be deleted"
+    backend = pathlib.Path(__file__).resolve().parents[1]
+    assert not (backend / "services" / "quota.py").exists(), "services/quota.py must be deleted"
+    assert not (backend / "services").exists(), "legacy services/ package must be removed"
 
-    spec = importlib.util.find_spec("services.quota")
-    # A deleted module is not importable; find_spec returning None is the proof.
-    assert spec is None, "services.quota must not be importable"
+    # Parent package gone → the deleted counter module is not importable.
+    assert importlib.util.find_spec("services") is None
 
 
 # ------------------------------------------------------------------ the wire
@@ -99,10 +100,10 @@ async def test_no_code_path_answers_429_for_a_message_count(
     The mock provider is fast, so this also exercises the old concurrency
     serialization (`check_quota` held a row lock) that no longer runs at all.
     """
-    from services.llm_service import MockLLMService
+    from app.integrations.llm.service import MockLLMService
 
     monkeypatch.setattr(
-        "api.v1.endpoints.get_llm_service",
+        "app.modules.chat.router.get_llm_service",
         lambda **kwargs: MockLLMService(model=kwargs.get("model") or "mock-model"),
     )
 
@@ -128,7 +129,7 @@ async def test_more_than_1500_messages_in_a_day_keeps_answering(
     The counter does not exist any more, so "more than 1500" is expressed as:
     the DB cannot even hold the number, and the turn still answers.
     """
-    from services.llm_service import MockLLMService
+    from app.integrations.llm.service import MockLLMService
 
     async with database.AsyncSessionLocal() as session:
         columns = {
@@ -141,7 +142,7 @@ async def test_more_than_1500_messages_in_a_day_keeps_answering(
         assert row is not None
 
     monkeypatch.setattr(
-        "api.v1.endpoints.get_llm_service",
+        "app.modules.chat.router.get_llm_service",
         lambda **kwargs: MockLLMService(model=kwargs.get("model") or "mock-model"),
     )
     response = await public_client.post(
@@ -160,7 +161,7 @@ async def test_more_than_1500_messages_in_a_day_keeps_answering(
 async def test_the_agent_limit_still_enforces(client, default_agent_id, monkeypatch):
     """`max_agents` is a storage guard, not billing — it still rejects."""
     async with database.AsyncSessionLocal() as session:
-        from models import Workspace
+        from app.modules.workspaces.models import Workspace
 
         workspace_id = await session.scalar(select(Workspace.id).limit(1))
         quota = await session.scalar(
@@ -182,9 +183,9 @@ async def test_the_agent_limit_still_enforces(client, default_agent_id, monkeypa
 @pytest.mark.asyncio
 async def test_the_qa_item_limit_still_enforces(bound_kb_id):
     """`max_qa_items` still reads its quota row: a cap of 0 means "reached"."""
-    from services.qa_service import QaService
+    from app.modules.knowledge.qa import QaService
 
-    from models import KnowledgeBase
+    from app.modules.knowledge.models import KnowledgeBase
 
     async with database.AsyncSessionLocal() as session:
         kb = await session.get(KnowledgeBase, bound_kb_id)

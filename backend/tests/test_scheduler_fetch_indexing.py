@@ -17,8 +17,8 @@ from datetime import datetime, timezone
 import pytest
 from sqlalchemy import select
 
-import database
-from models import KbDocument, URLSource
+import app.core.database as database
+from app.modules.knowledge.models import KbDocument, URLSource
 
 #: Enough readable text for the KB pipeline to parse and produce a chunk.
 HERMETIC_PAGE_CONTENT = (
@@ -36,11 +36,11 @@ HERMETIC_EMBEDDING = [0.01] * 8
 @pytest.fixture(autouse=True)
 def hermetic_ingest_seams(monkeypatch):
     """Fake every outer-world seam the real ingest path would touch."""
-    import services.scrapling_client as scrapling_client_module
-    import services.url_safety as url_safety_module
-    from services.document_parser import DocumentParser
-    from services.qdrant_service import QdrantKbService
-    from services.scrapling_client import ScraplingClient
+    import app.integrations.crawler.scrapling_client as scrapling_client_module
+    import app.integrations.crawler.url_safety as url_safety_module
+    from app.integrations.embeddings.document_parser import DocumentParser
+    from app.integrations.qdrant.service import QdrantKbService
+    from app.integrations.crawler.scrapling_client import ScraplingClient
 
     async def fake_fetch(self, url, *args, **kwargs):
         return {
@@ -89,7 +89,7 @@ def hermetic_ingest_seams(monkeypatch):
 
 async def _release_all_locks(kb_id: str) -> None:
     """Release every task still registered for ``kb_id`` (module-global state)."""
-    from services.task_lock import task_lock
+    from app.integrations.redis.task_lock import task_lock
 
     for task_id in list(task_lock.get_active_tasks(kb_id).keys()):
         await task_lock.release_task(kb_id, task_id)
@@ -116,11 +116,11 @@ async def test_catch_all_dispatches_one_job_per_kb(
     bound_kb_id, unbound_kb_id, monkeypatch
 ):
     """Rows are grouped by KB: one refetch job per KB, never one job per row."""
-    from services.scheduler import URLFetchScheduler
-    from services.task_lock import task_lock
+    from app.modules.knowledge.scheduler import URLFetchScheduler
+    from app.integrations.redis.task_lock import task_lock
 
     monkeypatch.setattr(
-        "services.scheduler.AsyncSessionLocal", database.AsyncSessionLocal
+        "app.modules.knowledge.scheduler.AsyncSessionLocal", database.AsyncSessionLocal
     )
 
     async def _acquired(agent_id, task_type, task_id):
@@ -141,7 +141,7 @@ async def test_catch_all_dispatches_one_job_per_kb(
     async def _record(**kwargs):
         calls.append(kwargs)
 
-    monkeypatch.setattr("services.scheduler.process_url_refetch", _record)
+    monkeypatch.setattr("app.modules.knowledge.scheduler.process_url_refetch", _record)
 
     scheduler = URLFetchScheduler()
     async with database.AsyncSessionLocal() as db:
@@ -169,15 +169,15 @@ async def test_scheduler_catch_all_indexes_url_document(
     so ``process_url_refetch`` really runs (create doc, parse, chunk, embed,
     upsert, mark ``is_indexed``).
     """
-    from services.scheduler import URLFetchScheduler
+    from app.modules.knowledge.scheduler import URLFetchScheduler
 
     # `services.scheduler` binds the sessionmaker at import time.
     monkeypatch.setattr(
-        "services.scheduler.AsyncSessionLocal", database.AsyncSessionLocal
+        "app.modules.knowledge.scheduler.AsyncSessionLocal", database.AsyncSessionLocal
     )
 
     async with database.AsyncSessionLocal() as session:
-        from models import Agent
+        from app.modules.agents.models import Agent
 
         agent = await session.get(Agent, default_agent_id)
         assert agent.enable_auto_fetch is False, "fixture agent must not auto-fetch"
@@ -214,7 +214,7 @@ async def test_scheduler_catch_all_indexes_url_document(
             "is_indexed must be True once the document reached ready"
         )
 
-        from api.v1.kb_endpoints import build_kb_sources_summary
+        from app.modules.knowledge.router import build_kb_sources_summary
 
         summary = await build_kb_sources_summary(session, bound_kb_id)
         assert summary.urls.total >= 1, summary
@@ -223,11 +223,11 @@ async def test_scheduler_catch_all_indexes_url_document(
 @pytest.mark.asyncio
 async def test_scheduler_skips_when_lock_is_held(bound_kb_id, monkeypatch):
     """A held lock means "skip this cycle": no raise, no row touched."""
-    from services.scheduler import URLFetchScheduler
-    from services.task_lock import task_lock
+    from app.modules.knowledge.scheduler import URLFetchScheduler
+    from app.integrations.redis.task_lock import task_lock
 
     monkeypatch.setattr(
-        "services.scheduler.AsyncSessionLocal", database.AsyncSessionLocal
+        "app.modules.knowledge.scheduler.AsyncSessionLocal", database.AsyncSessionLocal
     )
 
     async def _denied(agent_id, task_type, task_id):
@@ -241,7 +241,7 @@ async def test_scheduler_skips_when_lock_is_held(bound_kb_id, monkeypatch):
         calls.append(kwargs)
 
     monkeypatch.setattr(task_lock, "acquire_task", _denied)
-    monkeypatch.setattr("services.scheduler.process_url_refetch", _must_not_run)
+    monkeypatch.setattr("app.modules.knowledge.scheduler.process_url_refetch", _must_not_run)
 
     url_id = await _add_pending_url(bound_kb_id)
 
@@ -309,15 +309,24 @@ def _install_fetching_write_breaker(monkeypatch):
     def _factory():
         return _Breaker(real_sessionmaker())
 
+    # url_service binds AsyncSessionLocal from app.core.database.
     monkeypatch.setattr(database, "AsyncSessionLocal", _factory)
+    import app.core.database as core_database
+
+    monkeypatch.setattr(core_database, "AsyncSessionLocal", _factory)
+    monkeypatch.setattr(
+        "app.modules.knowledge.url_service.database.AsyncSessionLocal",
+        _factory,
+        raising=False,
+    )
     return state
 
 
 @pytest.mark.asyncio
 async def test_refetch_records_failure_when_the_fetching_write_breaks(bound_kb_id, monkeypatch):
     """A failure while persisting ``fetching`` must land on ``failed`` + last_error."""
-    from services.task_lock import TaskType, task_lock
-    from services.url_service import process_url_refetch
+    from app.integrations.redis.task_lock import TaskType, task_lock
+    from app.modules.knowledge.url_service import process_url_refetch
 
     state = _install_fetching_write_breaker(monkeypatch)
 

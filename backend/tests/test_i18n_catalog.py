@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
-LOCALES_DIR = BACKEND_DIR / "i18n" / "locales"
+LOCALES_DIR = BACKEND_DIR / "app" / "i18n" / "locales"
 LOCALES = ("en_US", "zh_CN")
 
 EXISTING_PASSWORD = "testpassword123"  # conftest's test admin

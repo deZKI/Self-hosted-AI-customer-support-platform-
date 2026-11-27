@@ -15,7 +15,7 @@ happening.
 import pytest
 from sqlalchemy import select
 
-import database
+import app.core.database as database
 
 SECRET_EMAIL = "PREHAT_SECRET_EMAIL@example.com"
 SECRET_NAME = "PREHAT_SECRET_NAME"
@@ -28,7 +28,7 @@ def captured_prompts(monkeypatch):
     endpoints actually call — so the array captured is exactly the one built by
     `prepare_chat_request`, after every prompt layer has been composed.
     """
-    from services.llm_service import MockLLMService
+    from app.integrations.llm.service import MockLLMService
 
     captured = []
 
@@ -46,11 +46,11 @@ def captured_prompts(monkeypatch):
     def _factory(*args, **kwargs):
         return CapturingLLM(*args, **kwargs)
 
-    monkeypatch.setattr("api.v1.endpoints.get_llm_service", _factory)
+    monkeypatch.setattr("app.modules.chat.router.get_llm_service", _factory)
     return captured
 
 async def _agent_id() -> str:
-    from models import Agent
+    from app.modules.agents.models import Agent
 
     async with database.AsyncSessionLocal() as session:
         agent = (
@@ -97,7 +97,8 @@ async def test_prechat_values_are_stored_on_the_session(
     public_client, captured_prompts
 ):
     """They are not dropped either: the operator and the transcript need them."""
-    from models import ChatSession, Lead
+    from app.modules.chat.models import ChatSession
+    from app.modules.leads.models import Lead
 
     agent_id = await _agent_id()
     response = await public_client.post(
@@ -135,7 +136,7 @@ async def test_prechat_values_never_enter_the_transcript_messages(
     The transcript email and the admin view both read `chat_messages`, so a
     value smuggled into a message row would leak through a second door.
     """
-    from models import ChatMessage, ChatSession
+    from app.modules.chat.models import ChatMessage, ChatSession
 
     agent_id = await _agent_id()
     response = await public_client.post(
@@ -168,7 +169,7 @@ async def test_multi_turn_conversation_still_carries_history(
     public_client, captured_prompts
 ):
     """Identity stays out on turn two as well, where history is included."""
-    from models import Agent
+    from app.modules.agents.models import Agent
 
     agent_id = await _agent_id()
     # Turn history is only assembled when the agent enables it; the default
@@ -240,7 +241,7 @@ async def test_prechat_does_not_change_the_answer(public_client, captured_prompt
 @pytest.mark.asyncio(loop_scope="function")
 async def test_blank_prechat_writes_nothing(public_client, captured_prompts):
     """An empty form submission is not a lead."""
-    from models import Lead
+    from app.modules.leads.models import Lead
 
     agent_id = await _agent_id()
     response = await public_client.post(

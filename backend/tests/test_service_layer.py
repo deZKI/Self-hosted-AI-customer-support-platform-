@@ -5,8 +5,8 @@ This suite tests core service layer functionality
 
 import pytest
 
-from services.crawler import SiteCrawler
-from services.scraper import URLScraper
+from app.integrations.crawler.crawler import SiteCrawler
+from app.integrations.crawler.scraper import URLScraper
 
 
 class TestSchedulerService:
@@ -32,7 +32,8 @@ class TestURLCrawlerRegression:
             }
 
         monkeypatch.setattr(
-            "services.scrapling_client.ScraplingClient.fetch", fake_fetch
+            "app.integrations.crawler.scrapling_client.ScraplingClient.fetch",
+            fake_fetch,
         )
 
         scraper = URLScraper()
@@ -48,7 +49,7 @@ class TestURLCrawlerRegression:
             return [("https://example.com/product/specs", 1)]
 
         monkeypatch.setattr(
-            "services.scrapling_client.ScraplingClient.discover_subpages",
+            "app.integrations.crawler.scrapling_client.ScraplingClient.discover_subpages",
             fake_discover,
         )
 

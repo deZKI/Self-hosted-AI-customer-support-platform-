@@ -16,11 +16,11 @@ The contract these tests defend:
 import pytest
 from sqlalchemy import select
 
-import database
+import app.core.database as database
 
 
 async def _agent_id() -> str:
-    from models import Agent
+    from app.modules.agents.models import Agent
 
     async with database.AsyncSessionLocal() as session:
         agent = (
@@ -33,7 +33,7 @@ async def _agent_id() -> str:
 
 async def _session_public_id(agent_id: str) -> str:
     """A real chat session, created the way the widget creates one."""
-    from main import app
+    from app.main import app
     from httpx import ASGITransport, AsyncClient
 
     transport = ASGITransport(app=app)
@@ -46,7 +46,7 @@ async def _session_public_id(agent_id: str) -> str:
     return response.json()["session_id"]
 
 async def _lead_count() -> int:
-    from models import Lead
+    from app.modules.leads.models import Lead
 
     async with database.AsyncSessionLocal() as session:
         rows = (await session.execute(select(Lead))).scalars().all()
@@ -87,7 +87,7 @@ async def test_submit_lead_stores_every_field(public_client):
 
     # The identity is mirrored onto the session, which is what the transcript
     # email later uses as its recipient.
-    from models import ChatSession
+    from app.modules.chat.models import ChatSession
 
     async with database.AsyncSessionLocal() as db:
         session = await db.scalar(
@@ -207,7 +207,7 @@ async def test_unknown_agent_is_404(public_client):
 @pytest.mark.asyncio(loop_scope="function")
 async def test_paused_agent_refuses_leads(public_client):
     """A paused agent is not accepting conversations, so it takes no leads."""
-    from models import Agent
+    from app.modules.agents.models import Agent
 
     agent_id = await _agent_id()
     async with database.AsyncSessionLocal() as db:
@@ -295,7 +295,9 @@ async def test_admin_list_requires_auth(public_client):
 @pytest.mark.asyncio(loop_scope="function")
 async def test_foreign_workspace_lead_is_404(public_client, client):
     """A lead from another workspace answers exactly like a missing one."""
-    from models import Agent, Lead, Workspace, WorkspaceQuota
+    from app.modules.agents.models import Agent
+    from app.modules.leads.models import Lead
+    from app.modules.workspaces.models import Workspace, WorkspaceQuota
 
     async with database.AsyncSessionLocal() as db:
         other = Workspace(name="Other Workspace", owner_email="other@example.com")
@@ -332,7 +334,7 @@ async def test_foreign_workspace_lead_is_404(public_client, client):
 async def test_prechat_submission_creates_one_lead(public_client):
     """The prechat form goes through the same upsert, so it is one row too."""
     agent_id = await _agent_id()
-    from main import app
+    from app.main import app
     from httpx import ASGITransport, AsyncClient
 
     transport = ASGITransport(app=app)
@@ -351,7 +353,7 @@ async def test_prechat_submission_creates_one_lead(public_client):
         )
     assert first.status_code == 200, first.text
 
-    from models import Lead
+    from app.modules.leads.models import Lead
 
     async with database.AsyncSessionLocal() as db:
         leads = (await db.execute(select(Lead))).scalars().all()

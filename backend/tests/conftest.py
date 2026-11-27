@@ -113,7 +113,7 @@ def postgres_schema():
 
 
 async def reset_test_tables() -> None:
-    import models  # noqa: F401
+    import app.models_registry  # noqa: F401
 
     names = [table.name for table in database.Base.metadata.sorted_tables]
     quoted = ", ".join(f'"{name}"' for name in names)
@@ -158,8 +158,8 @@ os.environ["SECRET_KEY_FILE"] = "/tmp/basjoo_test_secret.key"
 os.environ["ENCRYPTION_KEY_FILE"] = "/tmp/basjoo_test_encryption.key"
 os.environ["CREATE_DEFAULT_AGENT_ON_BOOTSTRAP"] = "true"
 
-import database
-from database import configure_database, init_db
+import app.core.database as database
+from app.core.database import configure_database, init_db
 
 
 @pytest.fixture(autouse=True)
@@ -168,19 +168,24 @@ def mock_llm_service(monkeypatch, request):
     if not integration_fixtures.intersection(set(request.fixturenames)):
         return
 
-    from services.llm_service import MockLLMService
+    from app.integrations.llm.service import MockLLMService
 
     def _mock_get_llm_service(*args, **kwargs):
         model = kwargs.get("model") or "mock-model"
         return MockLLMService(model=model)
 
-    monkeypatch.setattr("services.llm_service.get_llm_service", _mock_get_llm_service)
-    monkeypatch.setattr("api.v1.endpoints.get_llm_service", _mock_get_llm_service)
+    monkeypatch.setattr(
+        "app.integrations.llm.service.get_llm_service", _mock_get_llm_service
+    )
+    monkeypatch.setattr("app.modules.chat.router.get_llm_service", _mock_get_llm_service)
+    monkeypatch.setattr(
+        "app.modules.agents.router.get_llm_service", _mock_get_llm_service
+    )
 
 
 async def reset_quota():
     async with database.AsyncSessionLocal() as session:
-        from models import WorkspaceQuota
+        from app.modules.workspaces.models import WorkspaceQuota
 
         result = await session.execute(select(WorkspaceQuota))
         quotas = result.scalars().all()
@@ -192,8 +197,9 @@ async def reset_quota():
 
 
 async def ensure_test_admin_token() -> str:
-    from models import AdminUser, Workspace, WorkspaceQuota
-    from services.auth_service import AuthService
+    from app.modules.users.models import AdminUser
+    from app.modules.workspaces.models import Workspace, WorkspaceQuota
+    from app.modules.auth.service import AuthService
 
     async with database.AsyncSessionLocal() as session:
         # Ensure workspace exists
@@ -281,8 +287,8 @@ def make_test_kb(
     """
     import uuid
 
-    from core.encryption import encrypt_api_key
-    from models import KnowledgeBase
+    from app.core.encryption import encrypt_api_key
+    from app.modules.knowledge.models import KnowledgeBase
 
     kb_id = str(uuid.uuid4())
     return KnowledgeBase(
@@ -308,8 +314,10 @@ async def setup_test_db(prepare_test_db_dir, postgres_schema):
     await init_db()
 
     async with database.AsyncSessionLocal() as session:
-        from core.encryption import encrypt_api_key
-        from models import Agent, KnowledgeBase, Workspace, WorkspaceQuota
+        from app.core.encryption import encrypt_api_key
+        from app.modules.agents.models import Agent
+        from app.modules.knowledge.models import KnowledgeBase
+        from app.modules.workspaces.models import Workspace, WorkspaceQuota
 
         workspace_result = await session.execute(
             select(Workspace).order_by(Workspace.id).limit(1)
@@ -370,7 +378,7 @@ async def setup_test_db(prepare_test_db_dir, postgres_schema):
 async def bound_kb_id(setup_test_db):
     """The KB bound to the default test agent."""
     async with database.AsyncSessionLocal() as session:
-        from models import Agent
+        from app.modules.agents.models import Agent
 
         agent = (
             await session.execute(
@@ -385,7 +393,7 @@ async def bound_kb_id(setup_test_db):
 async def unbound_kb_id(setup_test_db):
     """A second, active KB that no agent is bound to."""
     async with database.AsyncSessionLocal() as session:
-        from models import KnowledgeBase
+        from app.modules.knowledge.models import KnowledgeBase
 
         kb_id = await session.scalar(
             select(KnowledgeBase.id).where(KnowledgeBase.name == "Unbound Test KB")
@@ -396,7 +404,7 @@ async def unbound_kb_id(setup_test_db):
 @pytest_asyncio.fixture(loop_scope="function")
 async def default_agent_id(setup_test_db):
     async with database.AsyncSessionLocal() as session:
-        from models import Agent
+        from app.modules.agents.models import Agent
 
         result = await session.execute(
             select(Agent)
@@ -411,7 +419,7 @@ async def default_agent_id(setup_test_db):
 
 @pytest_asyncio.fixture(loop_scope="function")
 async def public_client(setup_test_db):
-    from main import app
+    from app.main import app
 
     transport = ASGITransport(app=app)
     async with AsyncClient(
@@ -424,8 +432,9 @@ async def _ensure_test_admin_with_role(
     role: str, workspace_id: int | None = None
 ) -> str:
     """Create an admin with a specific role and return a valid JWT token."""
-    from models import AdminUser, Workspace, WorkspaceQuota
-    from services.auth_service import AuthService
+    from app.modules.users.models import AdminUser
+    from app.modules.workspaces.models import Workspace, WorkspaceQuota
+    from app.modules.auth.service import AuthService
 
     async with database.AsyncSessionLocal() as session:
         # Ensure workspace exists if not provided
@@ -467,7 +476,7 @@ async def _ensure_test_admin_with_role(
 
 @pytest_asyncio.fixture(loop_scope="function")
 async def client(setup_test_db):
-    from main import app
+    from app.main import app
 
     token = await ensure_test_admin_token()
     transport = ASGITransport(app=app)
@@ -480,7 +489,7 @@ async def client(setup_test_db):
 
 @pytest_asyncio.fixture(loop_scope="function")
 async def support_client(setup_test_db):
-    from main import app
+    from app.main import app
 
     token = await _ensure_test_admin_with_role("support")
     transport = ASGITransport(app=app)
@@ -494,9 +503,9 @@ async def support_client(setup_test_db):
 @pytest_asyncio.fixture(loop_scope="function")
 async def readonly_client(setup_test_db):
     """Client using a legacy readonly token — should be denied on protected routes."""
-    from main import app
-    from models import AdminUser
-    from services.auth_service import AuthService
+    from app.main import app
+    from app.modules.users.models import AdminUser
+    from app.modules.auth.service import AuthService
 
     # Create the user directly with readonly role (bypassing validate_admin_role)
     async with database.AsyncSessionLocal() as session:

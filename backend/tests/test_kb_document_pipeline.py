@@ -12,17 +12,18 @@ from unittest.mock import AsyncMock
 import pytest
 from sqlalchemy import select
 
-import database
-from models import KnowledgeBase, KbChunk, KbDocument, Workspace, WorkspaceQuota
-from services import kb_document_processor
-from services.document_parser import DocumentParser
-from services.kb_document_processor import (
+import app.core.database as database
+from app.modules.knowledge.models import KnowledgeBase, KbChunk, KbDocument
+from app.modules.workspaces.models import Workspace, WorkspaceQuota
+from app.modules.knowledge import document_processor as kb_document_processor
+from app.integrations.embeddings.document_parser import DocumentParser
+from app.modules.knowledge.document_processor import (
     PROCESSING_ERROR_MESSAGE_MAX_LENGTH,
     KbDocumentProcessor,
     get_embedding_api_key,
 )
-from core.encryption import encrypt_api_key
-from services.kb_service import KbService
+from app.core.encryption import encrypt_api_key
+from app.modules.knowledge.service import KbService
 
 DIMENSION = 6
 KB_EMBEDDING_KEY = "pipeline-embedding-key"
@@ -34,7 +35,7 @@ _RANDOM_BINARY_BYTES = (
 @pytest.fixture(autouse=True)
 def fake_qdrant(monkeypatch):
     """Record Qdrant traffic instead of talking to a live instance."""
-    from services.qdrant_service import QdrantKbService
+    from app.integrations.qdrant.service import QdrantKbService
 
     state: dict[str, list] = {"upserts": [], "deletes": []}
 
@@ -113,7 +114,7 @@ def test_document_parser_chunk_empty():
     assert DocumentParser().chunk_text("", 512, 64) == []
 
 def test_document_parser_supported_exts():
-    from constants import ALLOWED_EXTENSIONS
+    from app.core.constants import ALLOWED_EXTENSIONS
 
     for ext in ("txt", "md", "html", "pdf", "docx", "xlsx"):
         assert ext in ALLOWED_EXTENSIONS
@@ -235,7 +236,7 @@ async def test_process_document_embeds_and_upserts_with_provenance(
         return [[0.1] * DIMENSION for _ in texts]
 
     monkeypatch.setattr(
-        "services.document_parser.DocumentParser.embed_texts", fake_embed_texts
+        "app.integrations.embeddings.document_parser.DocumentParser.embed_texts", fake_embed_texts
     )
 
     await KbDocumentProcessor().process_document(doc_id, kb_id)
@@ -262,7 +263,7 @@ async def test_process_document_embeds_and_upserts_with_provenance(
             await session.execute(select(KbChunk).where(KbChunk.kb_id == kb_id))
         ).scalars().all()
     assert len(chunks) == 1
-    assert chunks[0].tenant_id is None
+    assert not hasattr(chunks[0], "tenant_id")
 
 @pytest.mark.asyncio
 async def test_process_document_locks_the_kb_after_indexing(
@@ -276,7 +277,7 @@ async def test_process_document_locks_the_kb_after_indexing(
         return [[0.1] * DIMENSION for _ in texts]
 
     monkeypatch.setattr(
-        "services.document_parser.DocumentParser.embed_texts", fake_embed_texts
+        "app.integrations.embeddings.document_parser.DocumentParser.embed_texts", fake_embed_texts
     )
 
     await KbDocumentProcessor().process_document(doc_id, kb_id)
@@ -303,7 +304,7 @@ async def test_process_document_self_heals_the_measured_dimension(
         return [[0.1] * 96 for _ in texts]
 
     monkeypatch.setattr(
-        "services.document_parser.DocumentParser.embed_texts", fake_embed_texts
+        "app.integrations.embeddings.document_parser.DocumentParser.embed_texts", fake_embed_texts
     )
 
     await KbDocumentProcessor().process_document(doc_id, kb_id)
@@ -331,7 +332,7 @@ async def test_process_document_ignores_non_pending_documents(
         return []
 
     monkeypatch.setattr(
-        "services.document_parser.DocumentParser.embed_texts", fake_embed_texts
+        "app.integrations.embeddings.document_parser.DocumentParser.embed_texts", fake_embed_texts
     )
 
     await KbDocumentProcessor().process_document(doc_id, kb_id)
@@ -397,7 +398,7 @@ async def test_delete_document_clears_qdrant_chunks_and_row(
         return [[0.1] * DIMENSION for _ in texts]
 
     monkeypatch.setattr(
-        "services.document_parser.DocumentParser.embed_texts", fake_embed_texts
+        "app.integrations.embeddings.document_parser.DocumentParser.embed_texts", fake_embed_texts
     )
     processor = KbDocumentProcessor()
     await processor.process_document(doc_id, kb_id)
@@ -439,7 +440,7 @@ def test_get_embedding_api_key_reads_the_kb(tmp_path):
     assert get_embedding_api_key(None) is None
 
 def test_retrieval_service_imports():
-    from services.kb_retrieval_service import KbRetrievalService
+    from app.modules.knowledge.retrieval import KbRetrievalService
 
     service = KbRetrievalService()
     assert service.parser is not None
@@ -447,7 +448,7 @@ def test_retrieval_service_imports():
     assert service.default_threshold == 0.6
 
 def test_jina_default_base_url_from_config():
-    from config import settings
+    from app.core.config import settings
 
     assert settings.jina_embedding_api_base.endswith("/embeddings")
     assert settings.jina_embedding_api_base.rstrip("/embeddings") == (

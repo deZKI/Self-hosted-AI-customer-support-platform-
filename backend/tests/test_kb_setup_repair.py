@@ -8,8 +8,9 @@ longer read anywhere, so an inconsistent flag can never influence the answer.
 import pytest
 from sqlalchemy import select
 
-import database
-from models import Agent, KnowledgeBase
+import app.core.database as database
+from app.modules.agents.models import Agent
+from app.modules.knowledge.models import KnowledgeBase
 
 
 async def _kb_status(client, agent_id: str) -> dict:
@@ -72,12 +73,11 @@ async def test_resetting_kb_is_not_completed(client, default_agent_id, bound_kb_
 
 
 @pytest.mark.asyncio
-async def test_legacy_flag_is_ignored(client, default_agent_id):
-    """A stale `kb_setup_completed=True` with no binding must still report false."""
+async def test_unbound_agent_reports_setup_incomplete(client, default_agent_id):
+    """Status is derived from the binding. An agent with no KB is not set up."""
     async with database.AsyncSessionLocal() as session:
         agent = await session.get(Agent, default_agent_id)
         agent.kb_id = None
-        agent.kb_setup_completed = True
         await session.commit()
 
     payload = await _kb_status(client, default_agent_id)
@@ -87,18 +87,41 @@ async def test_legacy_flag_is_ignored(client, default_agent_id):
 
 
 @pytest.mark.asyncio
-async def test_stale_kb_reference_is_not_completed(client, default_agent_id):
-    """A kb_id pointing at a deleted KB must report false, not crash."""
+async def test_missing_kb_id_is_rejected(default_agent_id):
+    """agents.kb_id is a foreign key. A missing knowledge base cannot be stored."""
+    from sqlalchemy.exc import IntegrityError
+
     async with database.AsyncSessionLocal() as session:
         agent = await session.get(Agent, default_agent_id)
         agent.kb_id = "stale-kb-id"
-        agent.kb_setup_completed = True
+        with pytest.raises(IntegrityError):
+            await session.commit()
+        await session.rollback()
+
+
+@pytest.mark.asyncio
+async def test_deleting_kb_clears_the_agent_pointer(default_agent_id):
+    """ON DELETE SET NULL clears the pointer, including one left on a soft-deleted agent."""
+    from tests.conftest import make_test_kb
+
+    async with database.AsyncSessionLocal() as session:
+        agent = await session.get(Agent, default_agent_id)
+        kb = make_test_kb(agent.workspace_id, "Disposable KB")
+        session.add(kb)
+        await session.flush()
+        agent.kb_id = kb.id
+        agent.deleted_at = agent.created_at
+        await session.commit()
+        kb_id = kb.id
+
+    async with database.AsyncSessionLocal() as session:
+        kb = await session.get(KnowledgeBase, kb_id)
+        await session.delete(kb)
         await session.commit()
 
-    payload = await _kb_status(client, default_agent_id)
-    assert payload["kb_id"] == "stale-kb-id"
-    assert payload["kb_setup_completed"] is False
-    assert payload["kb"] is None
+    async with database.AsyncSessionLocal() as session:
+        agent = await session.get(Agent, default_agent_id)
+        assert agent.kb_id is None
 
 
 @pytest.mark.asyncio

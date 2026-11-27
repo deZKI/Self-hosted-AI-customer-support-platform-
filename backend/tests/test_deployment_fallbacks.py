@@ -30,8 +30,9 @@ def _reload_config_module(monkeypatch, tmp_path, **overrides):
     for key, value in env.items():
         monkeypatch.setenv(key, value)
 
+    sys.modules.pop("app.core.config", None)
     sys.modules.pop("config", None)
-    config = importlib.import_module("config")
+    config = importlib.import_module("app.core.config")
     return config, secret_key_file
 
 

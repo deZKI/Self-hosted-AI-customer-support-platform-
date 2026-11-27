@@ -19,7 +19,7 @@ import hashlib
 
 import pytest
 
-from api.endpoints import auth as auth_module
+from app.modules.auth import router as auth_module
 
 EXISTING_PASSWORD = "testpassword123"  # conftest's test admin
 WRONG_PASSWORD = "definitely-not-the-password"
@@ -54,12 +54,12 @@ def _isolated_limiter(monkeypatch):
     Redis window. (The reverse — a window written by *another* module surviving
     into the next suite run — is a conftest problem, reported as a BLOCKER.)
     """
-    from config import settings as cfg
+    from app.core.config import settings as cfg
 
     async def no_redis():
         return None
 
-    monkeypatch.setattr("services.redis_service.get_redis", no_redis)
+    monkeypatch.setattr("app.integrations.redis.service.get_redis", no_redis)
     monkeypatch.setattr(cfg, "login_rate_limit_max_attempts", 5)
     monkeypatch.setattr(cfg, "login_rate_limit_window_seconds", 300)
     auth_module._login_attempt_history.clear()
@@ -94,8 +94,8 @@ def _flush_redis_login_windows() -> None:
         pass  # no Redis here: the in-memory fallback is already per-process
 
 async def _admin_email():
-    import database
-    from models import AdminUser
+    import app.core.database as database
+    from app.modules.users.models import AdminUser
     from sqlalchemy import select
 
     async with database.AsyncSessionLocal() as session:
@@ -132,8 +132,8 @@ def _request_with(headers, peer="172.17.0.1"):
 
 def test_forwarded_header_is_ignored_when_peer_is_not_a_trusted_proxy(monkeypatch):
     """The bug: the first X-Forwarded-For hop was believed unconditionally."""
-    from middleware import rate_limit as rl
-    from middleware.rate_limit import get_request_client_ip
+    from app.middleware import rate_limit as rl
+    from app.middleware.rate_limit import get_request_client_ip
 
     # Patch the module's own settings object: `test_deployment_fallbacks` pops
     # and re-imports `config`, so `config.settings` and `rate_limit.settings` can
@@ -147,8 +147,8 @@ def test_forwarded_header_is_ignored_when_peer_is_not_a_trusted_proxy(monkeypatc
 
 def test_forwarded_header_is_used_when_peer_is_a_trusted_proxy(monkeypatch):
     """The deployed nginx path must keep working once it is declared trusted."""
-    from middleware import rate_limit as rl
-    from middleware.rate_limit import get_request_client_ip
+    from app.middleware import rate_limit as rl
+    from app.middleware.rate_limit import get_request_client_ip
 
     monkeypatch.setattr(rl.settings, "trusted_proxy_ips", "172.17.0.1, 10.0.0.2")
     # Right-most non-proxy hop wins: the client can prepend arbitrary values.
@@ -161,8 +161,8 @@ def test_forwarded_header_is_used_when_peer_is_a_trusted_proxy(monkeypatch):
 
 def test_rotating_forwarded_header_cannot_reset_the_ip_budget(monkeypatch):
     """Measured bug: a fresh X-Forwarded-For per request never hit the 429."""
-    from middleware import rate_limit as rl
-    from middleware.rate_limit import get_request_client_ip
+    from app.middleware import rate_limit as rl
+    from app.middleware.rate_limit import get_request_client_ip
 
     monkeypatch.setattr(rl.settings, "trusted_proxy_ips", "")
     seen = {
@@ -226,7 +226,7 @@ async def test_redis_records_are_read_without_being_written_by_the_check(monkeyp
     async def fake_redis():
         return fake
 
-    monkeypatch.setattr("services.redis_service.get_redis", fake_redis)
+    monkeypatch.setattr("app.integrations.redis.service.get_redis", fake_redis)
     key = f"{auth_module.LOGIN_IP_KEY_PREFIX}10.0.0.9"
 
     for _ in range(5):

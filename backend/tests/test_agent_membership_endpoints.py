@@ -9,8 +9,7 @@ async def test_support_denied_on_agent_endpoints(support_client, default_agent_i
         ("GET", f"/api/v1/agent:kb-status?agent_id={default_agent_id}", None),
         ("GET", f"/api/v1/quota?agent_id={default_agent_id}", None),
         ("GET", "/api/v1/agent:default", None),
-        ("GET", f"/api/v1/tasks:status?agent_id={default_agent_id}", None),
-        ("GET", f"/api/v1/sources:summary?agent_id={default_agent_id}", None),
+        ("GET", "/api/v1/knowledge-bases", None),
     ]
     for method, path, json_body in endpoints:
         response = await support_client.request(method, path, json=json_body)
@@ -22,9 +21,11 @@ async def test_support_denied_on_agent_endpoints(support_client, default_agent_i
 @pytest.mark.asyncio
 async def test_role_downgrade_deletes_all_agent_members(client, setup_test_db):
     """When super_admin is downgraded to admin, ALL AgentMember records should be deleted."""
-    from models import AdminUser, Agent, AgentMember, Workspace, WorkspaceQuota
-    from services.auth_service import AuthService
-    import database
+    from app.modules.users.models import AdminUser
+    from app.modules.agents.models import Agent, AgentMember
+    from app.modules.workspaces.models import Workspace, WorkspaceQuota
+    from app.modules.auth.service import AuthService
+    import app.core.database as database
     from sqlalchemy import select
 
     # Create a second workspace with an agent (cross-workspace scenario)
@@ -129,8 +130,9 @@ async def test_role_downgrade_deletes_all_agent_members(client, setup_test_db):
 @pytest.mark.asyncio
 async def test_super_admin_create_agent_no_membership(client, setup_test_db):
     """Super admin creating an agent should NOT automatically create AgentMember."""
-    from models import AdminUser, Agent, AgentMember
-    import database
+    from app.modules.users.models import AdminUser
+    from app.modules.agents.models import Agent, AgentMember
+    import app.core.database as database
     from sqlalchemy import select
 
     # Get existing super_admin

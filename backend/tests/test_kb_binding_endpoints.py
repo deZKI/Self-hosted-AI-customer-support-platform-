@@ -10,8 +10,9 @@ from unittest.mock import AsyncMock
 import pytest
 from sqlalchemy import func, select
 
-import database
-from models import Agent, KbChunk, KbDocument, KnowledgeBase
+import app.core.database as database
+from app.modules.agents.models import Agent
+from app.modules.knowledge.models import KbChunk, KbDocument, KnowledgeBase
 
 
 async def _make_second_agent(workspace_id: int | None = None) -> str:
@@ -142,11 +143,11 @@ async def test_unbind_keeps_documents_and_chunks(
 
     delete_points = AsyncMock(return_value=0)
     monkeypatch.setattr(
-        "services.qdrant_service.QdrantKbService.delete_points_by_doc_id", delete_points
+        "app.integrations.qdrant.service.QdrantKbService.delete_points_by_doc_id", delete_points
     )
     delete_collection = AsyncMock(return_value=True)
     monkeypatch.setattr(
-        "services.qdrant_service.QdrantKbService.delete_collection", delete_collection
+        "app.integrations.qdrant.service.QdrantKbService.delete_collection", delete_collection
     )
 
     response = await client.put(
@@ -212,7 +213,7 @@ async def test_unbind_then_bind_to_agent_b_reads_agent_a_content(
         return [[0.02] * 1024 for _ in texts]
 
     monkeypatch.setattr(
-        "services.document_parser.DocumentParser.embed_texts", fake_embed_texts
+        "app.integrations.embeddings.document_parser.DocumentParser.embed_texts", fake_embed_texts
     )
 
     async def fake_search_kb(self, kb_id, query_vector, top_k=5):
@@ -231,15 +232,15 @@ async def test_unbind_then_bind_to_agent_b_reads_agent_a_content(
         ]
 
     monkeypatch.setattr(
-        "services.qdrant_service.QdrantKbService.search_kb", fake_search_kb
+        "app.integrations.qdrant.service.QdrantKbService.search_kb", fake_search_kb
     )
-    # No session-factory patch is needed: `KbRetrievalService` does `import database`
+    # No session-factory patch is needed: `KbRetrievalService` does `import app.core.database as database`
     # and calls `database.AsyncSessionLocal()` at request time, so it already picks up
     # the per-test database that `setup_test_db` installed via `configure_database`.
     # (The previous patch targeted a module-level `AsyncSessionLocal` that the service
     # no longer imports — it never had the attribute, so the test errored at setup.)
 
-    from services.kb_retrieval_service import KbRetrievalService
+    from app.modules.knowledge.retrieval import KbRetrievalService
 
     results = await KbRetrievalService().retrieve(
         agent_id=other_agent_id, query="anything", top_k=5, threshold=0.1
@@ -280,7 +281,7 @@ async def test_bind_inactive_kb_returns_400(client, default_agent_id):
 
 @pytest.mark.asyncio
 async def test_bind_kb_from_other_workspace_returns_404(client, default_agent_id):
-    from models import Workspace
+    from app.modules.workspaces.models import Workspace
     from tests.conftest import make_test_kb
 
     async with database.AsyncSessionLocal() as session:
@@ -305,7 +306,7 @@ async def test_bind_kb_from_other_workspace_returns_404(client, default_agent_id
 async def test_bind_agent_from_other_workspace_is_forbidden(
     client, bound_kb_id, unbound_kb_id
 ):
-    from models import Workspace
+    from app.modules.workspaces.models import Workspace
 
     async with database.AsyncSessionLocal() as session:
         other_workspace = Workspace(

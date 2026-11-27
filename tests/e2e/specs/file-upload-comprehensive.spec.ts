@@ -202,9 +202,20 @@ async function kbSetup(request: any, agentId: string, token: string) {
 	if (!kbId) throw new Error("KB setup failed: no kb_id");
 }
 
+async function resolveKbId(request: any, agentId: string, token: string): Promise<string> {
+	const res = await request.get(`${API_BASE}/api/v1/agent?agent_id=${agentId}`, {
+		headers: { Authorization: `Bearer ${token}` },
+	});
+	expect(res.status()).toBe(200);
+	const agent = (await res.json()) as { kb_id?: string | null };
+	expect(agent.kb_id, "agent must be bound to a knowledge base").toBeTruthy();
+	return agent.kb_id as string;
+}
+
 /** Delete all files for a clean test state */
 async function clearAllFiles(request: any, agentId: string, token: string) {
-	await request.post(`${API_BASE}/api/v1/files:clear_all?agent_id=${agentId}`, {
+	const kbId = await resolveKbId(request, agentId, token);
+	await request.post(`${API_BASE}/api/v1/knowledge-bases/${kbId}/files:clear_all`, {
 		headers: { Authorization: `Bearer ${token}` },
 	});
 }
@@ -214,8 +225,9 @@ async function listFiles(
 	agentId: string,
 	token: string,
 ): Promise<FileItem[]> {
+	const kbId = await resolveKbId(request, agentId, token);
 	const res = await request.get(
-		`${API_BASE}/api/v1/files:list?agent_id=${agentId}`,
+		`${API_BASE}/api/v1/knowledge-bases/${kbId}/files:list`,
 		{
 			headers: { Authorization: `Bearer ${token}` },
 		},
@@ -231,7 +243,8 @@ async function uploadFiles(
 	token: string,
 	files: { name: string; mimeType: string; buffer: Buffer }[],
 ): Promise<UploadResponse> {
-	const url = `${API_BASE}/api/v1/files:upload?agent_id=${agentId}`;
+	const kbId = await resolveKbId(request, agentId, token);
+	const url = `${API_BASE}/api/v1/knowledge-bases/${kbId}/files:upload`;
 	const authHeaders = { Authorization: `Bearer ${token}` };
 
 	if (files.length === 1) {
@@ -654,8 +667,9 @@ test.describe("File Upload — Edge Cases", () => {
 		const buf = Buffer.alloc(size, 65); // Fill with 'A'
 		buf.write("START", 0);
 
+		const kbId = await resolveKbId(request, agentId, token);
 		const res = await request.post(
-			`${API_BASE}/api/v1/files:upload?agent_id=${agentId}`,
+			`${API_BASE}/api/v1/knowledge-bases/${kbId}/files:upload`,
 			{
 				headers: { Authorization: `Bearer ${token}` },
 				multipart: { files: { name, mimeType: "text/plain", buffer: buf } },
@@ -681,8 +695,9 @@ test.describe("File Upload — Edge Cases", () => {
 		const buf = Buffer.alloc(size, 66); // Fill with 'B'
 		buf.write("START_BOUNDARY", 0);
 
+		const kbId = await resolveKbId(request, agentId, token);
 		const res = await request.post(
-			`${API_BASE}/api/v1/files:upload?agent_id=${agentId}`,
+			`${API_BASE}/api/v1/knowledge-bases/${kbId}/files:upload`,
 			{
 				headers: { Authorization: `Bearer ${token}` },
 				multipart: { files: { name, mimeType: "text/plain", buffer: buf } },
@@ -758,8 +773,9 @@ test.describe("File Upload — API Operations", () => {
 		]);
 		const file = await waitForStatus(request, agentId, token, name);
 
+		const kbId = await resolveKbId(request, agentId, token);
 		const delRes = await request.delete(
-			`${API_BASE}/api/v1/files:delete?agent_id=${agentId}&file_id=${file.id}`,
+			`${API_BASE}/api/v1/knowledge-bases/${kbId}/files:delete?file_id=${file.id}`,
 			{ headers: { Authorization: `Bearer ${token}` } },
 		);
 		expect(delRes.status()).toBe(200);
@@ -791,8 +807,9 @@ test.describe("File Upload — API Operations", () => {
 		expect(before.length).toBeGreaterThanOrEqual(3);
 
 		// Clear all
+		const kbId = await resolveKbId(request, agentId, token);
 		const clearRes = await request.post(
-			`${API_BASE}/api/v1/files:clear_all?agent_id=${agentId}`,
+			`${API_BASE}/api/v1/knowledge-bases/${kbId}/files:clear_all`,
 			{ headers: { Authorization: `Bearer ${token}` } },
 		);
 		expect(clearRes.status()).toBe(200);
@@ -807,8 +824,9 @@ test.describe("File Upload — API Operations", () => {
 			makeFile(name, Buffer.from("summary test"), "text/plain"),
 		]);
 
+		const kbId = await resolveKbId(request, agentId, token);
 		const summaryRes = await request.get(
-			`${API_BASE}/api/v1/sources:summary?agent_id=${agentId}`,
+			`${API_BASE}/api/v1/knowledge-bases/${kbId}/sources:summary`,
 			{ headers: { Authorization: `Bearer ${token}` } },
 		);
 		expect(summaryRes.status()).toBe(200);

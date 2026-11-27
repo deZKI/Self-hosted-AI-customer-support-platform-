@@ -16,13 +16,14 @@ from unittest.mock import patch, AsyncMock
 import pytest
 from sqlalchemy import select
 
-import database
-from models import Agent, KbDocument, URLSource
+import app.core.database as database
+from app.modules.agents.models import Agent
+from app.modules.knowledge.models import KbDocument, URLSource
 
 # Captured at import time, BEFORE the autouse `hermetic_url_network` fixture swaps
 # the module attribute for a no-network stand-in. Needed by the signature contract
 # test, which must see the function that is really shipped.
-from services.url_service import process_url_refetch as _real_process_url_refetch
+from app.modules.knowledge.url_service import process_url_refetch as _real_process_url_refetch
 
 # ========== Hermetic harness ==========
 #
@@ -113,9 +114,9 @@ def hermetic_url_network(monkeypatch):
     """
     import socket
 
-    from services import scrapling_client as scrapling_client_module
-    from services.document_parser import DocumentParser
-    from services.scrapling_client import ScraplingClient
+    from app.integrations.crawler import scrapling_client as scrapling_client_module
+    from app.integrations.embeddings.document_parser import DocumentParser
+    from app.integrations.crawler.scrapling_client import ScraplingClient
 
     # 1. HTTP layer of the scrapling microservice client (fetch + discover).
     monkeypatch.setattr(
@@ -134,7 +135,7 @@ def hermetic_url_network(monkeypatch):
     )
 
     # 3. Background entry points, patched where the router imports them.
-    import services.url_service as url_service_module
+    import app.modules.knowledge.url_service as url_service_module
 
     monkeypatch.setattr(
         url_service_module, "process_url_refetch", _hermetic_url_refetch, raising=True
@@ -152,7 +153,7 @@ def hermetic_url_network(monkeypatch):
     #    round-trip. Unknown hostnames are reported as unresolvable: fail-closed,
     #    so a test that starts pointing at a real site breaks loudly instead of
     #    quietly dialling the internet.
-    import services.url_safety as url_safety_module
+    import app.integrations.crawler.url_safety as url_safety_module
 
     safe_test_hosts = {"example.com", "example1.com", "example2.com"}
 
@@ -202,10 +203,10 @@ def hermetic_url_network(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_url_creation_returns_list_response_shape(client, default_agent_id):
+async def test_url_creation_returns_list_response_shape(client, default_agent_id, bound_kb_id):
     """URL create endpoint should return URLListResponse shape with urls, total, quota."""
     response = await client.post(
-        f"/api/v1/urls:create?agent_id={default_agent_id}",
+        f"/api/v1/knowledge-bases/{bound_kb_id}/urls:create",
         json={"urls": ["https://example.com/test1", "https://example.com/test2"]},
     )
     assert response.status_code == 200, (
@@ -235,19 +236,19 @@ async def test_url_status_transitions_to_success_after_indexing(
         "error": None,
     }
 
-    with patch("services.crawler.SiteCrawler.crawl_single_page") as mock_crawl:
+    with patch("app.integrations.crawler.crawler.SiteCrawler.crawl_single_page") as mock_crawl:
         mock_crawl.return_value = type("Result", (), mock_page_result)()
 
         # Create URL
         response = await client.post(
-            f"/api/v1/urls:create?agent_id={default_agent_id}",
+            f"/api/v1/knowledge-bases/{bound_kb_id}/urls:create",
             json={"urls": ["https://example.com/test-page"]},
         )
         assert response.status_code == 200
 
         # Trigger refetch/indexing
         refetch_response = await client.post(
-            f"/api/v1/urls:refetch?agent_id={default_agent_id}",
+            f"/api/v1/knowledge-bases/{bound_kb_id}/urls:refetch",
             json={"url_ids": [], "force": True},  # Empty = all URLs
         )
 
@@ -272,10 +273,10 @@ async def test_url_status_transitions_to_success_after_indexing(
 
 
 @pytest.mark.asyncio
-async def test_url_refetch_endpoint_exists(client, default_agent_id):
+async def test_url_refetch_endpoint_exists(client, default_agent_id, bound_kb_id):
     """URL refetch endpoint should exist and accept url_ids and force parameters."""
     response = await client.post(
-        f"/api/v1/urls:refetch?agent_id={default_agent_id}",
+        f"/api/v1/knowledge-bases/{bound_kb_id}/urls:refetch",
         json={"url_ids": [], "force": False},
     )
     # Should not be 404 - endpoint should exist
@@ -283,10 +284,10 @@ async def test_url_refetch_endpoint_exists(client, default_agent_id):
 
 
 @pytest.mark.asyncio
-async def test_crawl_site_endpoint_exists(client, default_agent_id):
+async def test_crawl_site_endpoint_exists(client, default_agent_id, bound_kb_id):
     """URL crawl_site endpoint should exist and accept url, max_depth, max_pages."""
     response = await client.post(
-        f"/api/v1/urls:crawl_site?agent_id={default_agent_id}",
+        f"/api/v1/knowledge-bases/{bound_kb_id}/urls:crawl_site",
         json={"url": "https://example.com", "max_depth": 2, "max_pages": 10},
     )
     # Should not be 404 - endpoint should exist
@@ -294,20 +295,20 @@ async def test_crawl_site_endpoint_exists(client, default_agent_id):
 
 
 @pytest.mark.asyncio
-async def test_discover_urls_endpoint_exists(client, default_agent_id):
+async def test_discover_urls_endpoint_exists(client, default_agent_id, bound_kb_id):
     """URL discover endpoint should exist."""
     response = await client.post(
-        f"/api/v1/urls:discover?agent_id={default_agent_id}&url=https%3A%2F%2Fexample.com&max_depth=1&max_pages=10",
+        f"/api/v1/knowledge-bases/{bound_kb_id}/urls:discover?url=https%3A%2F%2Fexample.com&max_depth=1&max_pages=10",
     )
     # Should not be 404 - endpoint should exist
     assert response.status_code != 404, "urls:discover endpoint should exist"
 
 
 @pytest.mark.asyncio
-async def test_index_rebuild_endpoint_exists(client, default_agent_id):
+async def test_index_rebuild_endpoint_exists(client, default_agent_id, bound_kb_id):
     """Index rebuild endpoint should exist and accept force parameter."""
     response = await client.post(
-        f"/api/v1/index:rebuild?agent_id={default_agent_id}",
+        f"/api/v1/knowledge-bases/{bound_kb_id}/index:rebuild",
         json={"force": False},
     )
     # Should not be 404 - endpoint should exist
@@ -315,10 +316,10 @@ async def test_index_rebuild_endpoint_exists(client, default_agent_id):
 
 
 @pytest.mark.asyncio
-async def test_index_status_endpoint_exists(client, default_agent_id):
+async def test_index_status_endpoint_exists(client, default_agent_id, bound_kb_id):
     """Index status endpoint should return status info."""
     response = await client.get(
-        f"/api/v1/index:status?agent_id={default_agent_id}",
+        f"/api/v1/knowledge-bases/{bound_kb_id}/index:status",
     )
     # Should not be 404 - endpoint should exist
     assert response.status_code != 404, "index:status endpoint should exist"
@@ -327,16 +328,15 @@ async def test_index_status_endpoint_exists(client, default_agent_id):
     )
 
     data = response.json()
-    assert "agent_id" in data
+    assert data["kb_id"] == bound_kb_id
     assert "status" in data
-    assert data["agent_id"] == default_agent_id
 
 
 @pytest.mark.asyncio
-async def test_index_info_endpoint_exists(client, default_agent_id):
+async def test_index_info_endpoint_exists(client, default_agent_id, bound_kb_id):
     """Index info endpoint should return index metadata."""
     response = await client.get(
-        f"/api/v1/index:info?agent_id={default_agent_id}",
+        f"/api/v1/knowledge-bases/{bound_kb_id}/sources:summary",
     )
     # Should not be 404 - endpoint should exist
     assert response.status_code != 404, "index:info endpoint should exist"
@@ -345,23 +345,22 @@ async def test_index_info_endpoint_exists(client, default_agent_id):
     )
 
     data = response.json()
-    assert "agent_id" in data
-    assert "urls_indexed" in data
-    assert "index_exists" in data
-    assert "status" in data
+    assert "urls" in data
+    assert "files" in data
+    assert "has_pending" in data
 
 
 @pytest.mark.asyncio
-async def test_url_fetching_uses_url_safety(client, default_agent_id):
+async def test_url_fetching_uses_url_safety(client, default_agent_id, bound_kb_id):
     """URL fetching must go through url_safety validation."""
     # URL validation happens at schema level during request parsing
     # Valid URLs should be accepted, invalid should be rejected
-    with patch("api.v1.schemas.validate_url_safe") as mock_validate:
+    with patch("app.api.schemas.validate_url_safe") as mock_validate:
         mock_validate.return_value = (True, "")
 
         # Create URL
         response = await client.post(
-            f"/api/v1/urls:create?agent_id={default_agent_id}",
+            f"/api/v1/knowledge-bases/{bound_kb_id}/urls:create",
             json={"urls": ["https://example.com/safe-url"]},
         )
         assert response.status_code == 200
@@ -373,12 +372,12 @@ async def test_url_fetching_uses_url_safety(client, default_agent_id):
 @pytest.mark.asyncio
 async def test_url_fetching_blocks_unsafe_urls(client, default_agent_id, bound_kb_id):
     """URL fetching should block unsafe URLs (localhost, private IPs)."""
-    with patch("services.url_safety.validate_url_safe") as mock_validate:
+    with patch("app.integrations.crawler.url_safety.validate_url_safe") as mock_validate:
         mock_validate.return_value = (False, "localhost is not allowed")
 
         # Try to create unsafe URL
         response = await client.post(
-            f"/api/v1/urls:create?agent_id={default_agent_id}",
+            f"/api/v1/knowledge-bases/{bound_kb_id}/urls:create",
             json={"urls": ["http://localhost:8000/admin"]},
         )
 
@@ -405,7 +404,7 @@ async def test_task_lock_prevents_duplicate_indexing(client, default_agent_id):
     - INDEX_REBUILD while URL_CRAWL/URL_REFETCH/URL_FETCH is running
     - URL_CRAWL/URL_REFETCH/URL_FETCH while INDEX_REBUILD is running
     """
-    from services.task_lock import task_lock, TaskType
+    from app.integrations.redis.task_lock import task_lock, TaskType
 
     # Acquire a URL_REFETCH lock
     acquired, _ = await task_lock.acquire_task(
@@ -429,7 +428,7 @@ async def test_task_lock_prevents_duplicate_indexing(client, default_agent_id):
 
 
 @pytest.mark.asyncio
-async def test_url_content_upserts_to_qdrant(client, default_agent_id):
+async def test_url_content_upserts_to_qdrant(client, default_agent_id, bound_kb_id):
     """URL content should be indexed via the document processor pipeline.
 
     Note: The actual Qdrant upsert happens in a background task,
@@ -437,7 +436,7 @@ async def test_url_content_upserts_to_qdrant(client, default_agent_id):
     endpoint returns success and creates a job.
     """
     # Create URL and trigger refetch - should succeed and queue job
-    with patch("services.crawler.SiteCrawler.crawl_single_page") as mock_crawl:
+    with patch("app.integrations.crawler.crawler.SiteCrawler.crawl_single_page") as mock_crawl:
         mock_crawl.return_value = type(
             "Result",
             (),
@@ -452,14 +451,14 @@ async def test_url_content_upserts_to_qdrant(client, default_agent_id):
 
         # Create URL
         create_response = await client.post(
-            f"/api/v1/urls:create?agent_id={default_agent_id}",
+            f"/api/v1/knowledge-bases/{bound_kb_id}/urls:create",
             json={"urls": ["https://example.com/test-content"]},
         )
         assert create_response.status_code == 200
 
         # Trigger refetch
         refetch_response = await client.post(
-            f"/api/v1/urls:refetch?agent_id={default_agent_id}",
+            f"/api/v1/knowledge-bases/{bound_kb_id}/urls:refetch",
             json={"url_ids": [], "force": True},
         )
         assert refetch_response.status_code == 200
@@ -489,7 +488,7 @@ async def test_url_indexed_flag_reflects_success(client, default_agent_id, bound
 
     # Verify sources:summary reflects the indexed count
     response = await client.get(
-        f"/api/v1/sources:summary?agent_id={default_agent_id}",
+        f"/api/v1/knowledge-bases/{bound_kb_id}/sources:summary",
     )
     assert response.status_code == 200
     data = response.json()
@@ -506,7 +505,7 @@ async def test_store_crawl_error_stores_error_message(client, default_agent_id, 
     2. Store the error message in last_error field
     3. Set status to 'failed'
     """
-    from services.url_service import _store_crawl_error
+    from app.modules.knowledge.url_service import _store_crawl_error
 
     test_url = "https://example-crawl-error.com/page"
     error_message = "Crawl failed: connection timeout"
@@ -553,7 +552,7 @@ async def test_store_crawl_error_updates_existing_url(client, default_agent_id, 
     the function should update its status and last_error rather than creating
     a duplicate.
     """
-    from services.url_service import _store_crawl_error
+    from app.modules.knowledge.url_service import _store_crawl_error
 
     test_url = "https://example-existing-url.com/page"
     original_error = "Original error"
@@ -614,7 +613,7 @@ async def test_store_crawl_error_retrievable_via_url_list(client, default_agent_
     This verifies the error is committed to the database and can be retrieved
     through the normal API flow.
     """
-    from services.url_service import _store_crawl_error
+    from app.modules.knowledge.url_service import _store_crawl_error
 
     test_url = "https://example-api-visible.com/page"
     error_message = "Site crawl failed: SSL certificate error"
@@ -630,7 +629,7 @@ async def test_store_crawl_error_retrievable_via_url_list(client, default_agent_
         await session.commit()
 
     # Retrieve via API endpoint
-    response = await client.get(f"/api/v1/urls:list?agent_id={default_agent_id}")
+    response = await client.get(f"/api/v1/knowledge-bases/{bound_kb_id}/urls:list")
     assert response.status_code == 200
     data = response.json()
 
@@ -651,10 +650,10 @@ async def test_store_crawl_error_retrievable_via_url_list(client, default_agent_
 
 
 @pytest.mark.asyncio
-async def test_cancel_url_tasks_endpoint_exists(client, default_agent_id):
+async def test_cancel_url_tasks_endpoint_exists(client, default_agent_id, bound_kb_id):
     """URL cancel tasks endpoint should exist."""
     response = await client.post(
-        f"/api/v1/urls:cancel?agent_id={default_agent_id}",
+        f"/api/v1/knowledge-bases/{bound_kb_id}/urls:cancel",
     )
     # Should not be 404 - endpoint should exist
     assert response.status_code != 404, "urls:cancel endpoint should exist"
@@ -667,7 +666,7 @@ async def test_is_indexed_true_on_process_success(client, default_agent_id):
     This test verifies the fix logic: after process_document returns,
     we check doc.status and only set is_indexed=True if status=='ready'.
     """
-    from models import KbDocument
+    from app.modules.knowledge.models import KbDocument
     import uuid
 
     async with database.AsyncSessionLocal() as session:
@@ -709,8 +708,8 @@ async def test_is_indexed_false_on_process_failure(client, default_agent_id):
     This test verifies the bug fix where is_indexed was unconditionally set to True
     after process_document(), even when document processing failed internally.
     """
-    from models import KbDocument
-    from services.kb_document_processor import KbDocumentProcessor
+    from app.modules.knowledge.models import KbDocument
+    from app.modules.knowledge.document_processor import KbDocumentProcessor
     import uuid
 
     # Create URL source and ensure agent has KB
@@ -796,7 +795,7 @@ async def test_process_url_refetch_in_syntax(client, default_agent_id, bound_kb_
     -> Compiles correctly to: status IN (?, ?, ?)
     """
     from sqlalchemy import select
-    from models import URLSource
+    from app.modules.knowledge.models import URLSource
 
     # Build the query the same way process_url_refetch does (after fix)
     query = select(URLSource).where(
@@ -845,7 +844,7 @@ def test_crawl_page_result_accesses_status_code_from_metadata():
     Before fix: page_result.status_code -> AttributeError
     After fix: (page_result.metadata or {}).get("status_code") -> 200
     """
-    from services.crawler import CrawlPageResult
+    from app.integrations.crawler.crawler import CrawlPageResult
 
     # Create a CrawlPageResult with metadata containing status_code
     page_result = CrawlPageResult(
@@ -901,13 +900,13 @@ async def test_fetch_metadata_uses_metadata_dict_for_status_code(
     than the test fixtures. Full integration testing of background tasks requires
     a different approach (e.g., mocking background_tasks.add_task).
     """
-    from services.crawler import CrawlPageResult
+    from app.integrations.crawler.crawler import CrawlPageResult
     from unittest.mock import patch
 
     # Create URL source first via API
     url = "https://example.com/test-metadata"
     create_response = await client.post(
-        f"/api/v1/urls:create?agent_id={default_agent_id}",
+        f"/api/v1/knowledge-bases/{bound_kb_id}/urls:create",
         json={"urls": [url]},
     )
     assert create_response.status_code == 200
@@ -924,10 +923,10 @@ async def test_fetch_metadata_uses_metadata_dict_for_status_code(
         url_id = url_source.id
 
     # Patch process_url_refetch to avoid database session issues in background task
-    with patch("services.url_service.process_url_refetch") as mock_refetch:
+    with patch("app.modules.knowledge.url_service.process_url_refetch") as mock_refetch:
         # Call the refetch endpoint
         refetch_response = await client.post(
-            f"/api/v1/urls:refetch?agent_id={default_agent_id}",
+            f"/api/v1/knowledge-bases/{bound_kb_id}/urls:refetch",
             json={"url_ids": [url_id], "force": True},
         )
         assert refetch_response.status_code == 200
@@ -944,7 +943,7 @@ async def test_fetch_metadata_uses_metadata_dict_for_status_code(
 
 
 @pytest.mark.asyncio
-async def test_create_urls_auto_dispatches_background_fetch(client, default_agent_id):
+async def test_create_urls_auto_dispatches_background_fetch(client, default_agent_id, bound_kb_id):
     """create_urls endpoint should auto-dispatch background fetch for new URLs.
 
     When URLs are created, the endpoint should:
@@ -956,11 +955,11 @@ async def test_create_urls_auto_dispatches_background_fetch(client, default_agen
     from unittest.mock import patch
 
     # Mock process_url_refetch to verify it gets called
-    with patch("services.url_service.process_url_refetch") as mock_refetch:
+    with patch("app.modules.knowledge.url_service.process_url_refetch") as mock_refetch:
         mock_refetch.return_value = None
 
         response = await client.post(
-            f"/api/v1/urls:create?agent_id={default_agent_id}",
+            f"/api/v1/knowledge-bases/{bound_kb_id}/urls:create",
             json={"urls": ["https://example.com/auto-fetch-test"]},
         )
 
@@ -981,7 +980,7 @@ async def test_create_urls_auto_dispatches_background_fetch(client, default_agen
 
 
 @pytest.mark.asyncio
-async def test_clear_all_urls_response_schema(client, default_agent_id):
+async def test_clear_all_urls_response_schema(client, default_agent_id, bound_kb_id):
     """Test that urls:clear_all returns message and deleted_count fields.
 
     Frontend expects {message: string, deleted_count: number} but backend
@@ -992,7 +991,7 @@ async def test_clear_all_urls_response_schema(client, default_agent_id):
     # Create some URLs first, plus the two documents their ingestion produced.
     url_data = {"urls": ["https://example1.com", "https://example2.com"]}
     create_response = await client.post(
-        f"/api/v1/urls:create?agent_id={default_agent_id}",
+        f"/api/v1/knowledge-bases/{bound_kb_id}/urls:create",
         json=url_data,
     )
     assert create_response.status_code == 200
@@ -1015,7 +1014,7 @@ async def test_clear_all_urls_response_schema(client, default_agent_id):
         await session.commit()
 
     # Clear all URLs
-    response = await client.post(f"/api/v1/urls:clear_all?agent_id={default_agent_id}")
+    response = await client.post(f"/api/v1/knowledge-bases/{bound_kb_id}/urls:clear_all")
     assert response.status_code == 200
     data = response.json()
 
@@ -1037,47 +1036,16 @@ async def test_clear_all_urls_response_schema(client, default_agent_id):
 
 
 @pytest.mark.asyncio
-async def test_clear_all_urls_is_scoped_to_source_agent(
-    client, default_agent_id, bound_kb_id
+async def test_clear_all_urls_does_not_touch_another_kb(
+    client, bound_kb_id, unbound_kb_id
 ):
-    """Clearing agent A's URLs must never delete documents agent B ingested.
-
-    Two agents can share one KB, so `urls:clear_all` scopes on
-    `KbDocument.source_agent_id`. Legacy rows with no provenance stay put.
-    """
-    from models import Agent, KbDocument, URLSource
+    """Clearing one knowledge base leaves another base's URLs and documents."""
+    from app.modules.knowledge.models import KbDocument, URLSource
 
     async with database.AsyncSessionLocal() as session:
-        agent_a = await session.get(Agent, default_agent_id)
-        agent_b = Agent(
-            workspace_id=agent_a.workspace_id,
-            name="Agent B",
-            model="deepseek-v4-flash",
-            api_base="https://api.deepseek.com/v1",
-            provider_type="deepseek",
-        )
-        session.add(agent_b)
-        await session.flush()
-
-        doc_a = KbDocument(
-            kb_id=bound_kb_id,
-            source_agent_id=agent_a.id,
-            filename=f"url_{agent_a.id}_a.txt",
-            status="ready",
-        )
-        doc_b = KbDocument(
-            kb_id=bound_kb_id,
-            source_agent_id=agent_b.id,
-            filename=f"url_{agent_b.id}_b.txt",
-            status="ready",
-        )
-        legacy_doc = KbDocument(
-            kb_id=bound_kb_id,
-            source_agent_id=None,
-            filename="url_legacy.txt",
-            status="ready",
-        )
-        session.add_all([doc_a, doc_b, legacy_doc])
+        gone = KbDocument(kb_id=bound_kb_id, filename="url_gone.txt", status="ready")
+        kept = KbDocument(kb_id=unbound_kb_id, filename="url_kept.txt", status="ready")
+        session.add_all([gone, kept])
         session.add_all(
             [
                 URLSource(
@@ -1092,37 +1060,33 @@ async def test_clear_all_urls_is_scoped_to_source_agent(
                     normalized_url="https://example.com/b",
                     status="success",
                 ),
+                URLSource(
+                    kb_id=unbound_kb_id,
+                    url="https://example.com/kept",
+                    normalized_url="https://example.com/kept",
+                    status="success",
+                ),
             ]
         )
         await session.commit()
-        doc_a_id, doc_b_id, legacy_doc_id = doc_a.id, doc_b.id, legacy_doc.id
+        gone_id, kept_id = gone.id, kept.id
 
-    response = await client.post(f"/api/v1/urls:clear_all?agent_id={default_agent_id}")
-    assert response.status_code == 200
+    response = await client.post(f"/api/v1/knowledge-bases/{bound_kb_id}/urls:clear_all")
+    assert response.status_code == 200, response.text
     data = response.json()
-    # Documents keep per-ingester provenance even on a shared KB — that is
-    # `deleted_doc_count`; `deleted_count` counts the URL rows cleared.
-    assert data["deleted_doc_count"] == 1, data
     assert data["deleted_count"] == 2, data
-    # URL rows, on the other hand, belong to the KB (URLSource has no agent column
-    # any more), so clearing the KB clears all of its URL sources — agent A's and
-    # agent B's alike. What must never leak across agents is the *documents*.
     assert data["deleted_url_count"] == 2, data
+    assert data["deleted_doc_count"] == 1, data
 
     async with database.AsyncSessionLocal() as session:
-        assert await session.get(KbDocument, doc_a_id) is None, "agent A's doc is gone"
-        assert await session.get(KbDocument, doc_b_id) is not None, (
-            "agent B's doc must survive agent A's clear_all"
-        )
-        assert await session.get(KbDocument, legacy_doc_id) is not None, (
-            "legacy rows without provenance must survive"
-        )
-        remaining_urls = (
+        assert await session.get(KbDocument, gone_id) is None
+        assert await session.get(KbDocument, kept_id) is not None
+        kept_urls = (
             await session.execute(
-                select(URLSource.id).where(URLSource.kb_id == bound_kb_id)
+                select(URLSource.id).where(URLSource.kb_id == unbound_kb_id)
             )
         ).scalars().all()
-        assert remaining_urls == [], f"KB URL sources should be gone; got {remaining_urls}"
+        assert kept_urls, "the other knowledge base keeps its URL rows"
 
 
 # ========== KB Indexing Diagnostics Gap Tests ==========
@@ -1133,7 +1097,7 @@ async def test_clear_all_urls_is_scoped_to_source_agent(
 @pytest.mark.asyncio
 async def test_url_list_exposes_indexing_error_for_fetch_success_process_failure(
     client, default_agent_id
-):
+, bound_kb_id):
     """When URL fetch succeeds but KB processing fails, API should expose error.
 
     GAP: Currently URLSource.last_error is only set on fetch failures.
@@ -1178,7 +1142,7 @@ async def test_url_list_exposes_indexing_error_for_fetch_success_process_failure
         session.add(doc)
         await session.commit()
 
-    response = await client.get(f"/api/v1/urls:list?agent_id={default_agent_id}")
+    response = await client.get(f"/api/v1/knowledge-bases/{bound_kb_id}/urls:list")
     assert response.status_code == 200
     data = response.json()
 
@@ -1207,7 +1171,7 @@ async def test_url_list_exposes_indexing_error_for_fetch_success_process_failure
 
 
 @pytest.mark.asyncio
-async def test_url_list_exposes_indexing_status_field(client, default_agent_id):
+async def test_url_list_exposes_indexing_status_field(client, default_agent_id, bound_kb_id):
     """URL list should expose explicit indexing_status field.
 
     GAP: Current URLItem only has status (fetch) and is_indexed (bool).
@@ -1236,7 +1200,7 @@ async def test_url_list_exposes_indexing_status_field(client, default_agent_id):
         session.add(url_source)
         await session.commit()
 
-    response = await client.get(f"/api/v1/urls:list?agent_id={default_agent_id}")
+    response = await client.get(f"/api/v1/knowledge-bases/{bound_kb_id}/urls:list")
     assert response.status_code == 200
     data = response.json()
 
@@ -1271,7 +1235,7 @@ async def test_process_url_refetch_signature_is_keyword_only_and_kb_scoped():
     """
     import inspect
 
-    import services.url_service as url_service_module
+    import app.modules.knowledge.url_service as url_service_module
 
     # The autouse fixture replaces the module attribute with a stub; the real
     # function is the one imported at collection time.
@@ -1299,7 +1263,7 @@ def _stub_task_lock(monkeypatch):
     Stubbing via monkeypatch is hermetic: it is undone on teardown, so a later test
     in this process never sees a lock left held by this one.
     """
-    from services.task_lock import task_lock
+    from app.integrations.redis.task_lock import task_lock
 
     async def _acquired(agent_id, task_type, task_id):
         return True, None
@@ -1320,12 +1284,12 @@ async def test_scheduler_catch_all_fetches_never_fetched_pending_rows(
     may fail to take the lock, the process may die after commit, ... none of that
     is a user preference, so the catch-all must not look at `enable_auto_fetch`.
     """
-    from services.scheduler import URLFetchScheduler
+    from app.modules.knowledge.scheduler import URLFetchScheduler
 
     # `services.scheduler` binds the sessionmaker once at import time; this suite
     # reconfigures `database.AsyncSessionLocal` per test, so point it at the live one.
     monkeypatch.setattr(
-        "services.scheduler.AsyncSessionLocal", database.AsyncSessionLocal
+        "app.modules.knowledge.scheduler.AsyncSessionLocal", database.AsyncSessionLocal
     )
 
     async with database.AsyncSessionLocal() as session:
@@ -1373,7 +1337,7 @@ async def test_scheduler_catch_all_fetches_never_fetched_pending_rows(
     # tests in this same pytest process if it were acquired for real.
     _stub_task_lock(monkeypatch)
 
-    with patch("services.scheduler.process_url_refetch", side_effect=_record):
+    with patch("app.modules.knowledge.scheduler.process_url_refetch", side_effect=_record):
         async with database.AsyncSessionLocal() as db:
             await scheduler.check_and_fetch_urls()
 
@@ -1395,10 +1359,10 @@ async def test_scheduler_recurring_refetch_is_scoped_to_bound_kb(
     default_agent_id, bound_kb_id, monkeypatch
 ):
     """The stale-success path queries `URLSource.kb_id`, never an agent column."""
-    from services.scheduler import URLFetchScheduler
+    from app.modules.knowledge.scheduler import URLFetchScheduler
 
     monkeypatch.setattr(
-        "services.scheduler.AsyncSessionLocal", database.AsyncSessionLocal
+        "app.modules.knowledge.scheduler.AsyncSessionLocal", database.AsyncSessionLocal
     )
 
     async with database.AsyncSessionLocal() as session:
@@ -1424,7 +1388,7 @@ async def test_scheduler_recurring_refetch_is_scoped_to_bound_kb(
 
     _stub_task_lock(monkeypatch)
 
-    with patch("services.scheduler.process_url_refetch", side_effect=_record):
+    with patch("app.modules.knowledge.scheduler.process_url_refetch", side_effect=_record):
         async with database.AsyncSessionLocal() as db:
             agent = await db.get(Agent, agent_id)
             await scheduler.fetch_agent_urls(db, agent)

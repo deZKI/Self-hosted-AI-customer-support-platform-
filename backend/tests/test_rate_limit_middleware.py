@@ -4,7 +4,7 @@ from httpx import ASGITransport, AsyncClient
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-from middleware.rate_limit import (
+from app.middleware.rate_limit import (
     RateLimitMiddleware,
     apply_cors_headers,
     get_request_client_ip,
@@ -28,7 +28,7 @@ async def test_get_redis_reuses_service_in_same_loop(monkeypatch):
         call_count += 1
         return fake_service
 
-    monkeypatch.setattr("services.redis_service.get_redis", fake_get_redis)
+    monkeypatch.setattr("app.integrations.redis.service.get_redis", fake_get_redis)
 
     first = await middleware._get_redis()
     second = await middleware._get_redis()
@@ -45,7 +45,7 @@ async def test_get_redis_falls_back_to_memory_on_failure(monkeypatch):
     async def failing_get_redis():
         raise RuntimeError("redis unavailable")
 
-    monkeypatch.setattr("services.redis_service.get_redis", failing_get_redis)
+    monkeypatch.setattr("app.integrations.redis.service.get_redis", failing_get_redis)
 
     redis_service = await middleware._get_redis()
 
@@ -62,7 +62,7 @@ async def test_check_rate_limit_uses_memory_after_redis_failure(monkeypatch):
     async def failing_get_redis():
         raise RuntimeError("redis unavailable")
 
-    monkeypatch.setattr("services.redis_service.get_redis", failing_get_redis)
+    monkeypatch.setattr("app.integrations.redis.service.get_redis", failing_get_redis)
 
     allowed_1, remaining_1 = await middleware._check_rate_limit("127.0.0.1")
     allowed_2, remaining_2 = await middleware._check_rate_limit("127.0.0.1")
@@ -77,7 +77,7 @@ async def test_check_rate_limit_uses_memory_after_redis_failure(monkeypatch):
 def test_get_client_ip_ignores_forwarded_headers_from_an_untrusted_peer(monkeypatch):
     # Patch this module's settings object, not `config.settings`: a test that
     # reloads `config` leaves the two pointing at different instances.
-    from middleware import rate_limit as rl
+    from app.middleware import rate_limit as rl
 
     monkeypatch.setattr(rl.settings, "trusted_proxy_ips", "")
     request = Request(
@@ -101,7 +101,7 @@ def test_get_client_ip_ignores_forwarded_headers_from_an_untrusted_peer(monkeypa
 
 
 def test_get_client_ip_walks_the_chain_from_the_right_for_a_trusted_peer(monkeypatch):
-    from middleware import rate_limit as rl
+    from app.middleware import rate_limit as rl
 
     monkeypatch.setattr(rl.settings, "trusted_proxy_ips", "172.17.0.1")
     request = Request(
@@ -122,8 +122,8 @@ def test_get_client_ip_walks_the_chain_from_the_right_for_a_trusted_peer(monkeyp
 
 
 def test_apply_cors_headers_echoes_allowed_origin(monkeypatch):
-    monkeypatch.setattr("middleware.rate_limit.settings.allowed_origins", "https://client.example")
-    monkeypatch.setattr("middleware.rate_limit.settings.cors_allow_null_origin", False)
+    monkeypatch.setattr("app.middleware.rate_limit.settings.allowed_origins", "https://client.example")
+    monkeypatch.setattr("app.middleware.rate_limit.settings.cors_allow_null_origin", False)
     response = JSONResponse(status_code=429, content={"detail": "rate limited"})
 
     app = FastAPI()
@@ -149,7 +149,7 @@ def test_apply_cors_headers_echoes_allowed_origin(monkeypatch):
 
 def test_apply_cors_headers_no_origin(monkeypatch):
     """Missing Origin header should not get wildcard CORS."""
-    monkeypatch.setattr("middleware.rate_limit.settings.cors_allow_null_origin", False)
+    monkeypatch.setattr("app.middleware.rate_limit.settings.cors_allow_null_origin", False)
     response = JSONResponse(status_code=429, content={"detail": "rate limited"})
 
     app = FastAPI()
@@ -185,8 +185,8 @@ def test_should_apply_rate_limit_only_for_public_client_endpoints():
         "/api/admin/me",
         "/api/v1/agent",
         "/api/v1/agent:default",
-        "/api/v1/urls:list",
-        "/api/v1/index:status",
+        "/api/v1/knowledge-bases",
+        "/api/v1/agents",
         "/health",
     ]
 
@@ -265,8 +265,8 @@ async def test_options_requests_bypass_rate_limit():
 
 @pytest.mark.asyncio
 async def test_rate_limited_response_keeps_cors_headers(monkeypatch):
-    monkeypatch.setattr("middleware.rate_limit.settings.allowed_origins", "*")
-    monkeypatch.setattr("middleware.rate_limit.settings.cors_allow_null_origin", False)
+    monkeypatch.setattr("app.middleware.rate_limit.settings.allowed_origins", "*")
+    monkeypatch.setattr("app.middleware.rate_limit.settings.cors_allow_null_origin", False)
     app = FastAPI()
 
     @app.get("/api/v1/chat")

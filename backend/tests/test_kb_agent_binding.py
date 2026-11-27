@@ -11,15 +11,17 @@ from datetime import datetime, timezone
 import pytest
 from sqlalchemy import func, select
 
-import database
-from models import Agent, KbChunk, KbDocument, KnowledgeBase, Workspace
-from services.kb_service import KbService
+import app.core.database as database
+from app.modules.agents.models import Agent
+from app.modules.knowledge.models import KbChunk, KbDocument, KnowledgeBase
+from app.modules.workspaces.models import Workspace
+from app.modules.knowledge.service import KbService
 
 EMBED_DIMENSION = 1024
 
 @pytest.fixture(autouse=True)
 def fake_qdrant(monkeypatch):
-    from services.qdrant_service import QdrantKbService
+    from app.integrations.qdrant.service import QdrantKbService
 
     calls: list[tuple] = []
 

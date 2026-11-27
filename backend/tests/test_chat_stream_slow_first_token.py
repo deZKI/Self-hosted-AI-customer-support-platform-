@@ -13,10 +13,10 @@ from typing import Any, AsyncIterator, Dict, Optional
 import pytest
 import pytest_asyncio
 
-import database
-from api.v1 import endpoints
-from core.encryption import encrypt_api_key
-from models import Agent
+import app.core.database as database
+from app.modules.chat import router as endpoints
+from app.core.encryption import encrypt_api_key
+from app.modules.agents.models import Agent
 
 
 @pytest_asyncio.fixture(autouse=True, loop_scope="function")

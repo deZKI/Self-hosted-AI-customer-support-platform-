@@ -22,13 +22,7 @@ from pathlib import Path
 
 import pytest
 
-# Order matters: `services/__init__` pulls `file_service`, which imports
-# `api.v1.schemas`. Entering the cycle through `services` lets the submodule
-# import inside `api/v1/schemas.py` resolve; entering through `api.v1.schemas`
-# first does not.
-from services import file_service as _file_service  # noqa: F401
-
-from api.v1.schemas import ChatRequest
+from app.api.schemas import ChatRequest
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 REPO_ROOT = BACKEND_DIR.parent

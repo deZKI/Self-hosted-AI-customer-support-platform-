@@ -229,14 +229,13 @@ export async function ensureBoundKb(
 	);
 	expect(bindRes.status(), await bindRes.text()).toBe(200);
 
-	// The agent-scoped `files:*` aliases answer 409 until the binding is visible
-	// ("files endpoint is locked"). Wait for the read alias to resolve the KB so
-	// the next upload cannot race a stale binding.
+	// Wait until the binding is visible to the KB file list.
+	const kbId = created.id;
 	await expect
 		.poll(
 			async () => {
 				const listRes = await request.get(
-					`${API_BASE}/api/v1/files:list?agent_id=${agentId}`,
+					`${API_BASE}/api/v1/knowledge-bases/${kbId}/files:list`,
 					{ headers },
 				);
 				return listRes.status();
@@ -245,7 +244,7 @@ export async function ensureBoundKb(
 		)
 		.toBe(200);
 
-	return created.id;
+	return kbId;
 }
 
 /**

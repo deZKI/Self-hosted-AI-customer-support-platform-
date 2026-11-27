@@ -3,7 +3,7 @@ import types
 
 import pytest
 
-from services.llm_service import (
+from app.integrations.llm.service import (
     GOOGLE_OPENAI_BASE_URL,
     BaseLLMService,
     MockLLMService,
