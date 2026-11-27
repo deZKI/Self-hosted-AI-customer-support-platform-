@@ -4,33 +4,32 @@ import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
 import LanguageDetector from 'i18next-browser-languagedetector';
 
-// 静态导入语言文件
-import zhCNCommon from '../locales/zh-CN/common.json';
-import zhCNAuth from '../locales/zh-CN/auth.json';
+import ruRUCommon from '../locales/ru-RU/common.json';
+import ruRUAuth from '../locales/ru-RU/auth.json';
 import enUSCommon from '../locales/en-US/common.json';
 import enUSAuth from '../locales/en-US/auth.json';
+import { resolveAppLocale } from './resolveLocale';
 
-// 强制保留翻译资源，防止被tree-shaking
-const zhCNCommonData = JSON.parse(JSON.stringify(zhCNCommon));
-const zhCNAuthData = JSON.parse(JSON.stringify(zhCNAuth));
+export { resolveAppLocale } from './resolveLocale';
+
+// Keep translation resources from being tree-shaken away.
+const ruRUCommonData = JSON.parse(JSON.stringify(ruRUCommon));
+const ruRUAuthData = JSON.parse(JSON.stringify(ruRUAuth));
 const enUSCommonData = JSON.parse(JSON.stringify(enUSCommon));
 const enUSAuthData = JSON.parse(JSON.stringify(enUSAuth));
 
-// Get initial language from localStorage or default to zh-CN
+// Keep localStorage key `basjoo_locale` for compatibility with existing installs.
 const getInitialLanguage = (): string => {
   if (typeof window !== 'undefined') {
-    const stored = localStorage.getItem('basjoo_locale');
-    if (stored && (stored === 'zh-CN' || stored === 'en-US')) {
-      return stored;
-    }
+    return resolveAppLocale(localStorage.getItem('basjoo_locale'));
   }
-  return 'zh-CN';
+  return 'ru-RU';
 };
 
 const resources = {
-  'zh-CN': {
-    common: zhCNCommonData,
-    auth: zhCNAuthData,
+  'ru-RU': {
+    common: ruRUCommonData,
+    auth: ruRUAuthData,
   },
   'en-US': {
     common: enUSCommonData,
@@ -44,13 +43,17 @@ i18n
   .init({
     resources,
     lng: getInitialLanguage(),
-    fallbackLng: 'zh-CN',
+    fallbackLng: 'ru-RU',
+    supportedLngs: ['ru-RU', 'en-US'],
+    nonExplicitSupportedLngs: false,
+    load: 'currentOnly',
     defaultNS: 'common',
     ns: ['common', 'auth'],
     detection: {
       order: ['localStorage'],
       lookupLocalStorage: 'basjoo_locale',
       caches: ['localStorage'],
+      convertDetectedLanguage: (lng: string) => resolveAppLocale(lng),
     },
     react: {
       useSuspense: false,

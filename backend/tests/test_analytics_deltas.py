@@ -58,13 +58,13 @@ def test_zero_previous_and_zero_current_is_no_delta():
 
 def test_zero_previous_with_new_value_says_new_not_infinite():
     """Previous 0 and current > 0: 'new', never a percentage."""
-    tile = build_tile(5, 0, "vs 前 7 天")
+    tile = build_tile(5, 0, "за пред. 7 дн.")
 
     assert tile["value"] == 5
     assert tile["delta"] == 5
     assert tile["delta_pct"] is None, "a percentage of zero is not a number"
     assert tile["delta_kind"] == "new"
-    assert tile["window_label"] == "vs 前 7 天"
+    assert tile["window_label"] == "за пред. 7 дн."
 
 def test_previous_window_produces_a_percentage_without_the_label():
     """A real baseline is the only case that yields a percentage."""
@@ -106,13 +106,14 @@ def test_frozen_metric_keeps_exactly_the_c4_keys():
 def test_window_label_is_localised_and_matches_its_length():
     from app.modules.analytics.service import window_label
 
-    assert window_label(7, "zh-CN") == "vs 前 7 天"
+    assert window_label(7, "ru-RU") == "за пред. 7 дн."
     assert window_label(7, "en-US") == "vs previous 7 days"
     # A one-day window is prose, so it must read "1 day", not "1 days".
     assert window_label(1, "en-US") == "vs previous 1 day"
-    assert window_label(1, "zh-CN") == "vs 前 1 天"
-    # Anything unrecognised falls back to the English catalog.
-    assert window_label(7, None) == "vs previous 7 days"
+    assert window_label(1, "ru-RU") == "за пред. 1 дн."
+    # Legacy zh and missing locale fall back to the Russian default.
+    assert window_label(7, "zh-CN") == "за пред. 7 дн."
+    assert window_label(7, None) == "за пред. 7 дн."
 
 def test_previous_window_is_exactly_as_long_as_the_current_one():
     from app.modules.analytics.service import resolve_window
@@ -186,7 +187,7 @@ async def test_every_tile_on_the_wire_carries_its_comparison_window(
     assert set(body["tiles"]) == set(TILE_METRICS)
     labels = {tile["window_label"] for tile in body["tiles"].values()}
     assert labels == {body["window"]["label"]}
-    assert body["window"]["label"] == "vs 前 7 天", "default locale is zh-CN"
+    assert body["window"]["label"] == "за пред. 7 дн.", "default locale is ru-RU"
     for name, tile in body["tiles"].items():
         assert set(tile) == {
             "value",
@@ -362,7 +363,7 @@ async def test_explicit_from_to_derives_an_equal_length_previous_window(
     assert datetime.fromisoformat(window["to"]) == end
     assert datetime.fromisoformat(window["previous_to"]) == start
     assert window["days"] == 7
-    assert window["label"] == "vs 前 7 天"
+    assert window["label"] == "за пред. 7 дн."
     # Only the in-bounds session counts; the older one is the "previous" window.
     assert body["tiles"]["sessions"]["value"] == 1
     assert body["tiles"]["sessions"]["previous"] == 1

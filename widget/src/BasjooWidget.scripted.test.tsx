@@ -136,7 +136,7 @@ describe('BasjooWidget scripted FAQ notice (#60)', () => {
     widget.destroy();
   });
 
-  it('shows the Chinese copy in zh-CN', async () => {
+  it('shows the Russian copy in ru-RU', async () => {
     installFetch({
       message_id: 2,
       session_id: 'sess_2',
@@ -144,13 +144,13 @@ describe('BasjooWidget scripted FAQ notice (#60)', () => {
       matched_by: 'keyword',
     });
 
-    const widget = makeWidget('zh-CN');
+    const widget = makeWidget('ru-RU');
     await widget.init();
     await sendOne(widget);
 
     const notice = document.querySelector('.basjoo-scripted') as HTMLElement;
     expect(notice).toBeTruthy();
-    expect(notice.textContent).toContain('常见问题');
+    expect(notice.textContent).toContain('FAQ');
 
     widget.destroy();
   });

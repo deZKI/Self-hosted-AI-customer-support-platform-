@@ -5,11 +5,11 @@
  * Hard rule: no hardcoded English in JSX, and every new key must exist in BOTH
  * catalogs. The structural half below compares the shape of the new sections
  * (so a key added to one catalog only is a red test), the copy half pins that
- * the Chinese catalog is actually translated rather than copied.
+ * the Russian catalog is actually translated rather than copied.
  */
 import { describe, expect, it } from "vitest";
 import enUS from "../../locales/en-US/common.json";
-import zhCN from "../../locales/zh-CN/common.json";
+import ruRU from "../../locales/ru-RU/common.json";
 
 /** Every leaf path of an object, sorted. */
 function leafPaths(value: unknown, prefix = ""): string[] {
@@ -24,11 +24,11 @@ function leafPaths(value: unknown, prefix = ""): string[] {
 describe("lane C locale parity (#72 + #74)", () => {
 	it("navigation.leads exists in both catalogs", () => {
 		expect(enUS.navigation.leads).toBe("Leads");
-		expect(zhCN.navigation.leads).toBe("留资线索");
+		expect(ruRU.navigation.leads).toBe("Заявки");
 	});
 
 	it("the leads section has the same keys in both catalogs", () => {
-		expect(leafPaths(enUS.leads)).toEqual(leafPaths(zhCN.leads));
+		expect(leafPaths(enUS.leads)).toEqual(leafPaths(ruRU.leads));
 		// ...and covers the whole surface the view renders.
 		for (const key of [
 			"title",
@@ -71,31 +71,31 @@ describe("lane C locale parity (#72 + #74)", () => {
 					catalog,
 				);
 			expect(typeof read(enUS.leads), `en-US leads.${key}`).toBe("string");
-			expect(typeof read(zhCN.leads), `zh-CN leads.${key}`).toBe("string");
+			expect(typeof read(ruRU.leads), `ru-RU leads.${key}`).toBe("string");
 		}
 	});
 
 	it("the prechat section has the same keys in both catalogs", () => {
-		expect(leafPaths(enUS.prechat)).toEqual(leafPaths(zhCN.prechat));
+		expect(leafPaths(enUS.prechat)).toEqual(leafPaths(ruRU.prechat));
 		// All three policies are named in both languages.
 		for (const mode of ["off", "optional", "required"] as const) {
 			expect(
 				typeof (enUS.prechat.modes as Record<string, string>)[mode],
 			).toBe("string");
 			expect(
-				typeof (zhCN.prechat.modes as Record<string, string>)[mode],
+				typeof (ruRU.prechat.modes as Record<string, string>)[mode],
 			).toBe("string");
 			expect(
 				typeof (enUS.prechat.modeHints as Record<string, string>)[mode],
 			).toBe("string");
 			expect(
-				typeof (zhCN.prechat.modeHints as Record<string, string>)[mode],
+				typeof (ruRU.prechat.modeHints as Record<string, string>)[mode],
 			).toBe("string");
 		}
 	});
 
 	it("the macros section has the same keys in both catalogs", () => {
-		expect(leafPaths(enUS.macros)).toEqual(leafPaths(zhCN.macros));
+		expect(leafPaths(enUS.macros)).toEqual(leafPaths(ruRU.macros));
 		for (const key of [
 			"title",
 			"description",
@@ -132,22 +132,22 @@ describe("lane C locale parity (#72 + #74)", () => {
 					catalog,
 				);
 			expect(typeof read(enUS.macros), `en-US macros.${key}`).toBe("string");
-			expect(typeof read(zhCN.macros), `zh-CN macros.${key}`).toBe("string");
+			expect(typeof read(ruRU.macros), `ru-RU macros.${key}`).toBe("string");
 		}
 	});
 
 	it("uses the word macro, never canned", () => {
 		// The spec names the feature "macro" everywhere; "canned" is a leftover
 		// from the competitor's copy and must not leak into either catalog.
-		const text = JSON.stringify({ enUS: enUS.macros, zhCN: zhCN.macros });
+		const text = JSON.stringify({ enUS: enUS.macros, ruRU: ruRU.macros });
 		expect(text.toLowerCase()).not.toContain("canned");
 	});
 
-	it("actually translates the Chinese copy rather than copying English", () => {
-		expect(zhCN.leads.title).not.toBe(enUS.leads.title);
-		expect(zhCN.prechat.title).not.toBe(enUS.prechat.title);
-		expect(zhCN.macros.title).not.toBe(enUS.macros.title);
-		expect(zhCN.macros.emptyTitle).not.toBe(enUS.macros.emptyTitle);
-		expect(zhCN.prechat.modeHints.off).not.toBe(enUS.prechat.modeHints.off);
+	it("actually translates the Russian copy rather than copying English", () => {
+		expect(ruRU.leads.title).not.toBe(enUS.leads.title);
+		expect(ruRU.prechat.title).not.toBe(enUS.prechat.title);
+		expect(ruRU.macros.title).not.toBe(enUS.macros.title);
+		expect(ruRU.macros.emptyTitle).not.toBe(enUS.macros.emptyTitle);
+		expect(ruRU.prechat.modeHints.off).not.toBe(enUS.prechat.modeHints.off);
 	});
 });

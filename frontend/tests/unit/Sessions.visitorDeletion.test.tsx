@@ -53,13 +53,14 @@ vi.mock("../../src/services/api", () => ({
  * actually sees, without pulling the whole i18n runtime into the test.
  */
 const COPY: Record<string, Record<string, string>> = {
-	"zh-CN": {
-		"visitorDeletion.action": "删除访客",
+	"ru-RU": {
+		"visitorDeletion.action": "Удалить посетителя",
 		"visitorDeletion.confirm":
-			"确定删除访客 {{id}} 的全部数据吗？其会话、消息、留资线索与反馈将被永久删除，且无法恢复。",
+			"Удалить все данные посетителя {{id}}? Диалоги, сообщения, заявки и отзывы будут удалены безвозвратно.",
 		"visitorDeletion.deleted":
-			"已删除 {{sessions}} 个会话、{{messages}} 条消息、{{leads}} 条留资线索。",
-		"visitorDeletion.errors.failed": "删除该访客失败，请稍后重试。",
+			"Удалено диалогов: {{sessions}}, сообщений: {{messages}}, заявок: {{leads}}.",
+		"visitorDeletion.errors.failed":
+			"Не удалось удалить этого посетителя. Попробуйте снова.",
 	},
 	"en-US": {
 		"visitorDeletion.action": "Delete visitor",
@@ -72,7 +73,7 @@ const COPY: Record<string, Record<string, string>> = {
 	},
 };
 
-let locale = "zh-CN";
+let locale = "ru-RU";
 
 function translate(key: string, params?: Record<string, unknown>) {
 	const template = COPY[locale]?.[key];
@@ -117,7 +118,7 @@ function jsonResponse(payload: unknown, status = 200) {
 
 beforeEach(() => {
 	vi.clearAllMocks();
-	locale = "zh-CN";
+	locale = "ru-RU";
 	deletions = [];
 	confirmAnswer = true;
 	deleteFailure = null;
@@ -228,7 +229,7 @@ describe("Sessions — visitor deletion (#46)", () => {
 		expect(vi.mocked(api.deleteVisitor).mock.calls[0][0]).toBe(SIGNED_VISITOR);
 	});
 
-	it("confirms with the row counts the backend returned, in Chinese", async () => {
+	it("confirms with the row counts the backend returned, in Russian", async () => {
 		const user = userEvent.setup();
 		renderSessions();
 		await openSession(user);
@@ -236,7 +237,9 @@ describe("Sessions — visitor deletion (#46)", () => {
 		await user.click(screen.getByTestId("session-action-delete-visitor"));
 
 		const toast = await screen.findByTestId("visitor-deletion-result");
-		expect(toast).toHaveTextContent("已删除 2 个会话、6 条消息、1 条留资线索。");
+		expect(toast).toHaveTextContent(
+			"Удалено диалогов: 2, сообщений: 6, заявок: 1.",
+		);
 		// Not a bare "done": the counts are the evidence.
 		expect(toast.textContent).not.toContain("visitorDeletion.deleted");
 

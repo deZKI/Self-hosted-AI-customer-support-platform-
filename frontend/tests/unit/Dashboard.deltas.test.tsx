@@ -26,7 +26,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import Dashboard from "../../src/views/Dashboard";
 import { api } from "../../src/services/api";
 import type { AnalyticsOverview } from "../../src/services/api";
-import zhCN from "../../src/locales/zh-CN/common.json";
+import ruRU from "../../src/locales/ru-RU/common.json";
 import enUS from "../../src/locales/en-US/common.json";
 
 vi.mock("../../src/components/AdminLayout", () => ({
@@ -196,17 +196,24 @@ describe("#45 every tile states its delta and its comparison window", () => {
 		// dashboard renders it verbatim — so a tile can never lose it.
 		// The fallback reads as the tail of a delta line ("— vs the previous 7
 		// days"), which is where it appears before the payload has loaded.
-		expect(zhCN.analytics.windowFallback).toBe("vs 前 {{days}} 天");
+		expect(ruRU.analytics.windowFallback).toBe("к предыдущим {{days}} дн.");
 		expect(enUS.analytics.windowFallback).toBe("vs the previous {{days}} days");
 		// One day is singular: 24h must not read "vs the previous 1 days".
 		expect(enUS.analytics.windowFallbackOne).toBe("vs the previous 1 day");
-		expect(zhCN.analytics.windowFallbackOne).toBe("vs 前 1 天");
+		expect(ruRU.analytics.windowFallbackOne).toBe("к предыдущему 1 дню");
 		// The keys the console reads exist in both catalogs with the same shape.
-		const shape = (catalog: typeof zhCN) =>
-			JSON.stringify(catalog.analytics, (_key, value) =>
-				typeof value === "string" ? "str" : value,
-			);
-		expect(shape(zhCN)).toEqual(shape(enUS));
+		const leafPaths = (value: unknown, prefix = ""): string[] => {
+			if (value === null || typeof value !== "object") return [prefix];
+			return Object.keys(value as object)
+				.sort()
+				.flatMap((key) =>
+					leafPaths(
+						(value as Record<string, unknown>)[key],
+						prefix ? `${prefix}.${key}` : key,
+					),
+				);
+		};
+		expect(leafPaths(ruRU.analytics)).toEqual(leafPaths(enUS.analytics));
 	});
 
 	it("renders a delta and the window label on every tile", async () => {

@@ -109,7 +109,13 @@ def render_transcript(
     transcript's whole point is who said what.
     """
     lines: list[str] = []
-    title = agent_name.strip() if isinstance(agent_name, str) and agent_name.strip() else "Basjoo"
+    from app.core.config import settings
+
+    title = (
+        agent_name.strip()
+        if isinstance(agent_name, str) and agent_name.strip()
+        else settings.app_name
+    )
     lines.append(f"{title} — conversation transcript")
     lines.append(f"Session: {session_public_id}")
     if created_at is not None:

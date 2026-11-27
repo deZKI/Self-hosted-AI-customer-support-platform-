@@ -5,7 +5,7 @@ import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../../src/App";
 import { api } from "../../src/services/api";
-import zhCN from "../../src/locales/zh-CN/common.json";
+import ruRU from "../../src/locales/ru-RU/common.json";
 import enUS from "../../src/locales/en-US/common.json";
 
 // --- View mocks -------------------------------------------------------------
@@ -255,12 +255,12 @@ describe("route table", () => {
 
 describe("home i18n keys", () => {
 	it("defines home.title in both locales", () => {
-		expect(zhCN.home.title).toBe("首页");
+		expect(ruRU.home.title).toBe("Главная");
 		expect(enUS.home.title).toBe("Home");
 	});
 
 	it("defines navigation.home in both locales", () => {
-		expect(zhCN.navigation.home).toBe("首页");
+		expect(ruRU.navigation.home).toBe("Главная");
 		expect(enUS.navigation.home).toBe("Home");
 	});
 });

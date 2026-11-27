@@ -149,6 +149,8 @@ docker compose --profile dev exec -T postgres psql -U basjoo -d basjoo < basjoo.
 
 После изменений виджета: `npm run sync-widget`. Команда пересобирает бандл и копирует его в `backend/static/sdk.js`. Этот файл отдаётся backend и должен совпадать с `widget/dist/basjoo-widget.min.js`.
 
+Backend gettext-каталоги: `backend/app/i18n/locales/*/LC_MESSAGES/messages.po`. Скомпилированные `.mo` **коммитятся** в репозиторий (в runtime-образе нет `msgfmt`). Обновление: `python3 backend/scripts/compile_mo.py`. Поддерживаемые локали API: `ru-RU` (по умолчанию) и `en-US`.
+
 ## Production
 
 На Ubuntu или Debian из корня репозитория:
@@ -165,7 +167,7 @@ sh deploy.sh
 
 `deploy.sh` включает профиль `prod`: PostgreSQL без внешнего порта, миграцию, backend, консоль, nginx, Redis, Qdrant и сервис загрузки страниц. Nginx публикует порт 80 и порт 443, если в `./ssl` лежат сертификат и ключ. Тома `postgres-data`, `backend-data`, `redis-data`, `qdrant-data` и `local-embed-cache` при повторном деплое сохраняются. `docker compose down -v` их удаляет.
 
-`install-deploy.sh`, запущенный не из копии репозитория, по умолчанию клонирует `https://github.com/haoyiyin/basjoo`. Для этого форка задайте `BASJOO_REPO_URL`.
+`install-deploy.sh`, запущенный **из копии репозитория**, использует текущий checkout и не клонирует remote. Запущенный **не из репозитория**, скрипт **не** клонирует upstream Basjoo по умолчанию: задайте `BASJOO_REPO_URL` или `REPO_URL` (git URL этого форка), иначе установка завершится с ошибкой.
 
 ## Переменные окружения
 

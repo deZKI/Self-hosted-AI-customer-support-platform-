@@ -5,11 +5,10 @@ import { useTranslation } from "react-i18next";
 
 /**
  * Two abbreviations, no label (R4). The visible text is the short code; the
- * accessible name stays the full language name, so `ZH` is not announced as
- * "Z H" and a screen-reader user still gets 简体中文 / English.
+ * accessible name stays the full language name (Русский / English).
  */
 const languages = [
-	{ code: "zh-CN", short: "ZH", label: "简体中文" },
+	{ code: "ru-RU", short: "RU", label: "Русский" },
 	{ code: "en-US", short: "EN", label: "English" },
 ];
 

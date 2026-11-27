@@ -4,7 +4,7 @@
  *
  * The view is in the `common` namespace and called `t('common.loadingTimeout')`,
  * a path that does not exist in the catalog: the copy lives at
- * `status.loadingTimeout` (`locales/{en-US,zh-CN}/common.json`). After ten
+ * `status.loadingTimeout` (`locales/{en-US,ru-RU}/common.json`). After ten
  * seconds without agents the operator therefore saw the literal key
  * `common.loadingTimeout` instead of readable text. This pins the resolved key
  * so the wrong path cannot come back.

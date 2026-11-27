@@ -149,7 +149,7 @@ async def test_chat_stream_hides_internal_errors(
     assert "provider secret exploded" not in body
     assert "event: content" in body
     assert "event: done" in body
-    assert "抱歉，当前服务受限" in body
+    assert "Извините, сервис временно ограничен" in body
 
 
 @pytest.mark.asyncio

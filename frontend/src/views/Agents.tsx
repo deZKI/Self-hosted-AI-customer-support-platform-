@@ -10,6 +10,7 @@ import { Agent, AgentCreateInput, api } from "../services/api";
 import { useTranslation } from "react-i18next";
 import { useAuth } from "../context/AuthContext";
 import { useIsMobile } from "../hooks/useMediaQuery";
+import { formatDateOnly } from "../lib/formatDate";
 import {
 	AGENT_NAME_MAX_DISPLAY_WIDTH,
 	getAgentNameDisplayWidth,
@@ -40,12 +41,11 @@ function formatPurgeCountdown(
  * return null when neither parses so the meta line can be dropped entirely
  * rather than rendering "Invalid Date".
  */
-function formatAgentUpdatedAt(agent: Agent): string | null {
-	const raw = agent.updated_at || agent.created_at;
-	if (!raw) return null;
-	const parsed = new Date(raw);
-	if (Number.isNaN(parsed.getTime())) return null;
-	return parsed.toLocaleDateString();
+function formatAgentUpdatedAt(
+	agent: Agent,
+	locale?: string | null,
+): string | null {
+	return formatDateOnly(agent.updated_at || agent.created_at, locale);
 }
 
 /**
@@ -57,7 +57,7 @@ function isOpenableAgent(agent: Agent | null) {
 }
 
 export default function Agents() {
-	const { t } = useTranslation("common");
+	const { t, i18n } = useTranslation("common");
 	const { admin } = useAuth();
 	const isSuperAdmin = admin?.role === "super_admin";
 	const navigate = useNavigate();
@@ -475,7 +475,7 @@ export default function Agents() {
 						</div>
 						<ul className="list" data-testid="agents-list">
 						{agents.map((agent) => {
-							const updatedAt = formatAgentUpdatedAt(agent);
+							const updatedAt = formatAgentUpdatedAt(agent, i18n?.language);
 							const purgeCountdown = agent.deleted_at
 								? formatPurgeCountdown(agent.purge_after, t) ||
 									t("status.pending")

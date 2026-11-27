@@ -114,7 +114,7 @@ async def test_a_legacy_escalation_rules_value_produces_no_header(
         assert "请主动建议转人工" not in system_content, system_content
         assert LEGACY_RULES not in system_content, system_content
 
-        procedure_marker = "当前流程「退款流程」"
+        procedure_marker = "Текущая процедура «退款流程»"
         assert procedure_marker in system_content, "the procedure block is present"
         # The prompt ends at the procedures block: its last line is the procedure's
         # last step, and NOTHING follows (#64 removed the layer that used to).

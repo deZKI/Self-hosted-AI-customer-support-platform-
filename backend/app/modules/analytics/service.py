@@ -51,7 +51,7 @@ RANGE_DAYS: dict[str, int] = {"24h": 1, "7d": 7, "30d": 30, "90d": 90}
 #: scripts as well as by the SPA, and the window has to travel with the number
 #: or the number is unreadable outside the console.
 WINDOW_LABELS: dict[str, str] = {
-    "zh-CN": "vs 前 {days} 天",
+    "ru-RU": "за пред. {days} дн.",
     "en-US": "vs previous {days} days",
 }
 
@@ -154,9 +154,10 @@ def window_from_bounds(start: datetime, end: datetime) -> Window:
 
 def locale_key(locale: Optional[str]) -> str:
     """Map any request locale onto one of the two catalogs we ship."""
-    if locale and str(locale).lower().startswith("zh"):
-        return "zh-CN"
-    return "en-US"
+    if locale and str(locale).lower().startswith("en"):
+        return "en-US"
+    # Default Russian, including legacy zh-* Accept-Language and missing locale.
+    return "ru-RU"
 
 
 def _pretty_days(days: Any) -> Any:
@@ -169,7 +170,7 @@ def _pretty_days(days: Any) -> Any:
 
 
 def window_label(days: Any, locale: Optional[str] = None) -> str:
-    """The window in words: "vs 前 7 天" / "vs previous 7 days"."""
+    """The window in words: "за пред. 7 дн." / "vs previous 7 days"."""
     template = WINDOW_LABELS[locale_key(locale)]
     if abs(float(days) - 1) < 1e-9:
         # "1 day", not "1 days": the label is prose the operator reads.

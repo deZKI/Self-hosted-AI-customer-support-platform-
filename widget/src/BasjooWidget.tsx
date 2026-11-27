@@ -651,8 +651,8 @@ class BasjooWidget {
       apiBase,
       themeColor: config.themeColor || '',
       logoUrl: config.logoUrl || buildDefaultLogoUrl(apiBase),
-      title: config.title || 'AI助手',
-      welcomeMessage: config.welcomeMessage || '你好！有什么可以帮助您的吗？',
+      title: config.title || 'AI Assistant',
+      welcomeMessage: config.welcomeMessage || 'Здравствуйте! Чем могу помочь?',
       language: config.language || 'auto',
       position: config.position || 'right',
       theme: config.theme || 'auto',
@@ -938,10 +938,10 @@ class BasjooWidget {
       // (spec contract C1) — never a second hand-picked brand colour.
       this.config.themeColor = this.config.themeColor || data.widget_color || DEFAULT_ACCENT
       if (!this.hasTitleOverride) {
-        this.config.title = data.widget_title || 'AI助手'
+        this.config.title = data.widget_title || 'AI Assistant'
       }
       if (!this.hasWelcomeMessageOverride) {
-        this.config.welcomeMessage = data.welcome_message || '你好！有什么可以帮助您的吗？'
+        this.config.welcomeMessage = data.welcome_message || this.getText('greetingBubble')
       }
       // #43: the server decides `online` on every request; a config with no
       // business hours answers `true`, which is today's behaviour.
@@ -3582,7 +3582,8 @@ class BasjooWidget {
       return this.config.language
     }
 
-    return navigator.language || 'en-US'
+    // Russian is the product default when the host page did not pin a language.
+    return navigator.language || 'ru-RU'
   }
 
   /**
@@ -3590,52 +3591,54 @@ class BasjooWidget {
    */
   private getText(key: 'sendFailed' | 'networkError' | 'takenOverNotice' | 'inputPlaceholder' | 'messageTooLong' | 'greetingBubble' | 'newMessage' | 'thinking' | 'references' | 'talkToHuman' | 'continueWithAi' | 'awayDefault' | 'closeWindow' | 'humanNeedsSession' | 'humanFailed' | 'scriptedNotice' | 'identityMismatch' | 'identityRequired' | 'thumbUp' | 'thumbDown' | 'attachFile' | 'attachmentTooMany' | 'attachmentTooLarge' | 'attachmentUploadFailed' | 'attachmentRemove' | 'prechatTitle' | 'prechatName' | 'prechatEmail' | 'prechatSubmit' | 'prechatSkip' | 'prechatNameRequired' | 'prechatEmailInvalid' | 'visitorMenu' | 'newChat' | 'endChat' | 'endChatFailed'): string {
     const texts: Record<string, Record<string, string>> = {
-      sendFailed: { 'en-US': 'Send failed, please try again later', 'zh-CN': '发送失败，请稍后重试' },
-      networkError: { 'en-US': 'Network connection failed, please check your connection', 'zh-CN': '网络连接失败，请检查网络' },
-      takenOverNotice: { 'en-US': 'Your conversation has been transferred to a human agent. Please wait for their reply.', 'zh-CN': '已转接人工客服，请等待回复。' },
-      inputPlaceholder: { 'en-US': 'Type your question...', 'zh-CN': '输入您的问题...' },
-      messageTooLong: { 'en-US': `Message too long (max ${MAX_MESSAGE_LENGTH} characters)`, 'zh-CN': `消息过长（最多${MAX_MESSAGE_LENGTH}字符）` },
-      greetingBubble: { 'en-US': 'Hi! How can I help you?', 'zh-CN': '你好！有什么可以帮您？' },
-      newMessage: { 'en-US': 'New message', 'zh-CN': '新消息' },
-      thinking: { 'en-US': 'Thinking...', 'zh-CN': '思考中...' },
-      references: { 'en-US': 'References', 'zh-CN': '参考来源' },
-      talkToHuman: { 'en-US': 'Talk to a human', 'zh-CN': '转人工' },
-      continueWithAi: { 'en-US': 'Continue with AI', 'zh-CN': '继续由 AI 回答' },
-      awayDefault: { 'en-US': 'We are away right now. Leave a message and we will get back to you.', 'zh-CN': '当前非服务时间，请留言，我们会尽快回复。' },
-      closeWindow: { 'en-US': 'Close', 'zh-CN': '关闭' },
-      humanNeedsSession: { 'en-US': 'Send a message first, then you can ask for a human.', 'zh-CN': '请先发送一条消息，然后再转人工。' },
-      humanFailed: { 'en-US': 'Could not reach a human agent. Please try again.', 'zh-CN': '转人工失败，请稍后重试。' },
-      scriptedNotice: { 'en-US': 'Answered from a saved FAQ', 'zh-CN': '由常见问题自动回答' },
-      identityMismatch: { 'en-US': 'We could not verify your identity. Please refresh the page and sign in again.', 'zh-CN': '无法验证您的身份，请刷新页面并重新登录。' },
-      identityRequired: { 'en-US': 'Please sign in on this page to start chatting.', 'zh-CN': '请先在本页面登录，然后再开始对话。' },
+      sendFailed: { 'en-US': 'Send failed, please try again later', 'ru-RU': 'Не удалось отправить, попробуйте позже' },
+      networkError: { 'en-US': 'Network connection failed, please check your connection', 'ru-RU': 'Ошибка сети, проверьте подключение' },
+      takenOverNotice: { 'en-US': 'Your conversation has been transferred to a human agent. Please wait for their reply.', 'ru-RU': 'Диалог передан оператору. Пожалуйста, дождитесь ответа.' },
+      inputPlaceholder: { 'en-US': 'Type your question...', 'ru-RU': 'Введите ваш вопрос...' },
+      messageTooLong: { 'en-US': `Message too long (max ${MAX_MESSAGE_LENGTH} characters)`, 'ru-RU': `Слишком длинное сообщение (максимум ${MAX_MESSAGE_LENGTH} символов)` },
+      greetingBubble: { 'en-US': 'Hi! How can I help you?', 'ru-RU': 'Здравствуйте! Чем могу помочь?' },
+      newMessage: { 'en-US': 'New message', 'ru-RU': 'Новое сообщение' },
+      thinking: { 'en-US': 'Thinking...', 'ru-RU': 'Думаю...' },
+      references: { 'en-US': 'References', 'ru-RU': 'Источники' },
+      talkToHuman: { 'en-US': 'Talk to a human', 'ru-RU': 'Связаться с оператором' },
+      continueWithAi: { 'en-US': 'Continue with AI', 'ru-RU': 'Продолжить с ИИ' },
+      awayDefault: { 'en-US': 'We are away right now. Leave a message and we will get back to you.', 'ru-RU': 'Сейчас мы не на связи. Оставьте сообщение — мы ответим позже.' },
+      closeWindow: { 'en-US': 'Close', 'ru-RU': 'Закрыть' },
+      humanNeedsSession: { 'en-US': 'Send a message first, then you can ask for a human.', 'ru-RU': 'Сначала отправьте сообщение, затем можно вызвать оператора.' },
+      humanFailed: { 'en-US': 'Could not reach a human agent. Please try again.', 'ru-RU': 'Не удалось связаться с оператором. Попробуйте ещё раз.' },
+      scriptedNotice: { 'en-US': 'Answered from a saved FAQ', 'ru-RU': 'Ответ из сохранённого FAQ' },
+      identityMismatch: { 'en-US': 'We could not verify your identity. Please refresh the page and sign in again.', 'ru-RU': 'Не удалось подтвердить вашу личность. Обновите страницу и войдите снова.' },
+      identityRequired: { 'en-US': 'Please sign in on this page to start chatting.', 'ru-RU': 'Войдите на этой странице, чтобы начать диалог.' },
       // #70 thumbs.
-      thumbUp: { 'en-US': 'Helpful', 'zh-CN': '有帮助' },
-      thumbDown: { 'en-US': 'Not helpful', 'zh-CN': '没有帮助' },
+      thumbUp: { 'en-US': 'Helpful', 'ru-RU': 'Полезно' },
+      thumbDown: { 'en-US': 'Not helpful', 'ru-RU': 'Бесполезно' },
       // #71 attachments.
-      attachFile: { 'en-US': 'Attach a file', 'zh-CN': '添加附件' },
-      attachmentTooMany: { 'en-US': `You can attach up to ${ATTACHMENT_MAX_FILES} files`, 'zh-CN': `最多只能添加 ${ATTACHMENT_MAX_FILES} 个文件` },
-      attachmentTooLarge: { 'en-US': `Each file must be 5 MB or smaller`, 'zh-CN': '单个文件不能超过 5 MB' },
-      attachmentUploadFailed: { 'en-US': 'That file could not be uploaded. Please try again.', 'zh-CN': '文件上传失败，请重试。' },
-      attachmentRemove: { 'en-US': 'Remove attachment', 'zh-CN': '移除附件' },
+      attachFile: { 'en-US': 'Attach a file', 'ru-RU': 'Прикрепить файл' },
+      attachmentTooMany: { 'en-US': `You can attach up to ${ATTACHMENT_MAX_FILES} files`, 'ru-RU': `Можно прикрепить не более ${ATTACHMENT_MAX_FILES} файлов` },
+      attachmentTooLarge: { 'en-US': `Each file must be 5 MB or smaller`, 'ru-RU': 'Каждый файл должен быть не больше 5 МБ' },
+      attachmentUploadFailed: { 'en-US': 'That file could not be uploaded. Please try again.', 'ru-RU': 'Не удалось загрузить файл. Попробуйте ещё раз.' },
+      attachmentRemove: { 'en-US': 'Remove attachment', 'ru-RU': 'Удалить вложение' },
       // #73 prechat.
-      prechatTitle: { 'en-US': 'Before we start', 'zh-CN': '开始之前' },
-      prechatName: { 'en-US': 'Name', 'zh-CN': '姓名' },
-      prechatEmail: { 'en-US': 'E-mail', 'zh-CN': '邮箱' },
-      prechatSubmit: { 'en-US': 'Start chat', 'zh-CN': '开始对话' },
-      prechatSkip: { 'en-US': 'Skip', 'zh-CN': '跳过' },
-      prechatNameRequired: { 'en-US': 'Please enter your name.', 'zh-CN': '请输入您的姓名。' },
-      prechatEmailInvalid: { 'en-US': 'Please enter a valid e-mail address.', 'zh-CN': '请输入有效的邮箱地址。' },
+      prechatTitle: { 'en-US': 'Before we start', 'ru-RU': 'Перед началом' },
+      prechatName: { 'en-US': 'Name', 'ru-RU': 'Имя' },
+      prechatEmail: { 'en-US': 'E-mail', 'ru-RU': 'Эл. почта' },
+      prechatSubmit: { 'en-US': 'Start chat', 'ru-RU': 'Начать диалог' },
+      prechatSkip: { 'en-US': 'Skip', 'ru-RU': 'Пропустить' },
+      prechatNameRequired: { 'en-US': 'Please enter your name.', 'ru-RU': 'Пожалуйста, введите ваше имя.' },
+      prechatEmailInvalid: { 'en-US': 'Please enter a valid e-mail address.', 'ru-RU': 'Введите корректный адрес электронной почты.' },
       // #75 visitor menu.
-      visitorMenu: { 'en-US': 'Chat options', 'zh-CN': '对话选项' },
-      newChat: { 'en-US': 'New chat', 'zh-CN': '新对话' },
-      endChat: { 'en-US': 'End chat', 'zh-CN': '结束对话' },
-      endChatFailed: { 'en-US': 'Could not end the chat. Please try again.', 'zh-CN': '结束对话失败，请重试。' },
+      visitorMenu: { 'en-US': 'Chat options', 'ru-RU': 'Параметры чата' },
+      newChat: { 'en-US': 'New chat', 'ru-RU': 'Новый диалог' },
+      endChat: { 'en-US': 'End chat', 'ru-RU': 'Завершить диалог' },
+      endChatFailed: { 'en-US': 'Could not end the chat. Please try again.', 'ru-RU': 'Не удалось завершить диалог. Попробуйте ещё раз.' },
     };
 
+    // Russian is primary; legacy zh-* falls back to Russian; everything else → English.
     const locale = this.getRequestLocale().toLowerCase()
-    return locale.startsWith('zh')
-      ? texts[key]['zh-CN'] || texts[key]['en-US'] || key
-      : texts[key]['en-US'] || texts[key]['zh-CN'] || key
+    const useRussian = locale.startsWith('ru') || locale.startsWith('zh') || !locale
+    return useRussian
+      ? texts[key]['ru-RU'] || texts[key]['en-US'] || key
+      : texts[key]['en-US'] || texts[key]['ru-RU'] || key
   }
 
   /**

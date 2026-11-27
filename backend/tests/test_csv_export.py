@@ -265,14 +265,14 @@ async def test_export_for_one_agent_contains_only_that_agents_rows(client, defau
 async def test_export_carries_the_same_window_words_as_the_tiles(client):
     """The attachment's header names the same comparison window as the tiles.
 
-    HTTP header values are latin-1, so a Chinese label travels percent-encoded;
+    HTTP header values are latin-1, so a Russian label travels percent-encoded;
     the day count rides beside it as plain ASCII.
     """
     from urllib.parse import unquote
 
-    response = await client.get("/api/v1/admin/stats/export.csv?range=7d&locale=zh-CN")
+    response = await client.get("/api/v1/admin/stats/export.csv?range=7d&locale=ru-RU")
     assert response.status_code == 200, response.text
-    assert unquote(response.headers["x-analytics-window"]) == "vs 前 7 天"
+    assert unquote(response.headers["x-analytics-window"]) == "за пред. 7 дн."
     assert response.headers["x-analytics-window-days"] == "7"
 
     english = await client.get(

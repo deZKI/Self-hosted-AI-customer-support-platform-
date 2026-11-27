@@ -143,12 +143,14 @@ async def create_agent(
             detail=f"Workspace agent limit reached (max {quota.max_agents})",
         )
 
+    from app.modules.agents.prompt_templates import load_default_system_prompt
+
     persona_type = request.persona_type or "general"
     system_prompt = request.system_prompt
     if not system_prompt and persona_type in PERSONA_PRESETS:
         system_prompt = PERSONA_PRESETS[persona_type]
     if not system_prompt:
-        system_prompt = "You are a helpful AI assistant."
+        system_prompt = load_default_system_prompt()
 
     agent = Agent(
         workspace_id=current_user.workspace_id,
@@ -166,7 +168,7 @@ async def create_agent(
         persona_type=persona_type,
         widget_title=request.widget_title or request.name,
         welcome_message=request.welcome_message
-        or "您好！我是Basjoo助手，有什么可以帮您的吗？",
+        or "Здравствуйте! Чем могу помочь?",
     )
     if settings.deepseek_api_key:
         agent.api_key = encrypt_api_key(settings.deepseek_api_key)
@@ -815,6 +817,10 @@ async def get_public_config(
         # sends a message, instead of discovering it as a 403 afterwards. It
         # reveals no secret: the flag is already implied by the 403.
         "identity_required": identity_required(agent) if agent else False,
+        # Optional branding for host pages / consoles (additive, non-breaking).
+        "app_name": settings.app_name,
+        "app_logo_url": settings.app_logo_url or None,
+        "app_favicon_url": settings.app_favicon_url or None,
     }
 
 # --- #40: the install surface ------------------------------------------------

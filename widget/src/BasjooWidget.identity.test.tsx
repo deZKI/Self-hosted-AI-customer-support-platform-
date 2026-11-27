@@ -267,21 +267,23 @@ describe('BasjooWidget signed identity (#46)', () => {
     widget.destroy();
   });
 
-  it('explains the same rejection in Chinese', async () => {
+  it('explains the same rejection in Russian', async () => {
     installFetch({
       streamEvents: [
         'event: error\ndata: {"error": "nope", "code": "identity_mismatch"}',
       ],
     });
 
-    const widget = makeWidget('zh-CN');
+    const widget = makeWidget('ru-RU');
     await widget.init();
     basjoo().identify({ email: EMAIL, hash: HASH });
     await new Promise((resolve) => setTimeout(resolve, 0));
     await sendOne();
 
     const error = document.querySelector('.basjoo-error') as HTMLElement;
-    expect(error.textContent).toBe('无法验证您的身份，请刷新页面并重新登录。');
+    expect(error.textContent).toBe(
+      'Не удалось подтвердить вашу личность. Обновите страницу и войдите снова.',
+    );
 
     widget.destroy();
   });

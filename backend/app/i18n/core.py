@@ -8,10 +8,10 @@ from typing import Iterable, Optional
 from fastapi import Request
 from starlette.middleware.base import BaseHTTPMiddleware
 
-# gettext 当前仅提供这些后台/认证翻译目录
-SUPPORTED_LOCALES = ['zh-CN', 'en-US']
-DEFAULT_LOCALE = 'zh-CN'
-RUNTIME_FALLBACK_LOCALES = ('en-US', 'zh-CN')
+# gettext catalogs currently shipped for admin/auth responses
+SUPPORTED_LOCALES = ['ru-RU', 'en-US']
+DEFAULT_LOCALE = 'ru-RU'
+RUNTIME_FALLBACK_LOCALES = ('ru-RU', 'en-US')
 
 # 翻译文件路径
 LOCALES_DIR = Path(__file__).parent / 'locales'
@@ -23,10 +23,13 @@ _locale_fallback_cache: dict[str, list[str]] = {}
 
 _LOCALE_ALIAS_MAP = {
     'en': 'en-US',
+    'ru': 'ru-RU',
     'fr': 'fr-FR',
     'ja': 'ja-JP',
     'de': 'de-DE',
     'es': 'es-ES',
+    # Legacy Chinese Accept-Language tags stay recognizable after normalize;
+    # get_translation / get_locale_from_request map unsupported tags to DEFAULT.
     'zh-hans': 'zh-CN',
     'zh-cn': 'zh-CN',
     'zh-sg': 'zh-CN',
@@ -90,18 +93,10 @@ def build_locale_fallbacks(locale: Optional[str]) -> list[str]:
 
     fallbacks = [normalized]
     language = normalized.split('-', 1)[0]
-    lower_normalized = normalized.lower()
-
-    if language == 'zh':
-        if 'Hant' in normalized or lower_normalized in {'zh-tw', 'zh-hk', 'zh-mo'}:
-            fallbacks.extend(['zh-Hant', 'zh-TW', 'zh-HK', 'zh-CN', 'zh'])
-        else:
-            fallbacks.extend(['zh-Hans', 'zh-CN', 'zh'])
-    else:
-        preferred = _LOCALE_ALIAS_MAP.get(language)
-        if preferred:
-            fallbacks.append(preferred)
-        fallbacks.append(language)
+    preferred = _LOCALE_ALIAS_MAP.get(language)
+    if preferred:
+        fallbacks.append(preferred)
+    fallbacks.append(language)
 
     resolved = _dedupe_preserve_order([*fallbacks, *RUNTIME_FALLBACK_LOCALES])
     _locale_fallback_cache[normalized] = resolved
@@ -177,11 +172,15 @@ def get_locale_from_request(request: Request) -> str:
 
     locale = normalize_locale(request.query_params.get('locale'))
     if locale:
-        return locale
+        if locale in SUPPORTED_LOCALES:
+            return locale
+        # Explicit but unsupported (e.g. legacy zh-CN) → default Russian.
+        return DEFAULT_LOCALE
 
     accept_language = request.headers.get('accept-language', '')
     for candidate in parse_accept_language(accept_language):
-        return candidate
+        if candidate in SUPPORTED_LOCALES:
+            return candidate
 
     return DEFAULT_LOCALE
 

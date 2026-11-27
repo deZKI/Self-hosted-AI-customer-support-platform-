@@ -149,7 +149,7 @@ async def test_attachment_text_lands_below_chunks_and_inside_the_untrusted_wrapp
     # Inside the labelled untrusted wrapper, with the filename naming the source.
     header_index = content.index(attachment_service.ATTACHMENT_BLOCK_HEADER)
     assert header_index < content.index(ATTACHMENT_TEXT)
-    assert "[附件: invoice.txt]" in content
+    assert "[Вложение: invoice.txt]" in content
 
 @pytest.mark.asyncio(loop_scope="function")
 async def test_attachment_injection_is_capped_and_says_so(

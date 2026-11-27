@@ -63,6 +63,7 @@ AsyncSessionLocal = _create_sessionmaker(engine)
 
 def _build_default_agent(workspace_id: int):
     from app.modules.agents.models import Agent
+    from app.modules.agents.prompt_templates import load_default_system_prompt
 
     raw_api_key = settings.deepseek_api_key
 
@@ -71,7 +72,7 @@ def _build_default_agent(workspace_id: int):
         workspace_id=workspace_id,
         name="AI Agent",
         description="Default AI Customer Service Agent",
-        system_prompt="You are a helpful customer service assistant.",
+        system_prompt=load_default_system_prompt(),
         model="deepseek-v4-flash",
         temperature=0.7,
         max_tokens=DEFAULT_AGENT_MAX_TOKENS,

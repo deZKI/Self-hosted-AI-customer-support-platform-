@@ -601,7 +601,7 @@ class AgentConfig(BaseModel):
         default="general",
         description="Persona type: general, customer-service, sales, custom",
     )
-    widget_title: Optional[str] = Field(default="AI 客服", description="Widget title")
+    widget_title: Optional[str] = Field(default="AI-ассистент", description="Widget title")
     widget_color: Optional[str] = Field(
         default="#06B6D4", description="Widget theme color"
     )

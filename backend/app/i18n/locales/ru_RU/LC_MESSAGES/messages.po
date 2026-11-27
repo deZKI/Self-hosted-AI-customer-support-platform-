@@ -1,0 +1,99 @@
+# Russian translations
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: ru_RU\n"
+
+# Authentication
+msgid "Invalid credentials"
+msgstr "Ошибка аутентификации, проверьте адрес электронной почты и пароль"
+
+msgid "Not logged in"
+msgstr "Вы не вошли в систему, сначала выполните вход"
+
+msgid "Session expired, please log in again"
+msgstr "Сессия истекла, войдите снова"
+
+msgid "User not found"
+msgstr "Пользователь не найден"
+
+msgid "Account has been deactivated"
+msgstr "Учётная запись отключена"
+
+msgid "Invalid email or password"
+msgstr "Неверный адрес электронной почты или пароль"
+
+msgid "Email already registered"
+msgstr "Этот адрес электронной почты уже зарегистрирован"
+
+msgid "Current password is incorrect"
+msgstr "Текущий пароль неверен"
+
+msgid "Password too short"
+msgstr "Пароль должен содержать не менее 8 символов"
+
+msgid "System already has an administrator"
+msgstr "В системе уже есть администратор, обратитесь к нему для управления учётными записями"
+
+# API Errors
+msgid "Agent not found"
+msgstr "Агент не найден"
+
+msgid "URL fetching failed"
+msgstr "Не удалось загрузить URL"
+
+msgid "Index rebuild failed"
+msgstr "Не удалось перестроить индекс"
+
+# API Responses
+msgid "Operation successful"
+msgstr "Операция выполнена успешно"
+
+msgid "URL added successfully"
+msgstr "URL успешно добавлен"
+
+msgid "QA item imported successfully"
+msgstr "Вопрос-ответ успешно импортирован"
+
+msgid "Q&A item updated successfully"
+msgstr "Вопрос-ответ успешно обновлён"
+
+msgid "Q&A item deleted successfully"
+msgstr "Вопрос-ответ успешно удалён"
+
+# Authentication
+msgid "Too many login attempts. Please try again later."
+msgstr "Слишком много попыток входа. Попробуйте позже."
+
+# System Messages
+msgid "Request body too large"
+msgstr "Тело запроса слишком большое"
+
+# Document processing errors
+msgid "Document processing failed. Please upload a valid, readable document and try again."
+msgstr "Не удалось обработать документ. Загрузите корректный читаемый документ и попробуйте снова."
+
+msgid "File content could not be read. Please upload a valid text document encoded as UTF-8."
+msgstr "Не удалось прочитать содержимое файла. Загрузите текстовый документ в кодировке UTF-8."
+
+msgid "No readable text could be found. Please upload a document that contains readable text."
+msgstr "Не найден читаемый текст. Загрузите документ, содержащий читаемый текст."
+
+msgid "File content does not match the selected document type. Please upload a valid, readable document."
+msgstr "Содержимое файла не соответствует выбранному типу документа. Загрузите корректный читаемый документ."
+
+# #41 — transcript email + lead form
+msgid "SMTP is not configured"
+msgstr "SMTP не настроен"
+
+msgid "Could not send the transcript email"
+msgstr "Не удалось отправить письмо с расшифровкой диалога"
+
+msgid "Transcript sent"
+msgstr "Расшифровка отправлена"
+
+msgid "Transcript was already sent"
+msgstr "Расшифровка уже была отправлена"
+
+msgid "This session has no contact email"
+msgstr "У этой сессии нет контактного адреса электронной почты"

@@ -1,0 +1,41 @@
+"""Persona system-prompt templates for new agents."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from app.modules.chat.prompt_templates import load_prompt
+
+_PROMPTS_DIR = Path(__file__).resolve().parent / "prompts"
+
+PERSONA_TEMPLATE_NAMES = frozenset(
+    {
+        "default",
+        "customer_support",
+        "sales",
+    }
+)
+
+# API persona_type → template file stem
+PERSONA_FILE_BY_TYPE = {
+    "general": "default",
+    "customer-service": "customer_support",
+    "sales": "sales",
+}
+
+
+def load_persona_prompt(persona_type: str) -> str:
+    """Load the Russian built-in system prompt for a preset persona."""
+    name = PERSONA_FILE_BY_TYPE.get(persona_type)
+    if name is None:
+        raise ValueError(f"Unknown persona type: {persona_type!r}")
+    return load_prompt(
+        name,
+        directory=_PROMPTS_DIR,
+        whitelist=PERSONA_TEMPLATE_NAMES,
+    )
+
+
+def load_default_system_prompt() -> str:
+    """Fallback system prompt when the agent has none configured."""
+    return load_persona_prompt("general")

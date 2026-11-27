@@ -32,13 +32,19 @@ UNANSWERED_MIN_QUESTION_CHARS = 15
 LOW_CONFIDENCE_THRESHOLD = 0.5
 
 #: The agent has no `restricted_reply` configured and the provider failed.
-DEFAULT_RESTRICTED_REPLY = "抱歉，当前服务繁忙，请稍后再试。"
+DEFAULT_RESTRICTED_REPLY = (
+    "Извините, сервис временно недоступен. Попробуйте позже."
+)
 
 #: The provider returned nothing at all.
-DEFAULT_EMPTY_ANSWER_REPLY = "抱歉，我暂时无法回答这个问题，请换个方式提问。"
+DEFAULT_EMPTY_ANSWER_REPLY = (
+    "Извините, сейчас не могу ответить на этот вопрос. Попробуйте переформулировать."
+)
 
 #: The per-minute rate limiter answered instead of the model.
-DEFAULT_RATE_LIMIT_REPLY = "抱歉，当前服务受限，请稍后再试。"
+DEFAULT_RATE_LIMIT_REPLY = (
+    "Извините, сервис временно ограничен. Попробуйте позже."
+)
 
 #: Every built-in "the model did not answer" sentence. `looks_like_fallback`
 #: compares against all of them, so a tenant that leaves `restricted_reply`

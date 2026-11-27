@@ -92,11 +92,17 @@ async def select_procedure(db: AsyncSession, agent_id: str) -> Procedure | None:
 
 def build_procedure_block(procedure: Procedure, step_index: int) -> str:
     """The numbered step list plus the one-step-per-turn rule."""
+    from app.modules.chat.prompt_templates import load_chat_prompt
+
     steps = _normalise_steps(procedure.steps)
-    lines = [
-        f"当前流程「{procedure.name}」共 {len(steps)} 步，"
-        f"本轮只执行第 {step_index + 1} 步并等待用户回应："
-    ]
+    # Template holds the instruction; step texts are appended as data.
+    header = load_chat_prompt(
+        "procedure",
+        procedure_name=procedure.name,
+        step_count=len(steps),
+        current_step=step_index + 1,
+    )
+    lines = [header]
     for index, step in enumerate(steps, 1):
         lines.append(f"{index}. {step['text']}")
     return "\n".join(lines)

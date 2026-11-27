@@ -114,6 +114,7 @@ services:
   # ============================================
   local-embed:
     image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.8
+    platform: linux/amd64
     container_name: basjoo-local-embed
     command:
       - "--model-id"

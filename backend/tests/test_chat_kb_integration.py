@@ -133,7 +133,7 @@ async def test_playground_chat_uses_kb_context_after_indexing():
                 # The unique test phrase should be in the system message
                 assert "BasjooPlaygroundTestPhrase" in system_content
                 assert "knowledge-verified-2024" in system_content
-                assert "background" in system_content.lower() or "背景" in system_content
+                assert "справочн" in system_content.lower() or "источник" in system_content.lower() or "background" in system_content.lower()
 
 class RecordingParser:
     def __init__(self):
@@ -368,8 +368,8 @@ async def test_kb_ingestion_to_retrieval_regression_path():
                 )
 
                 # Verify the content includes KB context markers
-                assert "背景资料" in system_content or "background" in system_content.lower(), (
-                    "System message should contain KB context marker (背景资料 or background)"
+                assert "справочн" in system_content.lower() or "источник" in system_content.lower(), (
+                    "System message should contain KB context marker"
                 )
 
                 # Verify source metadata is preserved
@@ -420,7 +420,4 @@ async def test_chat_context_ignores_a_document_that_failed_ingestion():
 
                 mock_kb_svc.retrieve.assert_called_once()
                 system_content = result["messages"][0]["content"]
-                assert (
-                    "No relevant information" in system_content
-                    or "no relevant information" in system_content.lower()
-                )
+                assert "не найдено релевантной информации" in system_content.lower()

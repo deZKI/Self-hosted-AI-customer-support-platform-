@@ -906,7 +906,11 @@ class APIService {
 	}
 
 	private getLocale(): string {
-		return localStorage.getItem("basjoo_locale") || "zh-CN";
+		const stored = localStorage.getItem("basjoo_locale");
+		if (stored === "en-US" || stored === "ru-RU") {
+			return stored;
+		}
+		return "ru-RU";
 	}
 
 	private getStreamBaseUrl(): string {

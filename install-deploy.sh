@@ -1,7 +1,9 @@
 #!/bin/sh
 set -eu
 
-BASJOO_REPO_URL=${BASJOO_REPO_URL:-https://github.com/haoyiyin/basjoo}
+# No upstream default: when not run from a checkout, the operator must set an
+# explicit fork URL. REPO_URL is accepted as an alias for BASJOO_REPO_URL.
+BASJOO_REPO_URL=${BASJOO_REPO_URL:-${REPO_URL:-}}
 BASJOO_BRANCH=${BASJOO_BRANCH:-main}
 BASJOO_FORCE_CLEAN=${BASJOO_FORCE_CLEAN:-1}
 INSTALL_DOCKER_URL=${INSTALL_DOCKER_URL:-https://get.docker.com}
@@ -219,7 +221,15 @@ gitc() {
 	git -c safe.directory="$BASJOO_DIR" -c safe.directory="$SCRIPT_DIR" "$@"
 }
 
+require_repo_url() {
+	if [ -n "$BASJOO_REPO_URL" ]; then
+		return 0
+	fi
+	fail "Not running from a repository checkout. Set BASJOO_REPO_URL or REPO_URL to this fork's git URL before cloning. Upstream https://github.com/haoyiyin/basjoo is not cloned by default."
+}
+
 clone_repo() {
+	require_repo_url
 	ensure_repo_dir_ready
 	if [ ! -d "$BASJOO_DIR" ]; then
 		run_root mkdir -p "$BASJOO_DIR"
@@ -232,6 +242,15 @@ clone_repo() {
 }
 
 sync_repo() {
+	# Already inside this project's tree: use the checkout as-is, never reset it
+	# to a remote (that would wipe local fork changes).
+	if [ "$IS_REPO_SCRIPT" -eq 1 ]; then
+		log "Using local repository checkout at $BASJOO_DIR"
+		return 0
+	fi
+
+	require_repo_url
+
 	if [ -e "$BASJOO_DIR" ] && [ ! -d "$BASJOO_DIR" ]; then
 		fail "Target path $BASJOO_DIR exists and is not a directory."
 	fi

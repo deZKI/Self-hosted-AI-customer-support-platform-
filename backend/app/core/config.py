@@ -225,8 +225,10 @@ class Settings(BaseSettings):
     # Empty (the default) means: trust `X-Forwarded-Host`, then `Host`.
     public_base_url: str = ""
 
-    # 应用
-    app_name: str = "Basjoo"
+    # 应用 / branding (APP_NAME, APP_LOGO_URL, APP_FAVICON_URL)
+    app_name: str = "AI Assistant"
+    app_logo_url: str = ""
+    app_favicon_url: str = ""
     app_port: int = 8000
 
     # 限流

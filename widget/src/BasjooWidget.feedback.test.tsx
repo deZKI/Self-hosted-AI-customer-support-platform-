@@ -268,15 +268,15 @@ describe('BasjooWidget thumbs feedback (#70)', () => {
     widget.destroy();
   });
 
-  it('uses the Chinese copy in zh-CN', async () => {
+  it('uses the Russian copy in ru-RU', async () => {
     installFetch();
-    const widget = makeWidget('zh-CN');
+    const widget = makeWidget('ru-RU');
     await widget.init();
     await sendOne();
 
     const { up, down } = thumbs();
-    expect(up?.getAttribute('aria-label')).toBe('有帮助');
-    expect(down?.getAttribute('aria-label')).toBe('没有帮助');
+    expect(up?.getAttribute('aria-label')).toBe('Полезно');
+    expect(down?.getAttribute('aria-label')).toBe('Бесполезно');
 
     widget.destroy();
   });

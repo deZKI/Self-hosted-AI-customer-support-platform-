@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
+import { formatDateTime } from "../lib/formatDate";
 import { Icon } from "./Icon";
 import { api } from "../services/api";
 import type { QaImportPair, QaItem, QaMatchResponse } from "../services/api";
@@ -77,16 +78,11 @@ export function parseImportPairs(raw: string): QaImportPair[] {
 	return pairs;
 }
 
-function formatHitTime(value: string | null | undefined): string {
-	if (!value) return "";
-	const date = new Date(value);
-	if (Number.isNaN(date.getTime())) return "";
-	return date.toLocaleString(undefined, {
-		month: "short",
-		day: "numeric",
-		hour: "2-digit",
-		minute: "2-digit",
-	});
+function formatHitTime(
+	value: string | null | undefined,
+	locale?: string | null,
+): string {
+	return formatDateTime(value, locale);
 }
 
 export interface QaManagementProps {
@@ -95,7 +91,7 @@ export interface QaManagementProps {
 }
 
 export default function QaManagement({ kbId: kbIdProp }: QaManagementProps) {
-	const { t } = useTranslation("common");
+	const { t, i18n } = useTranslation("common");
 	const params = useParams<{ kbId: string }>();
 	const kbId = kbIdProp ?? params.kbId;
 
@@ -609,7 +605,7 @@ export default function QaManagement({ kbId: kbIdProp }: QaManagementProps) {
 					<ul className="list" data-testid="qa-list">
 						{items.map((item) => {
 							const busy = busyId === item.id;
-							const hitAt = formatHitTime(item.last_hit_at);
+							const hitAt = formatHitTime(item.last_hit_at, i18n?.language);
 							return (
 								<li
 									key={item.id}

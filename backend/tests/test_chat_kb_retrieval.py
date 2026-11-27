@@ -152,7 +152,7 @@ async def test_chat_system_message_includes_kb_context():
                 system_content = system_msg.get("content", "")
 
                 # Should contain the KB context marker
-                assert "背景资料" in system_content or "relevant information" in system_content.lower()
+                assert "справочн" in system_content.lower() or "источник" in system_content.lower() or "relevant information" in system_content.lower()
                 # Should contain the retrieved text
                 assert "BasjooKB2024TEST" in system_content
 
@@ -224,7 +224,7 @@ async def test_chat_kb_retrieval_without_kb_id_returns_no_context():
                 system_msg = next((m for m in messages if m.get("role") == "system"), None)
                 assert system_msg is not None
                 system_content = system_msg.get("content", "")
-                assert "No relevant information" in system_content or "no relevant information" in system_content.lower()
+                assert "не найдено релевантной информации" in system_content.lower()
 
 
 DIMENSION = 4
@@ -441,7 +441,7 @@ async def test_ready_kb_content_with_unique_phrase_passed_to_chat_context():
                 )
 
                 # Verify the content structure indicates KB context injection
-                assert "背景资料" in system_content or "relevant information" in system_content.lower(), (
+                assert "справочн" in system_content.lower() or "источник" in system_content.lower() or "relevant information" in system_content.lower(), (
                     "System message should contain KB context marker"
                 )
 

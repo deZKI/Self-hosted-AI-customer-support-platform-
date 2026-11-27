@@ -294,16 +294,16 @@ describe('BasjooWidget prechat form (#73)', () => {
     widget.destroy();
   });
 
-  it('localizes the form copy in zh-CN', async () => {
+  it('localizes the form copy in ru-RU', async () => {
     installFetch({ prechatMode: 'required' });
-    const widget = makeWidget('zh-CN');
+    const widget = makeWidget('ru-RU');
     await widget.init();
 
     const form = prechatForm()!;
-    expect(form.querySelector('.basjoo-prechat-title')?.textContent).toBe('开始之前');
-    expect(form.querySelector('.basjoo-prechat-submit')?.textContent).toBe('开始对话');
+    expect(form.querySelector('.basjoo-prechat-title')?.textContent).toBe('Перед началом');
+    expect(form.querySelector('.basjoo-prechat-submit')?.textContent).toBe('Начать диалог');
     const labels = Array.from(form.querySelectorAll('.basjoo-prechat-label')).map((el) => el.textContent);
-    expect(labels).toEqual(['姓名', '邮箱']);
+    expect(labels).toEqual(['Имя', 'Эл. почта']);
 
     widget.destroy();
   });

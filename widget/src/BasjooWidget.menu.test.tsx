@@ -138,16 +138,16 @@ describe('BasjooWidget visitor menu (#75)', () => {
   it('renders a three-dots control beside the handoff button, labelled in both locales', async () => {
     installFetch();
 
-    const zh = makeWidget('zh-CN');
-    await zh.init();
+    const ru = makeWidget('ru-RU');
+    await ru.init();
     expect(menuToggle()).toBeTruthy();
-    expect(menuToggle().getAttribute('aria-label')).toBe('对话选项');
-    expect(newChatBtn().textContent).toBe('新对话');
-    expect(endChatBtn().textContent).toBe('结束对话');
+    expect(menuToggle().getAttribute('aria-label')).toBe('Параметры чата');
+    expect(newChatBtn().textContent).toBe('Новый диалог');
+    expect(endChatBtn().textContent).toBe('Завершить диалог');
     // It sits in the header, next to the human-handoff button.
     expect(document.querySelector('.basjoo-header .basjoo-human')).toBeTruthy();
     expect(document.querySelector('.basjoo-header .basjoo-menu-toggle')).toBeTruthy();
-    zh.destroy();
+    ru.destroy();
 
     document.querySelectorAll('#basjoo-widget-container').forEach((el) => el.remove());
     document.querySelectorAll('#basjoo-widget-styles').forEach((el) => el.remove());

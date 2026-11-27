@@ -93,14 +93,14 @@ async def test_creating_pair_changes_next_prompt_with_no_kb_reindex(
 
     after = await _system_content(default_agent_id, "你们的退款窗口是多长时间？")
     assert ANSWER in after
-    assert "以下问答对与用户问题高度相关，请优先采用其中的答案：" in after
-    assert f"[问答1] 问：{QUESTION}" in after
+    assert "Следующие пары вопрос–ответ высоко релевантны запросу пользователя" in after
+    assert f"[Вопрос-ответ 1] Вопрос: {QUESTION}" in after
 
 @pytest.mark.asyncio
 async def test_qa_hit_outranks_contradicting_kb_chunk(
     client, default_agent_id, bound_kb_id, fake_qa_index, recording_embeddings, monkeypatch
 ):
-    """Assertion 2: the Q&A layer appears before `[来源1]` in the system content."""
+    """Assertion 2: the Q&A layer appears before `[Источник 1]` in the system content."""
     _install_kb_chunks(monkeypatch, [KB_CONTRADICTION])
     created = await client.post(
         f"/api/v1/knowledge-bases/{bound_kb_id}/qa-items",
@@ -111,7 +111,7 @@ async def test_qa_hit_outranks_contradicting_kb_chunk(
     content = await _system_content(default_agent_id, QUESTION)
     assert KB_CONTRADICTION in content, "the KB chunk is still present"
     assert ANSWER in content
-    assert content.index(ANSWER) < content.index("[来源1]"), (
+    assert content.index(ANSWER) < content.index("[Источник 1]"), (
         "the curated answer must be stated before the contradicting chunk"
     )
 

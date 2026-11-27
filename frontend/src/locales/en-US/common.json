@@ -1,5 +1,5 @@
 {
-  "appName": "Basjoo",
+  "appName": "AI Assistant",
   "tagline": "Intelligent System",
   "theme": {
     "light": "Light Mode",
@@ -280,7 +280,7 @@
       "crawlInProgress": "URL crawling in progress, please wait before saving",
       "rebuildInProgress": "Index rebuild in progress, please try again later"
     },
-    "welcomeMessage": "Hello! I'm a Basjoo assistant. How can I help you?",
+    "welcomeMessage": "Hello! I'm an AI Assistant. How can I help you?",
     "widgetTitle": "Window Title",
     "themeColor": "Theme Color",
     "previewEffect": "Preview",
@@ -288,7 +288,7 @@
     "welcomeMessageSettingsDesc": "The first message visitors see when they open the chat window.",
     "welcomeMessageTip1": "Suggest using friendly and professional greetings.",
     "welcomeMessageTip2": "Briefly explain the features and scope of customer service.",
-    "welcomeMessageExample": "Example: 'Hello! I'm a Basjoo assistant. How can I help you?'",
+    "welcomeMessageExample": "Example: 'Hello! I'm an AI Assistant. How can I help you?'",
     "firstMessageDesc": "First message displayed when visitors open the chat window",
     "historyRetention": "Conversation History Retention (Days)",
     "historyRetentionDesc": "Set the retention time for conversation records.",
@@ -342,7 +342,7 @@
     "yandexGptDesc": "Yandex Cloud AI Studio (OpenAI-compatible)",
     "yandexFolderId": "Yandex Folder ID",
     "yandexFolderIdDesc": "Cloud folder ID from Yandex Cloud console. Used as x-folder-id / project.",
-    "maxTokens": "Max tokens",
+    "maxTokens": "Max Tokens",
     "googleDesc": "Official Google API, supports Gemini Pro/Flash models",
     "volcengine": "Volcengine (Doubao)",
     "moonshot": "Moonshot (Kimi)",
@@ -390,7 +390,6 @@
     "tempTip2": "1: More balanced, suitable for daily conversations",
     "tempTip3": "2: More creative, suitable for brainstorming",
     "tempAdvice": "Suggested value: 0.3-0.8",
-    "maxTokens": "Max Tokens",
     "maxTokensDesc": "Control the maximum length of a single AI response.",
     "maxTokensTip1": "The larger the value, the longer the response can be, but it consumes more API quota.",
     "maxTokensTip2": "Short response: 512-1024",
@@ -452,7 +451,7 @@
     "firstMessageSettingsDesc": "The first message visitors see when they open the chat window.",
     "friendlyGreeting": "Suggest using friendly and professional greetings.",
     "explainService": "Briefly explain the features and scope of customer service.",
-    "exampleMessage": "Example: 'Hello! I'm a Basjoo assistant. How can I help you?'",
+    "exampleMessage": "Example: 'Hello! I'm an AI Assistant. How can I help you?'",
     "firstMessageDisplay": "First message displayed when visitors open the chat window",
     "retentionDays": "Conversation History Retention Days",
     "retentionDaysDesc": "Set the retention time for conversation records.",
@@ -622,7 +621,6 @@
       "description": "Manage the console language and the sign-in password for this account.",
       "languageSection": "Language",
       "languageDescription": "Choose the console language. Your choice is saved on this device.",
-      "languageZh": "Chinese",
       "languageEn": "English",
       "passwordSection": "Change password",
       "passwordDescription": "Update the sign-in password for this account. New passwords need at least 8 characters.",
@@ -637,7 +635,8 @@
       "currentPasswordIncorrect": "Current password is incorrect",
       "accountInfoSection": "Account information",
       "name": "Name",
-      "email": "Email"
+      "email": "Email",
+      "languageRu": "Russian"
     },
     "widgetAppearanceWhenHint": "Applied to the widget on every page load, for every visitor, the moment you save."
   },

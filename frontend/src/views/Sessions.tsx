@@ -12,6 +12,7 @@ import { useIsMobile } from '../hooks/useMediaQuery'
 import { WS_BASE_URL } from '../lib/env'
 import { api, substituteMacroVariables } from '../services/api'
 import type { Macro } from '../services/api'
+import { formatDateTime } from '../lib/formatDate'
 import { formatAssistantMessageContent } from '../utils/citations'
 
 interface Session {
@@ -86,7 +87,7 @@ function confidenceLabel(confidence: number | null | undefined): string {
 }
 
 export default function Sessions() {
-  const { t } = useTranslation('common')
+  const { t, i18n } = useTranslation('common')
   const { agentId } = useParams<{ agentId?: string }>()
   const [searchParams] = useSearchParams()
   const { token, admin } = useAuth()
@@ -513,15 +514,8 @@ export default function Sessions() {
     }
   }
 
-  const formatTime = (dateString: string) => {
-    const date = new Date(dateString)
-    return date.toLocaleString(undefined, {
-      month: 'short',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-    })
-  }
+  const formatTime = (dateString: string) =>
+    formatDateTime(dateString, i18n?.language)
 
   /**
    * Revise answer (issue item 4): the operator's correction is posted as a

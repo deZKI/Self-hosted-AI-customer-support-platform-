@@ -60,7 +60,10 @@ async def test_two_step_procedure_advances_one_step_per_turn(
 
     first = await _call_chat(default_agent_id, session_public_id, "我要退款。")
     first_content = _system(first)
-    assert "当前流程「退款流程」共 2 步，本轮只执行第 1 步并等待用户回应：" in first_content
+    assert (
+        "Текущая процедура «退款流程»: всего 2 шагов. "
+        "На этом ходе выполни только шаг 1 и дождись ответа пользователя:"
+    ) in first_content
     assert "1. 先确认用户要办理的是退款还是换货。" in first_content
     assert "2. 请用户提供订单号，并说明处理时效。" in first_content
 
@@ -71,7 +74,7 @@ async def test_two_step_procedure_advances_one_step_per_turn(
     # Second turn: the next step, and the pointer is 2 (the count of steps run).
     second = await _call_chat(default_agent_id, session_public_id, "退款。")
     second_content = _system(second)
-    assert "本轮只执行第 2 步并等待用户回应：" in second_content
+    assert "На этом ходе выполни только шаг 2 и дождись ответа пользователя:" in second_content
     assert "1. 先确认用户要办理的是退款还是换货。" in second_content
 
     state = await _session_state(session_public_id)
@@ -79,7 +82,7 @@ async def test_two_step_procedure_advances_one_step_per_turn(
 
     # Third turn: the script is exhausted — detached, nothing injected.
     third = await _call_chat(default_agent_id, session_public_id, "订单号 12345。")
-    assert "当前流程「退款流程」" not in _system(third)
+    assert "Текущая процедура «退款流程»" not in _system(third)
     state = await _session_state(session_public_id)
     assert state.active_procedure_id is None
     assert state.procedure_step == 0
@@ -309,7 +312,7 @@ async def test_procedure_block_is_numbered_and_last_in_the_prompt(
     content = _system(result)
 
     assert content.index("固定事实：营业到 22:00。") < content.index(
-        "当前流程「顺序验证流程」"
+        "Текущая процедура «顺序验证流程»"
     ), "the procedure is appended after every other layer"
     assert content.count("1. ") >= 1
     assert "2. " in content

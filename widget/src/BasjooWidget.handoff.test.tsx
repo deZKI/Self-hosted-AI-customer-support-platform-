@@ -92,13 +92,13 @@ describe('BasjooWidget human handoff (#43)', () => {
   it('renders a labelled "Talk to a human" affordance in both locales', async () => {
     installFetch(ONLINE_CONFIG);
 
-    const zh = makeWidget('zh-CN');
-    await zh.init();
-    const zhButton = document.querySelector('.basjoo-human') as HTMLButtonElement;
-    expect(zhButton).toBeTruthy();
-    expect(zhButton.getAttribute('aria-label')).toBe('转人工');
-    expect(zhButton.textContent).toContain('转人工');
-    zh.destroy();
+    const ru = makeWidget('ru-RU');
+    await ru.init();
+    const ruButton = document.querySelector('.basjoo-human') as HTMLButtonElement;
+    expect(ruButton).toBeTruthy();
+    expect(ruButton.getAttribute('aria-label')).toBe('Связаться с оператором');
+    expect(ruButton.textContent).toContain('Связаться с оператором');
+    ru.destroy();
 
     document.querySelectorAll('#basjoo-widget-container').forEach((el) => el.remove());
     document.querySelectorAll('#basjoo-widget-styles').forEach((el) => el.remove());

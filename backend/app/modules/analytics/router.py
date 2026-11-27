@@ -103,7 +103,7 @@ async def _visible_agent_ids(
 
 
 def _request_locale(request: Request) -> Optional[str]:
-    """The caller's locale: `?locale=`, else `Accept-Language`, else zh-CN.
+    """The caller's locale: `?locale=`, else `Accept-Language`, else ru-RU.
 
     Resolved with the same helper the rest of the API uses (`i18n.core`), so the
     window label an operator sees matches the language of the console they are

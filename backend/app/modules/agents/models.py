@@ -22,6 +22,13 @@ from app.core.config import DEFAULT_AGENT_MAX_TOKENS, DEFAULT_AGENT_SIMILARITY_T
 from app.core.constants import DEFAULT_WIDGET_COLOR
 
 
+def _default_agent_system_prompt() -> str:
+    """SQLAlchemy insert default — text from agents/prompts/default.md."""
+    from app.modules.agents.prompt_templates import load_default_system_prompt
+
+    return load_default_system_prompt()
+
+
 class Agent(Base):
     """Agent模型"""
 
@@ -39,9 +46,9 @@ class Agent(Base):
     description = Column(Text, nullable=True)
     avatar = Column(String(500), nullable=True)
 
-    # LLM配置
+    # LLM-конфиг (default.md при создании без явного system_prompt).
     system_prompt = Column(
-        Text, nullable=False, default="You are a helpful customer service assistant."
+        Text, nullable=False, default=_default_agent_system_prompt
     )
     model = Column(String(100), nullable=False, default="gpt-4o-mini")
     temperature = Column(Float, nullable=False, default=0.7)
@@ -111,8 +118,10 @@ class Agent(Base):
         Integer, nullable=False, default=20
     )  # 每分钟对话限制（0表示不限制）
     restricted_reply = Column(
-        Text, nullable=True, default="抱歉，当前服务受限，请稍后再试。"
-    )  # 自动回复（速率限制、AI 服务异常等场景）
+        Text,
+        nullable=True,
+        default="Извините, сервис временно ограничен. Попробуйте позже.",
+    )  # автоответ (лимит, сбой AI и т.п.)
     last_error_code = Column(String(50), nullable=True)
     last_error_message = Column(Text, nullable=True)
     last_error_at = Column(DateTime(timezone=True), nullable=True)
@@ -124,12 +133,12 @@ class Agent(Base):
     )  # general, customer-service, sales, custom
 
     # Widget 配置
-    widget_title = Column(String(100), nullable=True, default="AI 客服")
+    widget_title = Column(String(100), nullable=True, default="AI-ассистент")
     # One default, defined once in constants.py: the console accent
     # (hsl(48 96% 49%) == #F9CA02, frontend/src/index.css).
     widget_color = Column(String(20), nullable=True, default=DEFAULT_WIDGET_COLOR)
     welcome_message = Column(
-        Text, nullable=True, default="您好！我是Basjoo助手，有什么可以帮您的吗？"
+        Text, nullable=True, default="Здравствуйте! Чем могу помочь?"
     )
     history_days = Column(Integer, nullable=False, default=30)
 

@@ -144,7 +144,7 @@ describe('BasjooWidget has no degraded notice (#62 removed #44)', () => {
     widget.destroy();
   });
 
-  it('renders no notice for the retired Chinese copy in zh-CN', async () => {
+  it('renders no notice for the retired Chinese copy when legacy zh-CN falls back to Russian', async () => {
     installFetch({ message_id: 2, session_id: 'sess_2', degraded: true, model: null });
 
     const widget = makeWidget('zh-CN');

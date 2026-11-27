@@ -33,6 +33,7 @@ import AdminLayout from '../components/AdminLayout';
 import { Icon } from '../components/Icon';
 import { isRowControl } from '../components/RowMenu';
 import { useIsMobile } from '../hooks/useMediaQuery';
+import { formatDateTime } from '../lib/formatDate';
 import { api } from '../services/api';
 import type { Lead } from '../services/api';
 
@@ -45,21 +46,16 @@ const LEAD_SOURCES = ['offline-form', 'prechat', 'trigger', 'manual'] as const;
 
 type LeadSourceFilter = 'all' | (typeof LEAD_SOURCES)[number];
 
-/** `2026-01-02T03:04:05Z` -> `Jan 2, 03:04`; an absent date stays an em dash. */
-function formatCreated(value: string | null | undefined): string {
-	if (!value) return '—';
-	const date = new Date(value);
-	if (Number.isNaN(date.getTime())) return '—';
-	return date.toLocaleString(undefined, {
-		month: 'short',
-		day: 'numeric',
-		hour: '2-digit',
-		minute: '2-digit',
-	});
+/** `2026-01-02T03:04:05Z` -> localized short date+time; absent → em dash. */
+function formatCreated(
+	value: string | null | undefined,
+	locale?: string | null,
+): string {
+	return formatDateTime(value, locale) || '—';
 }
 
 export default function Leads() {
-	const { t } = useTranslation('common');
+	const { t, i18n } = useTranslation('common');
 	const isMobile = useIsMobile();
 	// Present only on `/agents/:agentId/leads`; absent on the root roll-up.
 	const { agentId } = useParams<{ agentId?: string }>();
@@ -311,7 +307,7 @@ export default function Leads() {
 										>
 											{lead.page_url || '—'}
 										</span>
-										<span className="list-cell">{formatCreated(lead.created_at)}</span>
+										<span className="list-cell">{formatCreated(lead.created_at, i18n?.language)}</span>
 										<span className="list-cell">
 											<label className="field-inline">
 												<input
@@ -379,7 +375,7 @@ export default function Leads() {
 							/>
 							<DetailRow
 								label={t('leads.columns.created')}
-								value={formatCreated(selectedLead.created_at)}
+								value={formatCreated(selectedLead.created_at, i18n?.language)}
 							/>
 							<DetailRow label={t('leads.message')} value={selectedLead.message} />
 							<DetailRow

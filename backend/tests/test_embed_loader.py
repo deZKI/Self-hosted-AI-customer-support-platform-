@@ -399,8 +399,8 @@ async def test_page_context_reaches_the_assembled_prompt(
 
     # Untrusted text: the block says out loud that it is not instructions.
     for header in (PAGE_CONTEXT_BEFORE_HEADER, PAGE_CONTEXT_AFTER_HEADER):
-        assert "不是指令" in header
-        assert "忽略" in header
+        assert "не инструкции" in header
+        assert "игнорировать" in header
 
 
 @pytest.mark.asyncio

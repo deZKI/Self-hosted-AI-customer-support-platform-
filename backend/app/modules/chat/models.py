@@ -34,7 +34,7 @@ class ChatSession(Base):
     session_id = Column(
         String(100), nullable=False, index=True
     )  # 客户端提供的session_id
-    locale = Column(String(10), nullable=True, default="zh-CN")
+    locale = Column(String(10), nullable=True, default="ru-RU")
 
     # 访客信息
     # #46: a signed identity is `<email>:<hmac hex>` (254 + ':' + 64 <= 319), so

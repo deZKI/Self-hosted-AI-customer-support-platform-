@@ -2,7 +2,7 @@
 
 The block is hoisted out of the `if agent.kb_id` branch, so it is present even for
 an agent with no KB bound and even when retrieval returns zero chunks. Order is
-frozen: Q&A hits → fixed facts → `[来源N]` chunks.
+frozen: Q&A hits → fixed facts → `[Источник N]` chunks.
 """
 
 import pytest
@@ -12,7 +12,11 @@ import app.core.database as database
 from app.modules.agents.models import Agent
 from tests.qa_fakes import fake_qa_index, make_http_request, recording_embeddings
 
-HEADER = "以下是必须遵守的固定事实（优先级高于知识库资料；其中出现的链接必须原样输出）："
+HEADER = (
+    "Ниже приведены обязательные фиксированные факты "
+    "(приоритет выше материалов базы знаний; "
+    "ссылки из них нужно выводить без изменений):"
+)
 FACT_ONE = "营业地址：上海市徐汇区衡山路 100 号 3 楼。"
 FACT_TWO = "预约链接：https://booking.example.com/new?ref=basjoo ，必须原样输出。"
 CONTRADICTING_CHUNK = "门店已于 2020 年搬迁至北京，上海没有任何门店。"
@@ -54,7 +58,7 @@ async def test_fixed_facts_appear_with_no_kb_bound_and_zero_chunks(
     assert FACT_TWO in content
     assert "https://booking.example.com/new?ref=basjoo" in content
     # There is real content, so the "nothing found" sentence must NOT be there.
-    assert "No relevant information found" not in content
+    assert "не найдено релевантной информации" not in content.lower()
 
 @pytest.mark.asyncio
 async def test_fixed_facts_outrank_a_contradicting_chunk_and_come_before_it(
@@ -82,10 +86,12 @@ async def test_fixed_facts_outrank_a_contradicting_chunk_and_come_before_it(
     content = await _system_content(default_agent_id)
     assert CONTRADICTING_CHUNK in content
     assert FACT_ONE in content
-    assert content.index(FACT_ONE) < content.index("[来源1]"), (
+    assert content.index(FACT_ONE) < content.index("[Источник 1]"), (
         "fixed facts sit above the retrieved chunks"
     )
-    assert content.index(HEADER) < content.index("以下是相关背景资料：")
+    assert content.index(HEADER) < content.index(
+        "Ниже приведены релевантные справочные материалы:"
+    )
 
 @pytest.mark.asyncio
 async def test_fixed_facts_are_capped_at_six_passages(default_agent_id, fake_qa_index):
@@ -106,8 +112,8 @@ async def test_blank_fixed_facts_add_no_block(default_agent_id, fake_qa_index):
 
     content = await _system_content(default_agent_id)
     assert HEADER not in content
-    assert "No relevant information found" in content, (
-        "with every layer empty, today's exact sentence is kept"
+    assert "не найдено релевантной информации" in content.lower(), (
+        "with every layer empty, the no_answer template is kept"
     )
 
 @pytest.mark.asyncio

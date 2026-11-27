@@ -16,7 +16,7 @@ import pytest
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 LOCALES_DIR = BACKEND_DIR / "app" / "i18n" / "locales"
-LOCALES = ("en_US", "zh_CN")
+LOCALES = ("en_US", "ru_RU")
 
 EXISTING_PASSWORD = "testpassword123"  # conftest's test admin
 NEW_PASSWORD = "brandnew-password-456"
@@ -77,7 +77,32 @@ def test_compile_mo_round_trips_through_gettext(locale: str) -> None:
 
 
 @pytest.mark.asyncio
-async def test_wrong_password_is_chinese_for_zh_cn(client):
+async def test_wrong_password_is_russian_for_ru_ru(client):
+    response = await client.post(
+        "/api/admin/me/password",
+        json={"current_password": "totally-wrong-123", "new_password": NEW_PASSWORD},
+        headers={"Accept-Language": "ru-RU"},
+    )
+
+    assert response.status_code == 400, response.text
+    assert response.json()["detail"] == "Текущий пароль неверен"
+
+
+@pytest.mark.asyncio
+async def test_wrong_password_locale_query_param_wins_over_header(client):
+    response = await client.post(
+        "/api/admin/me/password?locale=ru-RU",
+        json={"current_password": "totally-wrong-123", "new_password": NEW_PASSWORD},
+        headers={"Accept-Language": "en-US"},
+    )
+
+    assert response.status_code == 400, response.text
+    assert response.json()["detail"] == "Текущий пароль неверен"
+
+
+@pytest.mark.asyncio
+async def test_legacy_zh_cn_accept_language_falls_back_to_russian(client):
+    """Unsupported legacy zh-CN must resolve safely to the Russian default."""
     response = await client.post(
         "/api/admin/me/password",
         json={"current_password": "totally-wrong-123", "new_password": NEW_PASSWORD},
@@ -85,19 +110,7 @@ async def test_wrong_password_is_chinese_for_zh_cn(client):
     )
 
     assert response.status_code == 400, response.text
-    assert response.json()["detail"] == "当前密码不正确"
-
-
-@pytest.mark.asyncio
-async def test_wrong_password_locale_query_param_wins_over_header(client):
-    response = await client.post(
-        "/api/admin/me/password?locale=zh-CN",
-        json={"current_password": "totally-wrong-123", "new_password": NEW_PASSWORD},
-        headers={"Accept-Language": "en-US"},
-    )
-
-    assert response.status_code == 400, response.text
-    assert response.json()["detail"] == "当前密码不正确"
+    assert response.json()["detail"] == "Текущий пароль неверен"
 
 
 @pytest.mark.asyncio
@@ -113,15 +126,15 @@ async def test_wrong_password_is_english_for_en_us(client):
 
 
 @pytest.mark.asyncio
-async def test_short_password_is_chinese_for_zh_cn(client):
+async def test_short_password_is_russian_for_ru_ru(client):
     response = await client.post(
         "/api/admin/me/password",
         json={"current_password": EXISTING_PASSWORD, "new_password": "shortie"},
-        headers={"Accept-Language": "zh-CN"},
+        headers={"Accept-Language": "ru-RU"},
     )
 
     assert response.status_code == 400, response.text
-    assert response.json()["detail"] == "密码长度至少为8个字符"
+    assert response.json()["detail"] == "Пароль должен содержать не менее 8 символов"
 
 
 @pytest.mark.asyncio

@@ -181,7 +181,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 	 * explicitly so the toggle actually decides.
 	 */
 	const localeHeaders = useCallback(
-		() => ({ "Accept-Language": i18n?.language || "zh-CN" }),
+		() => ({ "Accept-Language": i18n?.language || "ru-RU" }),
 		[i18n?.language],
 	);
 

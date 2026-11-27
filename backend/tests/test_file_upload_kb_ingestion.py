@@ -197,7 +197,7 @@ class TestFileUploadKbIngestion:
 
         for locale, expected_fragments in [
             ("en-US", ["valid", "document"]),
-            ("zh-CN", ["文件", "文档"]),
+            ("ru-RU", ["документ", "корректн"]),
         ]:
             response = await client.get(
                 f"/api/v1/knowledge-bases/{bound_kb_id}/files:list?locale={locale}"

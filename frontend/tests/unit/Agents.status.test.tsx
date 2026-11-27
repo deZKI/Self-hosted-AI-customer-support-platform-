@@ -4,13 +4,13 @@
  *
  *   active            -> badge-success  + status.active      (进行中)
  *   paused  (is_active === false, deleted_at === null)
- *                     -> badge-warning  + agents.statusPaused   (已停用)
+ *                     -> badge-warning  + agents.statusPaused   (Приостановлен)
  *   deleted (deleted_at set)
- *                     -> badge-error    + agents.statusDeleted  (已删除)
+ *                     -> badge-error    + agents.statusDeleted  (Удалён)
  *
  * Before this fix both the paused and the deleted row rendered
  * `agents.statusInactive`, so a pause and a 7-day-pending deletion were
- * indistinguishable, and the word used ("已停用") means "paused".
+ * indistinguishable, and the word used ("Приостановлен") means "paused".
  */
 import React from "react";
 import { readFileSync } from "node:fs";
@@ -193,7 +193,7 @@ function localeAgents(locale: string): Record<string, string> {
 
 describe("agents status locale strings (#29)", () => {
 	const expected: Array<[string, string, string]> = [
-		["zh-CN", "已停用", "已删除"],
+		["ru-RU", "Приостановлен", "Удалён"],
 		["en-US", "Paused", "Deleted"],
 	];
 

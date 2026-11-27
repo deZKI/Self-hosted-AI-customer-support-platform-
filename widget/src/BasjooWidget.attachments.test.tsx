@@ -167,11 +167,11 @@ describe('BasjooWidget attachments (#71)', () => {
   it('renders a paperclip inside the input area in both locales', async () => {
     installFetch();
 
-    const zh = makeWidget('zh-CN');
-    await zh.init();
+    const ru = makeWidget('ru-RU');
+    await ru.init();
     expect(document.querySelector('.basjoo-input-area .basjoo-attach')).toBeTruthy();
-    expect(attachBtn().getAttribute('aria-label')).toBe('添加附件');
-    zh.destroy();
+    expect(attachBtn().getAttribute('aria-label')).toBe('Прикрепить файл');
+    ru.destroy();
 
     document.querySelectorAll('#basjoo-widget-container').forEach((el) => el.remove());
     document.querySelectorAll('#basjoo-widget-styles').forEach((el) => el.remove());
@@ -349,16 +349,16 @@ describe('BasjooWidget attachments (#71)', () => {
     widget.destroy();
   });
 
-  it('localizes the caps copy in zh-CN', async () => {
+  it('localizes the caps copy in ru-RU', async () => {
     installFetch();
-    const widget = makeWidget('zh-CN');
+    const widget = makeWidget('ru-RU');
     await widget.init();
 
     pick([makeFile('huge.txt', 5 * 1024 * 1024 + 1)]);
     await new Promise((resolve) => setTimeout(resolve, 20));
 
     const error = document.querySelector('.basjoo-error') as HTMLElement | null;
-    expect(error?.textContent).toBe('单个文件不能超过 5 MB');
+    expect(error?.textContent).toBe('Каждый файл должен быть не больше 5 МБ');
 
     widget.destroy();
   });

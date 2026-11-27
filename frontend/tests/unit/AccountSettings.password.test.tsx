@@ -29,7 +29,7 @@ vi.mock('../../src/context/AuthContext', () => ({
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
     t: (key: string) => key,
-    i18n: { language: 'zh-CN', changeLanguage },
+    i18n: { language: 'ru-RU', changeLanguage },
   }),
 }));
 
