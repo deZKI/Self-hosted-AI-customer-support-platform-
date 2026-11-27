@@ -114,14 +114,16 @@ async def test_chat_stream_without_api_key_reports_api_key_missing(setup_test_db
 
 async def test_missing_key_never_builds_a_mock_llm(monkeypatch, setup_test_db):
     """`prepare_chat_request` падает до вызова `get_llm_service`."""
-    from app.modules.chat.exports import router as endpoints
+    from app.modules.chat.exports import prepare_chat_request
 
     agent_id = await _keyless_agent()
 
     def _explode(**kwargs):  # pragma: no cover - must never be reached
         raise AssertionError("get_llm_service must not be called without a key")
 
-    monkeypatch.setattr(endpoints, "get_llm_service", _explode)
+    monkeypatch.setattr(
+        "app.modules.chat.services.chat.get_llm_service", _explode
+    )
 
     class _Request:
         headers: dict[str, str] = {}
@@ -129,7 +131,7 @@ async def test_missing_key_never_builds_a_mock_llm(monkeypatch, setup_test_db):
     from app.modules.chat.exports import ChatRequest
     async with database.AsyncSessionLocal() as session:
         with pytest.raises(Exception) as excinfo:
-            await endpoints.prepare_chat_request(
+            await prepare_chat_request(
                 ChatRequest(agent_id=agent_id, message="hi"), _Request(), session
             )
 
@@ -138,15 +140,17 @@ async def test_missing_key_never_builds_a_mock_llm(monkeypatch, setup_test_db):
 
 
 def test_stream_error_code_and_message_for_missing_api_key():
-    """SSE mapping helpers пинятся напрямую, без HTTP."""
+    """SSE mapping: код из типизированного исключения, не из текста detail."""
     from fastapi import HTTPException
 
+    from app.modules.agents.exceptions import api_key_missing_bad_request
     from app.modules.chat.exports import (
         get_safe_stream_error_message,
         get_stream_error_code,
     )
 
-    error = HTTPException(status_code=400, detail=EXPECTED_DETAIL)
+    error = api_key_missing_bad_request()
+    assert error.detail == EXPECTED_DETAIL
 
     code = get_stream_error_code(error)
     assert code == "API_KEY_MISSING"
@@ -154,6 +158,6 @@ def test_stream_error_code_and_message_for_missing_api_key():
         "Configure an LLM API key before chatting"
     )
 
-    # Other 400s keep the generic code: the API-key branch must not swallow them.
+    # Plain 400 без ``code`` — generic BAD_REQUEST.
     generic = HTTPException(status_code=400, detail="something else")
     assert get_stream_error_code(generic) == "BAD_REQUEST"

@@ -20,44 +20,17 @@ from app.core.logging import safe_error_message
 from app.integrations.embeddings.document_parser import DocumentParser, INVALID_TEXT_EMPTY_MESSAGE
 from app.integrations.qdrant.service import QdrantKbService
 from app.modules.knowledge.constants import (
-    MAX_UPLOAD_FILENAME_LENGTH,
     PROCESSING_ERROR_MESSAGE_FALLBACK,
     PROCESSING_ERROR_MESSAGE_MAX_LENGTH,
     UPLOAD_ROOT,
-    WINDOWS_RESERVED_BASENAMES,
 )
 from app.modules.knowledge.models import KbChunk, KbDocument, KnowledgeBase
+from app.common.files import sanitise_upload_filename
 from app.modules.knowledge.repositories import DocumentRepository
 from app.modules.webhooks.exports import enqueue_webhook_for_agent_id
 
 logger = logging.getLogger(__name__)
 
-def sanitise_upload_filename(name: str) -> str:
-    """Единственное допустимое имя файла для строки БД и файловой системы.
-
-    Убирает управляющие символы (включая NUL), нейтрализует разделители путей,
-    префиксует Windows device-имена (``CON``, ``COM1``, ...) символом ``_``,
-    схлопывает пробелы, сохраняет расширение и ограничивает длину
-    ``MAX_UPLOAD_FILENAME_LENGTH``. ``""``, если ничего пригодного не осталось —
-    эндпоинт загрузки кладёт это в ``errors[]`` по файлу.
-    """
-    cleaned = "".join(
-        "_" if ch in "/\\" else ch for ch in str(name or "") if ch.isprintable()
-    )
-    cleaned = " ".join(cleaned.split())
-    if not cleaned:
-        return ""
-
-    if "." in cleaned:
-        stem, _, suffix = cleaned.rpartition(".")
-        ext = f".{suffix}" if suffix else ""
-    else:
-        stem, ext = cleaned, ""
-
-    if stem.strip(" .").upper() in WINDOWS_RESERVED_BASENAMES:
-        stem = f"_{stem}"
-
-    return f"{stem[: max(MAX_UPLOAD_FILENAME_LENGTH - len(ext), 0)]}{ext}"
 
 def _format_processing_error_message(exc: Exception) -> str:
     """Ограниченная техническая причина для сохранения (без локализации)."""

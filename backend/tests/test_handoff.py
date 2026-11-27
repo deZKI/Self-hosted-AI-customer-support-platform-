@@ -533,11 +533,11 @@ def _pin_clock(monkeypatch, moment=FROZEN_NOW):
     Заморожены только часы: `answer_gate` зовёт реальный `is_online` — сломанный
     парсер расписания или проводка видны здесь, а не маскируются patch'ем.
     """
-    import app.modules.chat.session_state as session_state
-    from app.modules.chat.exports import is_online as real_is_online
+    import app.modules.chat.services.chat as chat_service
+    from app.modules.agents.exports import is_online as real_is_online
 
     monkeypatch.setattr(
-        session_state,
+        chat_service,
         "is_online",
         lambda agent, now=None: real_is_online(agent, moment),
     )

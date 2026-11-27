@@ -212,6 +212,47 @@ class Agent(Base):
     )
     knowledge_base = relationship("KnowledgeBase", back_populates="agent")
 
+    # --- поведение агента (без БД / внешних API) --------------------------------
+
+    FALLBACK_MODE_OFF = "off"
+    FALLBACK_MODE_KEYWORD = "keyword"
+    _FALLBACK_MODES = frozenset({FALLBACK_MODE_OFF, FALLBACK_MODE_KEYWORD})
+
+    def resolved_fallback_mode(self) -> str:
+        """Читает ``fallback_mode``; NULL / пустое / legacy → ``off``.
+
+        Единый reader для решений о scripted keyword. Неизвестные значения
+        (в т.ч. legacy ``llm``, ``llm_then_keyword``) → ``off``.
+        """
+        raw = getattr(self, "fallback_mode", None)
+        if not isinstance(raw, str):
+            return self.FALLBACK_MODE_OFF
+        normalised = raw.strip().lower()
+        return (
+            normalised
+            if normalised in self._FALLBACK_MODES
+            else self.FALLBACK_MODE_OFF
+        )
+
+    @property
+    def keyword_mode_enabled(self) -> bool:
+        """True, если keyword-fallback явно включён оператором."""
+        return self.resolved_fallback_mode() == self.FALLBACK_MODE_KEYWORD
+
+    def wants_keyword_fallback(self) -> bool:
+        """Алиас ``keyword_mode_enabled`` для call-sites scripted path."""
+        return self.keyword_mode_enabled
+
+    @property
+    def is_deleted(self) -> bool:
+        """Soft-delete: ``deleted_at`` проставлен."""
+        return getattr(self, "deleted_at", None) is not None
+
+    @property
+    def is_live(self) -> bool:
+        """Публично доступен: активен и не soft-deleted."""
+        return bool(getattr(self, "is_active", False)) and not self.is_deleted
+
 class AgentMember(Base):
     """Членство админа в агенте."""
 

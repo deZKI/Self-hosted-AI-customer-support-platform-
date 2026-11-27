@@ -101,7 +101,7 @@ class _ScriptedLLM:
 
 def _install_llm(monkeypatch, text: str) -> None:
     monkeypatch.setattr(
-        "app.modules.chat.router.get_llm_service", lambda **kwargs: _ScriptedLLM(text)
+        "app.modules.chat.services.chat.get_llm_service", lambda **kwargs: _ScriptedLLM(text)
     )
 
 def _install_kb_chunks(monkeypatch, chunks: list[tuple[str, float]]):
@@ -123,7 +123,7 @@ def _install_kb_chunks(monkeypatch, chunks: list[tuple[str, float]]):
                 for index, (text, score) in enumerate(chunks)
             ]
 
-    monkeypatch.setattr("app.modules.chat.router.KbRetrievalService", FakeRetriever)
+    monkeypatch.setattr("app.modules.chat.services.chat.KbRetrievalService", FakeRetriever)
 
 async def _set_restricted_reply(agent_id: str, value: str | None) -> None:
     async with database.AsyncSessionLocal() as session:

@@ -10,6 +10,12 @@ import importlib
 from typing import Any
 
 _EXPORTS: dict[str, tuple[str, str | None]] = {
+    "KeywordHit": ("app.modules.knowledge.services.keyword_match", "KeywordHit"),
+    "MIN_KEYWORD_LENGTH": ("app.modules.knowledge.services.keyword_match", "MIN_KEYWORD_LENGTH"),
+    "match": ("app.modules.knowledge.services.keyword_match", "match"),
+    "match_for_kb": ("app.modules.knowledge.services.keyword_match", "match_for_kb"),
+    "normalize": ("app.modules.knowledge.services.keyword_match", "normalize"),
+
     "DocumentProcessingScheduler": ("app.modules.knowledge.scheduler", "DocumentProcessingScheduler"),
     "DocumentRepository": ("app.modules.knowledge.repositories", "DocumentRepository"),
     "KbChunk": ("app.modules.knowledge.models", "KbChunk"),
@@ -33,7 +39,7 @@ _EXPORTS: dict[str, tuple[str, str | None]] = {
     "get_embedding_api_key": ("app.modules.knowledge.services.documents", "get_embedding_api_key"),
     "process_url_refetch": ("app.modules.knowledge.services.url", "process_url_refetch"),
     "qa_embedding_hash": ("app.modules.knowledge.services.qa", "qa_embedding_hash"),
-    "sanitise_upload_filename": ("app.modules.knowledge.services.documents", "sanitise_upload_filename"),
+    "sanitise_upload_filename": ("app.common.files", "sanitise_upload_filename"),
     "url_fetch_scheduler": ("app.modules.knowledge.scheduler", "url_fetch_scheduler"),
 }
 

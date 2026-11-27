@@ -9,6 +9,8 @@ from app.common.hashing import (
     normalise_page_text,
 )
 from app.common.sql_text import normalized_question_sql
+from app.common.files import sanitise_upload_filename
+from app.common.sse import sse_event
 from app.common.text import clip_text
 from app.common.urls import (
     normalize_url,
@@ -29,4 +31,6 @@ __all__ = [
     "normalized_question_sql",
     "parse_iso_datetime",
     "clip_text",
+    "sanitise_upload_filename",
+    "sse_event",
 ]

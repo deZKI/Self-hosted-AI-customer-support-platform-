@@ -262,36 +262,40 @@ async def test_delete_still_opens_the_seven_day_window(client, default_agent_id)
 
 
 def test_stream_error_code_map_covers_pause_and_delete():
-    """Юнит-пин SSE mapping helpers; старые маппинги на месте."""
+    """Юнит-пин SSE: код берётся из типизированного исключения, не из detail."""
     from fastapi import HTTPException
 
+    from app.modules.agents.exceptions import (
+        agent_deleted_gone,
+        agent_paused_forbidden,
+        api_key_missing_bad_request,
+        widget_origin_forbidden,
+    )
     from app.modules.chat.exports import (
         get_safe_stream_error_message,
         get_stream_error_code,
     )
 
-    paused = HTTPException(status_code=403, detail=PAUSED_DETAIL)
+    paused = agent_paused_forbidden()
     assert get_stream_error_code(paused) == "AGENT_PAUSED"
+    assert paused.detail == PAUSED_DETAIL
     assert get_safe_stream_error_message("AGENT_PAUSED") == "This assistant is paused"
 
-    deleted = HTTPException(status_code=410, detail="Agent is deleted")
+    deleted = agent_deleted_gone()
     assert get_stream_error_code(deleted) == "AGENT_DELETED"
     assert (
         get_safe_stream_error_message("AGENT_DELETED")
         == "This assistant is no longer available"
     )
 
-    # Existing mappings unchanged.
+    # Без ``code`` — только status → generic FORBIDDEN / BAD_REQUEST.
     assert (
         get_stream_error_code(HTTPException(status_code=403, detail="Request was denied"))
         == "FORBIDDEN"
     )
-    assert (
-        get_stream_error_code(HTTPException(status_code=403, detail="Widget origin not allowed"))
-        == "ORIGIN_NOT_ALLOWED"
-    )
-    missing_key = HTTPException(status_code=400, detail=KEYLESS_DETAIL)
-    assert get_stream_error_code(missing_key) == "API_KEY_MISSING"
+    assert get_stream_error_code(widget_origin_forbidden()) == "ORIGIN_NOT_ALLOWED"
+    assert get_stream_error_code(api_key_missing_bad_request()) == "API_KEY_MISSING"
+    assert api_key_missing_bad_request().detail == KEYLESS_DETAIL
 
 
 @pytest.mark.asyncio
@@ -319,6 +323,8 @@ async def test_chat_guards_are_ordered_and_independent():
         agent.id = "agent_guard"
         agent.deleted_at = deleted_at
         agent.is_active = is_active
+        # Явно: MagicMock иначе даёт truthy на любой незаданный attr.
+        agent.is_deleted = deleted_at is not None
         return agent
 
     async def _prepare(agent):

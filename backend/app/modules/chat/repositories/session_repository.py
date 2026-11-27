@@ -13,7 +13,6 @@ from sqlalchemy import and_, delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.chat.models import ChatSession
-from app.modules.chat.outcome_classifier import classify_candidates_query
 
 
 class ChatSessionRepository:
@@ -106,7 +105,143 @@ class ChatSessionRepository:
     async def list_classify_candidates(
         self, *, cutoff: datetime, limit: int
     ) -> Sequence[ChatSession]:
+        """Завершённые тихие сессии без outcome (тик классификатора)."""
+        from app.modules.chat.services.outcome_classifier import CLASSIFIABLE_STATUSES
+
         result = await self._session.execute(
-            classify_candidates_query(cutoff, limit)
+            select(ChatSession)
+            .where(
+                ChatSession.status.in_(CLASSIFIABLE_STATUSES),
+                ChatSession.outcome.is_(None),
+                or_(
+                    ChatSession.updated_at <= cutoff,
+                    (ChatSession.updated_at.is_(None))
+                    & (ChatSession.created_at <= cutoff),
+                ),
+            )
+            .order_by(ChatSession.created_at.asc())
+            .limit(limit)
         )
         return result.scalars().all()
+
+    async def find_active_by_agent_and_public_id(
+        self, agent_id: str, public_session_id: str
+    ) -> Optional[ChatSession]:
+        """Активная (не closed) сессия по публичному id агента."""
+        result = await self._session.execute(
+            select(ChatSession)
+            .where(
+                ChatSession.agent_id == agent_id,
+                ChatSession.session_id == public_session_id,
+                ChatSession.status != "closed",
+            )
+            .order_by(ChatSession.created_at.desc(), ChatSession.id.desc())
+        )
+        return result.scalars().first()
+
+    async def find_open_by_agent_and_visitor(
+        self, agent_id: str, visitor_id: str
+    ) -> Optional[ChatSession]:
+        """Свежая незакрытая сессия агента для visitor_id."""
+        result = await self._session.execute(
+            select(ChatSession)
+            .where(
+                ChatSession.agent_id == agent_id,
+                ChatSession.visitor_id == visitor_id,
+                ChatSession.status != "closed",
+            )
+            .order_by(ChatSession.created_at.desc(), ChatSession.id.desc())
+            .limit(1)
+        )
+        return result.scalars().first()
+
+    async def resolve_public(self, public_session_id: str) -> Optional[ChatSession]:
+        """Публичная сессия: предпочитаем незакрытую, затем свежую."""
+        from sqlalchemy import case
+
+        result = await self._session.execute(
+            select(ChatSession)
+            .where(ChatSession.session_id == public_session_id)
+            .order_by(
+                case((ChatSession.status == "closed", 1), else_=0),
+                ChatSession.created_at.desc(),
+                ChatSession.id.desc(),
+            )
+        )
+        return result.scalars().first()
+
+    async def list_admin_filtered(
+        self,
+        *,
+        agent_id: Optional[str] = None,
+        agent_ids: Optional[Sequence[str]] = None,
+        workspace_id: Optional[int] = None,
+        status: Optional[str] = None,
+        keyword: Optional[str] = None,
+        low_confidence: bool = False,
+        unanswered: bool = False,
+        low_confidence_threshold: float = 0.5,
+        skip: int = 0,
+        limit: int = 50,
+    ) -> tuple[Sequence[ChatSession], int]:
+        """Список сессий для admin console с фильтрами качества.
+
+        Скоуп: один ``agent_id``, список ``agent_ids`` (membership) или
+        join по ``workspace_id``. Commit не выполняется.
+        """
+        from sqlalchemy import func
+
+        from app.modules.agents.models import Agent
+        from app.modules.chat.models import ChatMessage
+
+        query = select(ChatSession)
+        if agent_id:
+            query = query.where(ChatSession.agent_id == agent_id)
+        elif workspace_id is not None:
+            query = query.join(Agent, Agent.id == ChatSession.agent_id).where(
+                Agent.workspace_id == workspace_id
+            )
+        elif agent_ids is not None:
+            query = query.where(
+                ChatSession.agent_id.in_(list(agent_ids) or ["__none__"])
+            )
+
+        if status:
+            query = query.where(ChatSession.status == status)
+        if keyword:
+            query = query.where(ChatSession.visitor_id.ilike(f"%{keyword}%"))
+
+        if low_confidence:
+            query = query.where(
+                select(ChatMessage.id)
+                .where(
+                    ChatMessage.session_id == ChatSession.id,
+                    ChatMessage.role == "assistant",
+                    ChatMessage.confidence.isnot(None),
+                    ChatMessage.confidence < low_confidence_threshold,
+                )
+                .exists()
+            )
+        if unanswered:
+            query = query.where(
+                select(ChatMessage.id)
+                .where(
+                    ChatMessage.session_id == ChatSession.id,
+                    ChatMessage.role == "assistant",
+                    ChatMessage.is_unanswered.is_(True),
+                )
+                .exists()
+            )
+
+        query = query.order_by(ChatSession.updated_at.desc().nulls_first())
+        total = int(
+            (
+                await self._session.scalar(
+                    select(func.count()).select_from(query.subquery())
+                )
+            )
+            or 0
+        )
+        result = await self._session.execute(query.offset(skip).limit(limit))
+        return result.scalars().all(), total
+

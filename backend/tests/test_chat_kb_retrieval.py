@@ -43,6 +43,7 @@ async def test_chat_calls_kb_retrieval_with_agent_threshold():
     mock_agent.rate_limit_per_minute = 0
     mock_agent.restricted_reply = None
     mock_agent.deleted_at = None
+    mock_agent.is_deleted = False
     mock_agent.is_active = True
 
     mock_session = AsyncMock()
@@ -60,17 +61,17 @@ async def test_chat_calls_kb_retrieval_with_agent_threshold():
     mock_http_request = MagicMock()
     mock_http_request.headers.get.return_value = ""
 
-    with patch("app.modules.chat.router.get_db") as mock_get_db:
+    with patch("app.core.database.get_db") as mock_get_db:
         mock_get_db.return_value.__aenter__ = AsyncMock(return_value=mock_session)
         mock_get_db.return_value.__aexit__ = AsyncMock(return_value=False)
 
-        with patch("app.modules.chat.router.get_or_create_chat_session") as mock_session_fn:
+        with patch("app.modules.chat.services.sessions.ChatSessionService.get_or_create") as mock_session_fn:
             mock_chat_session = MagicMock()
             mock_chat_session.id = "session_123"
             mock_chat_session.status = "active"
             mock_session_fn.return_value = mock_chat_session
 
-            with patch("app.modules.chat.router.KbRetrievalService") as mock_kb_svc_cls:
+            with patch("app.modules.chat.services.chat.KbRetrievalService") as mock_kb_svc_cls:
                 mock_kb_svc = MagicMock()
                 mock_kb_svc.retrieve = AsyncMock(return_value=[
                     {"text": "This contains XYZ123TEST unique phrase", "doc_id": "doc1", "chunk_index": 0, "score": 0.045, "filename": "test.txt"}
@@ -108,6 +109,7 @@ async def test_chat_system_message_includes_kb_context():
     mock_agent.rate_limit_per_minute = 0
     mock_agent.restricted_reply = None
     mock_agent.deleted_at = None
+    mock_agent.is_deleted = False
     mock_agent.is_active = True
 
     mock_session = AsyncMock()
@@ -126,17 +128,17 @@ async def test_chat_system_message_includes_kb_context():
     mock_http_request = MagicMock()
     mock_http_request.headers.get.return_value = ""
 
-    with patch("app.modules.chat.router.get_db") as mock_get_db:
+    with patch("app.core.database.get_db") as mock_get_db:
         mock_get_db.return_value.__aenter__ = AsyncMock(return_value=mock_session)
         mock_get_db.return_value.__aexit__ = AsyncMock(return_value=False)
 
-        with patch("app.modules.chat.router.get_or_create_chat_session") as mock_session_fn:
+        with patch("app.modules.chat.services.sessions.ChatSessionService.get_or_create") as mock_session_fn:
             mock_chat_session = MagicMock()
             mock_chat_session.id = "session_123"
             mock_chat_session.status = "active"
             mock_session_fn.return_value = mock_chat_session
 
-            with patch("app.modules.chat.router.KbRetrievalService") as mock_kb_svc_cls:
+            with patch("app.modules.chat.services.chat.KbRetrievalService") as mock_kb_svc_cls:
                 mock_kb_svc = MagicMock()
                 # Return KB results with a unique phrase
                 mock_kb_svc.retrieve = AsyncMock(return_value=[
@@ -178,6 +180,7 @@ async def test_chat_kb_retrieval_without_kb_id_returns_no_context():
     mock_agent.rate_limit_per_minute = 0
     mock_agent.restricted_reply = None
     mock_agent.deleted_at = None
+    mock_agent.is_deleted = False
     mock_agent.is_active = True
 
     mock_session = AsyncMock()
@@ -198,17 +201,17 @@ async def test_chat_kb_retrieval_without_kb_id_returns_no_context():
 
     kb_retrieval_called = False
 
-    with patch("app.modules.chat.router.get_db") as mock_get_db:
+    with patch("app.core.database.get_db") as mock_get_db:
         mock_get_db.return_value.__aenter__ = AsyncMock(return_value=mock_session)
         mock_get_db.return_value.__aexit__ = AsyncMock(return_value=False)
 
-        with patch("app.modules.chat.router.get_or_create_chat_session") as mock_session_fn:
+        with patch("app.modules.chat.services.sessions.ChatSessionService.get_or_create") as mock_session_fn:
             mock_chat_session = MagicMock()
             mock_chat_session.id = "session_123"
             mock_chat_session.status = "active"
             mock_session_fn.return_value = mock_chat_session
 
-            with patch("app.modules.chat.router.KbRetrievalService") as mock_kb_svc_cls:
+            with patch("app.modules.chat.services.chat.KbRetrievalService") as mock_kb_svc_cls:
                 mock_kb_svc = MagicMock()
                 mock_kb_svc.retrieve = AsyncMock(return_value=[])
                 mock_kb_svc_cls.return_value = mock_kb_svc
@@ -371,6 +374,7 @@ async def test_ready_kb_content_with_unique_phrase_passed_to_chat_context():
     mock_agent.rate_limit_per_minute = 0
     mock_agent.restricted_reply = None
     mock_agent.deleted_at = None
+    mock_agent.is_deleted = False
     mock_agent.is_active = True
 
     mock_session = AsyncMock()
@@ -392,18 +396,18 @@ async def test_ready_kb_content_with_unique_phrase_passed_to_chat_context():
     mock_http_request = MagicMock()
     mock_http_request.headers.get.return_value = ""
 
-    with patch("app.modules.chat.router.get_db") as mock_get_db:
+    with patch("app.core.database.get_db") as mock_get_db:
         mock_get_db.return_value.__aenter__ = AsyncMock(return_value=mock_session)
         mock_get_db.return_value.__aexit__ = AsyncMock(return_value=False)
 
-        with patch("app.modules.chat.router.get_or_create_chat_session") as mock_session_fn:
+        with patch("app.modules.chat.services.sessions.ChatSessionService.get_or_create") as mock_session_fn:
             mock_chat_session = MagicMock()
             mock_chat_session.id = "session_ready_123"
             mock_chat_session.status = "active"
             mock_session_fn.return_value = mock_chat_session
 
             # Mock KB retrieval returning content from a "ready" document
-            with patch("app.modules.chat.router.KbRetrievalService") as mock_kb_svc_cls:
+            with patch("app.modules.chat.services.chat.KbRetrievalService") as mock_kb_svc_cls:
                 mock_kb_svc = MagicMock()
                 # Simulate retrieval returning content from a ready/indexed document
                 mock_kb_svc.retrieve = AsyncMock(return_value=[

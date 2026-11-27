@@ -54,7 +54,7 @@ def _install_kb_chunks(monkeypatch, chunks: list[str]):
                 for index, text in enumerate(chunks)
             ]
 
-    monkeypatch.setattr("app.modules.chat.router.KbRetrievalService", FakeRetriever)
+    monkeypatch.setattr("app.modules.chat.services.chat.KbRetrievalService", FakeRetriever)
 
 async def _agent_row(agent_id: str) -> Agent:
     async with database.AsyncSessionLocal() as session:
@@ -136,7 +136,7 @@ async def test_delete_removes_pair_from_next_prompt(
     after = await _system_content(default_agent_id, QUESTION)
     assert ANSWER not in after
     assert after.rstrip().endswith(
-        "Please use a fallback response according to your role constraints.]"
+        "Используй запасной ответ согласно ограничениям своей роли.]"
     ), "with nothing left in any layer, today's exact sentence returns"
 
 @pytest.mark.asyncio

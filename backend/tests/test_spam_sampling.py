@@ -35,7 +35,7 @@ class _ScriptedLLM:
 
 def _install_llm(monkeypatch) -> None:
     monkeypatch.setattr(
-        "app.modules.chat.router.get_llm_service",
+        "app.modules.chat.services.chat.get_llm_service",
         lambda **kwargs: _ScriptedLLM("这是助手的正常回答。"),
     )
 
@@ -150,7 +150,7 @@ async def test_the_screened_indices_are_read_from_the_answered_turn_counter(
         sampled_turns.append(spam_check.next_answered_turn(session))
         return await real_screen(session, message, db)
 
-    monkeypatch.setattr("app.modules.chat.router.screen_answered_turn", spy)
+    monkeypatch.setattr("app.modules.chat.services.chat.screen_answered_turn", spy)
     _install_llm(monkeypatch)
     await _configure_agent(default_agent_id)
 

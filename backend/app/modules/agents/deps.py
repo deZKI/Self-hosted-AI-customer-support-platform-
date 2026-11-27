@@ -17,21 +17,21 @@ from app.core.database import get_db
 from app.core.config import DEFAULT_AGENT_MAX_TOKENS, settings
 from app.modules.agents.models import Agent
 from app.modules.agents.repository import AgentRepository
+from app.modules.agents.exceptions import (
+    agent_deleted_gone,
+    identity_mismatch_forbidden,
+    widget_origin_forbidden,
+)
 from app.modules.users.exports import AdminUser
 from app.common.urls import normalize_widget_origin
 from app.core.encryption import decrypt_api_key
-from app.modules.knowledge.exports import QaService
-from app.modules.chat.exports import (
-    KeywordHit,
-    match_for_kb,
-)
-from app.modules.chat.exports import (
+from app.modules.knowledge.exports import KeywordHit, QaService, match_for_kb
+from app.modules.agents.business_hours import (
     away_message as business_hours_away_message,
     config_payload as business_hours_config_payload,
 )
 from app.modules.chat.exports import DEFAULT_RESTRICTED_REPLY
 from app.modules.chat.exports import (
-    IDENTITY_MISMATCH,
     identity_required,
     verify_visitor_identity,
 )
@@ -85,34 +85,56 @@ def _non_empty_str(value: Any) -> Optional[str]:
     stripped = value.strip()
     return stripped or None
 
-# #60 — два режима источника ответа. `off` — безопасный default при апгрейде:
-# строка до колонки (или с legacy #44) сохраняет поведение байт в байт.
-FALLBACK_MODE_OFF = "off"
-FALLBACK_MODE_KEYWORD = "keyword"
-FALLBACK_MODES = frozenset({FALLBACK_MODE_OFF, FALLBACK_MODE_KEYWORD})
-# #60: маркер scripted-хода в `ChatResponse`, SSE `done` и строке ассистента. Текст, не ответ модели.
+# #60 — два режима источника ответа. `off` — безопасный default при апгрейде.
+# Константы дублируют Agent.* для call-sites без ORM-инстанса (dict / тесты).
+FALLBACK_MODE_OFF = Agent.FALLBACK_MODE_OFF
+FALLBACK_MODE_KEYWORD = Agent.FALLBACK_MODE_KEYWORD
+FALLBACK_MODES = Agent._FALLBACK_MODES
+# #60: маркер scripted-хода в `ChatResponse`, SSE `done` и строке ассистента.
 SCRIPTED_MODE = "scripted"
 SCRIPTED_MATCHED_BY = "keyword"
-# 3a: маркер отклонённого хода. Это НЕ ответ модели — mode должен дойти до клиента,
-# а не default `ai`, иначе нельзя отличить «бот сказал» от «мы отказали».
+# 3a: маркер отклонённого хода — mode доходит до клиента, не default `ai`.
 RATE_LIMITED_MODE = "rate_limited"
+
 
 def fallback_mode(agent: Any) -> str:
     """Читает `agent.fallback_mode`, неизвестное → `"off"`.
 
-    Единый reader для всех решений в файле. NULL, пустая строка, legacy #44
-    (`llm`, `llm_then_keyword`) и прочее → `off`; keyword-путь только явным действием оператора.
+    ORM делегирует в ``Agent.resolved_fallback_mode``; dict / duck — та же
+    семантика NULL / legacy → ``off``.
     """
-    raw = getattr(agent, "fallback_mode", None)
+    if agent is None:
+        return FALLBACK_MODE_OFF
+    resolved = getattr(agent, "resolved_fallback_mode", None)
+    if callable(resolved):
+        return resolved()
+    if isinstance(agent, dict):
+        raw = agent.get("fallback_mode")
+    else:
+        raw = getattr(agent, "fallback_mode", None)
     if not isinstance(raw, str):
         return FALLBACK_MODE_OFF
     normalised = raw.strip().lower()
     return normalised if normalised in FALLBACK_MODES else FALLBACK_MODE_OFF
 
+
 def _wants_keyword_fallback(agent: Any) -> bool:
     """True, если `fallback_mode` разрешает ответ keyword-путём без LLM."""
-    return fallback_mode(agent) == FALLBACK_MODE_KEYWORD
+    return keyword_mode_enabled(agent)
 
+
+def keyword_mode_enabled(agent: Any) -> bool:
+    """Включён ли keyword fallback. Синхронно — I/O нет.
+
+    Принимает ORM Agent, dict и duck-объекты (тесты).
+    """
+    if agent is None:
+        return False
+    # property на Agent уже bool
+    enabled = getattr(type(agent), "keyword_mode_enabled", None)
+    if isinstance(enabled, property):
+        return bool(agent.keyword_mode_enabled)
+    return fallback_mode(agent) == FALLBACK_MODE_KEYWORD
 async def _scripted_answer(
     agent: Agent,
     message: str,
@@ -358,16 +380,6 @@ async def build_agent_config_with_stats(agent: Agent, db: AsyncSession) -> dict:
     return config
 
 
-WIDGET_ORIGIN_NOT_ALLOWED_DETAIL = "Widget origin not allowed"
-WIDGET_ORIGIN_NOT_ALLOWED_CODE = "ORIGIN_NOT_ALLOWED"
-# #29: pause — отдельное состояние жизненного цикла, не soft delete; виджет отличает
-# «временно выкл» от «удалён».
-AGENT_PAUSED_DETAIL = "Agent is paused"
-# #46: identity посетителя не сходится с HMAC agent. `detail` — машинный токен,
-# SSE `code` — та же строка; виджет рисует фразу, а не голый 403.
-IDENTITY_MISMATCH_DETAIL = IDENTITY_MISMATCH
-
-
 def normalize_request_origin(value: str) -> Optional[str]:
     raw_value = value.strip()
     if not raw_value:
@@ -419,10 +431,7 @@ def enforce_widget_origin_whitelist(
         sorted(allowed_origins),
         extra={"event": "widget.origin.blocked", "agent_id": agent.id},
     )
-    raise HTTPException(
-        status_code=status.HTTP_403_FORBIDDEN,
-        detail=WIDGET_ORIGIN_NOT_ALLOWED_DETAIL,
-    )
+    raise widget_origin_forbidden()
 
 
 def enforce_signed_visitor_identity(agent: Agent, visitor_id: Optional[str]) -> None:
@@ -443,9 +452,7 @@ def enforce_signed_visitor_identity(agent: Agent, visitor_id: Optional[str]) -> 
         agent.id,
         extra={"event": "visitor.identity.rejected", "agent_id": agent.id},
     )
-    raise HTTPException(
-        status_code=status.HTTP_403_FORBIDDEN, detail=IDENTITY_MISMATCH_DETAIL
-    )
+    raise identity_mismatch_forbidden()
 
 
 def require_bound_kb(agent: Agent) -> str:
@@ -459,8 +466,8 @@ def require_bound_kb(agent: Agent) -> str:
     return str(kb_id)
 
 def ensure_agent_access(agent: Agent, current_user: AdminUser):
-    if getattr(agent, "deleted_at", None):
-        raise HTTPException(status_code=status.HTTP_410_GONE, detail="Agent is deleted")
+    if agent.is_deleted:
+        raise agent_deleted_gone()
     if current_user.role == "super_admin":
         return
     if not any(
@@ -494,8 +501,8 @@ async def require_agent_for_admin(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail=f"Agent {agent_id} not found"
         )
-    if not include_deleted and getattr(agent, "deleted_at", None):
-        raise HTTPException(status_code=status.HTTP_410_GONE, detail="Agent is deleted")
+    if not include_deleted and agent.is_deleted:
+        raise agent_deleted_gone()
 
     # super_admin workspace: совпадение workspace, без fallback по membership
     if current_user.role == "super_admin":
@@ -569,8 +576,8 @@ async def require_workspace_super_for_agent(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail=f"Agent {agent_id} not found"
         )
-    if not include_deleted and getattr(agent, "deleted_at", None):
-        raise HTTPException(status_code=status.HTTP_410_GONE, detail="Agent is deleted")
+    if not include_deleted and agent.is_deleted:
+        raise agent_deleted_gone()
 
     if current_user.role != "super_admin":
         raise HTTPException(
@@ -598,7 +605,7 @@ async def get_current_agent(
     """Текущий Agent"""
     agent = await AgentRepository(db).get_by_id(agent_id)
 
-    if not agent or getattr(agent, "deleted_at", None):
+    if not agent or agent.is_deleted:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail=f"Agent {agent_id} not found"
         )

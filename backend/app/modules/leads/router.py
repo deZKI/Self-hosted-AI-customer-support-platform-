@@ -21,7 +21,7 @@ from app.modules.auth.exports import (
     require_chat_operator,
 )
 from app.modules.agents.exports import (
-    AGENT_PAUSED_DETAIL,
+    agent_paused_forbidden,
     enforce_widget_origin_whitelist,
 )
 from app.modules.leads.entities import LeadPayload
@@ -78,9 +78,7 @@ async def submit_lead(
             status_code=status.HTTP_404_NOT_FOUND, detail="Agent not found"
         )
     if not agent.is_active:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN, detail=AGENT_PAUSED_DETAIL
-        )
+        raise agent_paused_forbidden()
 
     enforce_widget_origin_whitelist(agent, request)
 

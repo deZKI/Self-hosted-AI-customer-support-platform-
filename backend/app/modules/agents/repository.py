@@ -41,6 +41,14 @@ class AgentRepository:
         result = await self._session.execute(select(Agent).where(Agent.id == agent_id))
         return result.scalar_one_or_none()
 
+    async def list_by_ids(self, agent_ids: Sequence[str]) -> Sequence[Agent]:
+        if not agent_ids:
+            return []
+        result = await self._session.execute(
+            select(Agent).where(Agent.id.in_(list(agent_ids)))
+        )
+        return result.scalars().all()
+
     async def list_for_workspace(
         self,
         workspace_id: str,
@@ -86,6 +94,13 @@ class AgentRepository:
                 Agent.workspace_id == workspace_id,
                 Agent.deleted_at.is_(None),
             )
+        )
+        return [row[0] for row in result.all()]
+
+    async def list_ids_in_workspace(self, workspace_id: int) -> Sequence[str]:
+        """Все id агентов workspace, включая soft-deleted (scope visitor sweep)."""
+        result = await self._session.execute(
+            select(Agent.id).where(Agent.workspace_id == workspace_id)
         )
         return [row[0] for row in result.all()]
 

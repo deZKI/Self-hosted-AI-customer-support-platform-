@@ -48,7 +48,7 @@ from app.modules.agents.schemas import (
 from app.core.encryption import decrypt_api_key
 from app.integrations.llm import get_llm_service
 from app.integrations.llm.exceptions import InvalidLLMConfigError, LLMError
-from app.modules.chat.exports import (
+from app.modules.agents.business_hours import (
     away_message as business_hours_away_message,
     config_payload as business_hours_config_payload,
     is_online,

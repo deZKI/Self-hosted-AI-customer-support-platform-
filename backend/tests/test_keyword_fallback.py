@@ -10,10 +10,10 @@ from sqlalchemy import event, text
 import app.core.database as database
 from app.modules.agents.exports import Agent
 from app.modules.knowledge.exports import QaItem
-from app.modules.chat.exports import (
+from app.modules.agents.exports import keyword_mode_enabled
+from app.modules.knowledge.exports import (
     MIN_KEYWORD_LENGTH,
     KeywordHit,
-    keyword_mode_enabled,
     match,
     match_for_kb,
     normalize,
@@ -200,23 +200,23 @@ def test_keyword_is_normalised_on_the_pair_side_too():
 # ---------------------------------------------------------- keyword_mode_enabled
 
 @pytest.mark.parametrize("mode", ["keyword", "KEYWORD"])
-async def test_keyword_mode_enabled_for_keyword_modes(mode):
-    assert await keyword_mode_enabled({"fallback_mode": mode}) is True
+def test_keyword_mode_enabled_for_keyword_modes(mode):
+    assert keyword_mode_enabled({"fallback_mode": mode}) is True
 
 @pytest.mark.parametrize("mode", ["off", "llm", "llm_then_keyword", "", "bogus", None])
-async def test_keyword_mode_disabled_for_other_modes(mode):
+def test_keyword_mode_disabled_for_other_modes(mode):
     """Устаревшие значения #44 читаются как `off` (#62 / D4)."""
-    assert await keyword_mode_enabled({"fallback_mode": mode}) is False
+    assert keyword_mode_enabled({"fallback_mode": mode}) is False
 
-async def test_keyword_mode_disabled_for_missing_column():
+def test_keyword_mode_disabled_for_missing_column():
     """Объект агента до #60 без атрибута → `off`."""
     class LegacyAgent:
         pass
 
-    assert await keyword_mode_enabled(LegacyAgent()) is False
+    assert keyword_mode_enabled(LegacyAgent()) is False
 
-async def test_keyword_mode_disabled_for_none_agent():
-    assert await keyword_mode_enabled(None) is False
+def test_keyword_mode_disabled_for_none_agent():
+    assert keyword_mode_enabled(None) is False
 
 # ------------------------------------------------------------------ KeywordHit
 

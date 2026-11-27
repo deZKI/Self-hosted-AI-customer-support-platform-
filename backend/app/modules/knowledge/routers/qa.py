@@ -47,7 +47,7 @@ from app.modules.chat.exports import ChatSession
 from app.modules.knowledge.models import KnowledgeBase, QaItem
 from app.modules.knowledge.repositories import KnowledgeRepository, QaRepository
 from app.modules.chat.exports import UNANSWERED_MIN_QUESTION_CHARS
-from app.modules.chat.exports import (
+from app.modules.knowledge.exports import (
     MIN_KEYWORD_LENGTH,
     match_for_kb,
     normalize,
@@ -385,9 +385,9 @@ async def _load_session_for_admin(
     db: AsyncSession, session_id: str, current_user: AdminUser
 ) -> ChatSession:
     from app.modules.agents.exports import require_agent_for_admin
-    from app.modules.chat.exports import resolve_admin_chat_session
+    from app.modules.chat.exports import ChatSessionService
 
-    session = await resolve_admin_chat_session(db, session_id)
+    session = await ChatSessionService(db).resolve_admin(session_id)
     if not session:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Session not found"
