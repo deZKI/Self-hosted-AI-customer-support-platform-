@@ -28,7 +28,13 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 from readability import Document
 
-logging.basicConfig(level=logging.INFO)
+# Standalone service: keep a simple stdout text format (mirrors backend LOG_FORMAT=text).
+logging.basicConfig(
+    level=os.getenv("LOG_LEVEL", "INFO").upper(),
+    format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
+    datefmt="%Y-%m-%d %H:%M:%S",
+    force=True,
+)
 logger = logging.getLogger(__name__)
 
 # crawl4ai renders a real page: a JS-less one still yields only its meta
@@ -199,7 +205,7 @@ async def _close_crawler() -> None:
     try:
         await crawler.close()
     except Exception as e:
-        logger.warning(f"crawl4ai close failed: {e}")
+        logger.warning("Закрытие crawl4ai не удалось: %s", e)
 
 
 async def _crawl(url: str, timeout: int) -> CrawlOutcome:
@@ -257,13 +263,13 @@ async def _fetch_with_fallback(url: str, timeout: int = 30) -> FetchResult:
         )
     except Exception as e:
         # Chromium missing, OOM, timeout: the light path must still work.
-        logger.warning(f"crawl4ai failed for {url}: {e}, falling back to curl_cffi/httpx")
+        logger.warning("crawl4ai не удался для %s: %s, переход на curl_cffi/httpx", url, e)
     try:
         html, status_code, final_url, content_type = _fetch_following_safe_redirects(
             url, timeout, _curl_get
         )
     except Exception as e:
-        logger.warning(f"curl_cffi failed for {url}: {e}, falling back to httpx")
+        logger.warning("curl_cffi не удался для %s: %s, переход на httpx", url, e)
         html, status_code, final_url, content_type = _fetch_following_safe_redirects(
             url, timeout, _httpx_get
         )
@@ -458,7 +464,7 @@ def _extract_content(html: str, url: str) -> tuple:
 @app.post("/fetch", response_model=FetchResponse)
 async def fetch_url(request: FetchRequest):
     try:
-        logger.info(f"Fetching URL: {request.url}")
+        logger.info("Загрузка URL: %s", request.url, extra={"event": "scrapling.fetch.started"})
 
         fetched = await _fetch_with_fallback(request.url, request.timeout)
         html, status_code, final_url, content_type = fetched
@@ -533,7 +539,12 @@ async def fetch_url(request: FetchRequest):
             "fetcher": fetcher,
         }
 
-        logger.info(f"Successfully fetched {request.url}: {len(content_text)} chars")
+        logger.info(
+            "Успешно загружено %s: %s символов",
+            request.url,
+            len(content_text),
+            extra={"event": "scrapling.fetch.completed"},
+        )
         return FetchResponse(
             title=title or "",
             content=content_text,
@@ -543,7 +554,7 @@ async def fetch_url(request: FetchRequest):
         )
 
     except Exception as e:
-        logger.error(f"Error fetching {request.url}: {e}")
+        logger.error("Ошибка загрузки %s: %s", request.url, e, extra={"event": "scrapling.fetch.failed"})
         error_str = str(e)
 
         # Provide user-friendly error messages for common SSL/TLS issues
@@ -616,7 +627,11 @@ def _extract_links_from_html(
 async def discover_links(request: DiscoverRequest):
     try:
         logger.info(
-            f"Discovering links from: {request.url} with max_depth={request.max_depth}, max_pages={request.max_pages}"
+            "Discovery ссылок с %s: max_depth=%s, max_pages=%s",
+            request.url,
+            request.max_depth,
+            request.max_pages,
+            extra={"event": "scrapling.discover.started"},
         )
 
         # Parse the seed URL
@@ -641,7 +656,7 @@ async def discover_links(request: DiscoverRequest):
         seen_urls = {seed_url}
         discovered = [{"url": seed_url, "depth": 0}]
 
-        logger.info(f"Starting BFS crawl from seed: {seed_url}")
+        logger.info("Старт BFS-обхода с seed: %s", seed_url)
 
         while queue and len(discovered) < request.max_pages:
             current_url, current_depth = queue.popleft()
@@ -650,7 +665,7 @@ async def discover_links(request: DiscoverRequest):
             if current_depth >= request.max_depth:
                 continue
 
-            logger.debug(f"Fetching {current_url} at depth {current_depth}")
+            logger.debug("Загрузка %s на глубине %s", current_url, current_depth)
 
             try:
                 # Kept synchronous-callable tolerant: the BFS tests replace
@@ -661,7 +676,7 @@ async def discover_links(request: DiscoverRequest):
                 html, status_code, _, _ = fetched
 
                 if status_code >= 400:
-                    logger.warning(f"HTTP {status_code} for {current_url}")
+                    logger.warning("HTTP %s для %s", status_code, current_url)
                     continue
 
                 # Extract links from the page
@@ -688,16 +703,21 @@ async def discover_links(request: DiscoverRequest):
                         break
 
             except Exception as e:
-                logger.warning(f"Error fetching {current_url}: {e}")
+                logger.warning("Ошибка загрузки %s: %s", current_url, e)
                 continue
 
-        logger.info(f"Discovered {len(discovered)} links from {request.url}")
+        logger.info(
+            "Обнаружено %s ссылок с %s",
+            len(discovered),
+            request.url,
+            extra={"event": "scrapling.discover.completed", "results_count": len(discovered)},
+        )
         return DiscoverResponse(urls=discovered[: request.max_pages])
 
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"Error discovering links from {request.url}: {e}")
+        logger.error("Ошибка discovery ссылок с %s: %s", request.url, e, extra={"event": "scrapling.discover.failed"})
         raise HTTPException(status_code=500, detail=str(e))
 
 

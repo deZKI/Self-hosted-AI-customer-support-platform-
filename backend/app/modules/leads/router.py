@@ -113,7 +113,7 @@ async def submit_lead(
         # stranger's conversation; an unknown id is simply not linked.
         if session is None:
             logger.info(
-                "Lead submitted for agent %s with unknown session id %r",
+                "Лид отправлен для агента %s с неизвестным session id %r",
                 agent.id,
                 payload.session_id,
             )
@@ -133,11 +133,12 @@ async def submit_lead(
         status.HTTP_201_CREATED if created else status.HTTP_200_OK
     )
     logger.info(
-        "Lead %s for agent %s (session=%s, source=%s)",
-        "created" if created else "updated",
+        "Лид %s для агента %s (session=%s, source=%s)",
+        "создан" if created else "обновлён",
         agent.id,
         lead.session_id,
         lead.source,
+        extra={"event": "lead.upserted", "agent_id": agent.id, "session_id": lead.session_id},
     )
     return serialize_lead(lead)
 

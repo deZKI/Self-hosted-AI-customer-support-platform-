@@ -4,6 +4,8 @@ import hashlib
 from typing import Dict, Any, List, Tuple
 import logging
 
+from app.core.logging import safe_error_message
+
 from app.integrations.crawler.url_safety import validate_url_safe
 from app.integrations.crawler.scrapling_client import get_scrapling_client
 from app.integrations.crawler.scraping_provider import fetch_with_provider, discover_with_provider
@@ -42,7 +44,7 @@ class URLScraper:
         # SSRF 安全检查
         safe, reason = validate_url_safe(url)
         if not safe:
-            logger.warning(f"Blocked unsafe fetch of {url}: {reason}")
+            logger.warning("Заблокирована небезопасная загрузка %s: %s", url, reason)
             return {
                 "success": False,
                 "error": f"Unsafe URL: {reason}",
@@ -64,18 +66,22 @@ class URLScraper:
                 result = await client.fetch(url)
 
             if result.get("success"):
-                logger.info(
-                    f"Successfully fetched {url} via Scrapling: {len(result.get('content', ''))} chars"
+                logger.debug(
+                    "Успешно загружено %s через Scrapling: %s символов",
+                    url,
+                    len(result.get("content", "")),
                 )
             else:
                 logger.warning(
-                    f"Scrapling fetch failed for {url}: {result.get('error')}"
+                    "Загрузка Scrapling не удалась для %s: %s",
+                    url,
+                    result.get("error"),
                 )
 
             return result
 
         except Exception as e:
-            logger.error(f"Error fetching {url}: {e}")
+            logger.error("Ошибка загрузки %s: %s", url, safe_error_message(e))
             return {
                 "success": False,
                 "error": str(e),
@@ -107,7 +113,7 @@ class URLScraper:
         # SSRF 安全检查
         safe, reason = validate_url_safe(url)
         if not safe:
-            logger.warning(f"Blocked unsafe crawl seed URL {url}: {reason}")
+            logger.warning("Заблокирован небезопасный seed URL %s: %s", url, reason)
             return []
 
         try:
@@ -124,11 +130,16 @@ class URLScraper:
                 discovered = await client.discover_subpages(
                     url, max_depth=max_depth, max_pages=max_pages
                 )
-            logger.info(f"Discovered {len(discovered)} subpages from {url}")
+            logger.info(
+                "Обнаружено %s подстраниц с %s",
+                len(discovered),
+                url,
+                extra={"event": "crawler.discover.completed", "results_count": len(discovered)},
+            )
             return discovered
 
         except Exception as e:
-            logger.error(f"Error discovering subpages from {url}: {e}")
+            logger.error("Ошибка discovery подстраниц с %s: %s", url, safe_error_message(e))
             return []
 
 

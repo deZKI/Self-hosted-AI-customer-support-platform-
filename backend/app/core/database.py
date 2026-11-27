@@ -1,3 +1,4 @@
+import logging
 import os
 
 from sqlalchemy.ext.asyncio import (
@@ -14,6 +15,8 @@ from app.core.config import (
     DEFAULT_AGENT_SIMILARITY_THRESHOLD,
 )
 from app.core.encryption import encrypt_api_key
+
+logger = logging.getLogger(__name__)
 
 
 def _require_async_postgres_url(database_url: str) -> str:
@@ -139,9 +142,21 @@ async def init_db():
                 session.add(default_agent)
             await session.commit()
 
-            print(f"✓ 创建默认工作空间(ID={default_workspace.id})")
+            logger.info(
+                "Создано рабочее пространство по умолчанию: workspace_id=%s",
+                default_workspace.id,
+                extra={"event": "bootstrap.workspace.created", "workspace_id": default_workspace.id},
+            )
             if default_agent:
-                print(f"✓ 创建默认Agent(ID={default_agent.id})")
+                logger.info(
+                    "Создан AI-ассистент по умолчанию: agent_id=%s",
+                    default_agent.id,
+                    extra={
+                        "event": "bootstrap.agent.created",
+                        "agent_id": default_agent.id,
+                        "workspace_id": default_workspace.id,
+                    },
+                )
         else:
             agent_result = await session.execute(
                 select(Agent.id)
@@ -151,18 +166,40 @@ async def init_db():
             existing_agent_id = agent_result.scalar_one_or_none()
 
             if existing_agent_id:
-                print(f"✓ 默认工作空间已存在(ID={existing_workspace.id})")
-                print(f"✓ 默认Agent已存在(ID={existing_agent_id})")
+                logger.info(
+                    "Рабочее пространство и AI-ассистент по умолчанию уже существуют: workspace_id=%s, agent_id=%s",
+                    existing_workspace.id,
+                    existing_agent_id,
+                    extra={
+                        "event": "bootstrap.already_present",
+                        "workspace_id": existing_workspace.id,
+                        "agent_id": existing_agent_id,
+                    },
+                )
             elif settings.create_default_agent_on_bootstrap:
                 default_agent = _build_default_agent(existing_workspace.id)
                 session.add(default_agent)
                 await session.commit()
 
-                print(f"✓ 默认工作空间已存在(ID={existing_workspace.id})")
-                print(f"✓ 已为默认工作空间创建Agent(ID={default_agent.id})")
+                logger.info(
+                    "Для существующего рабочего пространства создан AI-ассистент: workspace_id=%s, agent_id=%s",
+                    existing_workspace.id,
+                    default_agent.id,
+                    extra={
+                        "event": "bootstrap.agent.created",
+                        "workspace_id": existing_workspace.id,
+                        "agent_id": default_agent.id,
+                    },
+                )
             else:
-                print(f"✓ 默认工作空间已存在(ID={existing_workspace.id})")
-                print("✓ 未自动创建Agent，等待管理员在后台创建")
+                logger.info(
+                    "Рабочее пространство по умолчанию уже есть (workspace_id=%s); AI-ассистент не создан автоматически",
+                    existing_workspace.id,
+                    extra={
+                        "event": "bootstrap.agent.skipped",
+                        "workspace_id": existing_workspace.id,
+                    },
+                )
                 # Startup does not create a demo agent or knowledge base. An operator
                 # creates both from the console. CREATE_DEFAULT_AGENT_ON_BOOTSTRAP
                 # remains the only opt-in that inserts an agent during init.

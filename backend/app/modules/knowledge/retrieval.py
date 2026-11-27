@@ -6,6 +6,8 @@ collection, so physical isolation replaces the old payload-level tenant filter.
 """
 
 import logging
+
+from app.core.logging import safe_error_message
 from typing import Any
 
 from sqlalchemy import select
@@ -52,13 +54,14 @@ class KbRetrievalService:
             res = await session.execute(stmt)
             row = res.first()
             if not row or not row[0]:
-                logger.info(f"Agent {agent_id} not found")
+                logger.info("Агент %s не найден", agent_id)
                 return []
             agent, kb = row[0], row[1]
 
             if not agent.kb_id or not kb:
                 logger.info(
-                    f"Agent {agent_id} has no kb_id bound, returning empty retrieval"
+                    "Агент %s без привязанной KB, пустой retrieval",
+                    agent_id,
                 )
                 return []
 
@@ -73,7 +76,7 @@ class KbRetrievalService:
                     return []
                 query_vec = embeddings[0]
             except Exception as e:
-                logger.warning(f"Query embed failed: {e}")
+                logger.warning("Ошибка эмбеддинга запроса: %s", safe_error_message(e))
                 return []
 
             # 3. Search this KB's collection (physical isolation, kb_id payload filter)
@@ -116,7 +119,11 @@ class KbRetrievalService:
                     break
 
             logger.info(
-                f"KB retrieve agent={agent_id} kb={kb.id} "
-                f"got {len(results)} chunks (threshold={eff_threshold})"
+                "KB retrieve agent=%s kb=%s: %s чанков (threshold=%s)",
+                agent_id,
+                kb.id,
+                len(results),
+                eff_threshold,
+                extra={"event": "knowledge.retrieve.completed", "agent_id": agent_id, "kb_id": kb.id, "results_count": len(results)},
             )
             return results

@@ -29,10 +29,11 @@ class BaseLLMService(ABC):
         self.timeout = timeout
         self.last_usage: Optional[Dict[str, int]] = None
         logger.info(
-            "Initialized %s: model=%s, timeout=%ss",
+            "Инициализирован %s: model=%s, timeout=%sс",
             self.__class__.__name__,
             model,
             timeout,
+            extra={"event": "llm.provider.initialized", "model": model, "provider": self.__class__.__name__},
         )
 
     def reset_last_usage(self) -> None:
@@ -40,7 +41,7 @@ class BaseLLMService(ABC):
 
     def set_last_usage(self, usage: Optional[object]) -> None:
         if not usage:
-            logger.info("set_last_usage: usage is empty, clearing cached usage")
+            logger.debug("set_last_usage: usage пуст, кэш очищен")
             self.last_usage = None
             return
 
@@ -53,8 +54,8 @@ class BaseLLMService(ABC):
             completion_tokens = usage.get("completion_tokens", completion_tokens)
             total_tokens = usage.get("total_tokens", total_tokens)
 
-        logger.info(
-            "set_last_usage: type=%s prompt=%r completion=%r total=%r",
+        logger.debug(
+            "set_last_usage: тип=%s prompt=%r completion=%r total=%r",
             type(usage).__name__,
             prompt_tokens,
             completion_tokens,
@@ -68,9 +69,9 @@ class BaseLLMService(ABC):
                 "completion_tokens": completion_tokens,
                 "total_tokens": total_tokens,
             }
-            logger.info("set_last_usage: cached provider usage=%s", self.last_usage)
+            logger.debug("set_last_usage: закэширован usage провайдера=%s", self.last_usage)
         else:
-            logger.warning("set_last_usage: skipped because not all values are int")
+            logger.warning("set_last_usage: пропущено — не все значения int")
             self.last_usage = None
 
     def get_last_usage(self) -> Optional[Dict[str, int]]:
@@ -124,12 +125,13 @@ async def retry_llm_operation(
             )
             delay = delay_cap + random.uniform(0, max(delay_cap * 0.1, 0.1))
             logger.warning(
-                "%s failed with %s on attempt %s/%s, retrying in %.2fs",
+                "%s не удался с %s на попытке %s/%s, повтор через %.2fs",
                 operation_name,
                 classified.code,
                 attempt,
                 settings.llm_retry_attempts,
                 delay,
+                extra={"event": "llm.retry", "attempt": attempt, "error_code": classified.code},
             )
             await asyncio.sleep(delay)
 

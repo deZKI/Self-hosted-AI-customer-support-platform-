@@ -17,6 +17,8 @@ Three rules shape this module.
 from __future__ import annotations
 
 import logging
+
+from app.core.logging import safe_error_message
 import smtplib
 import ssl
 from dataclasses import dataclass
@@ -75,7 +77,7 @@ def load_smtp_settings() -> SmtpSettings:
     try:
         port = int(port_raw) if port_raw else 587
     except ValueError:
-        logger.warning("SMTP_PORT %r is not a number; using 587", port_raw)
+        logger.warning("SMTP_PORT %r не является числом; используется 587", port_raw)
         port = 587
 
     use_tls_raw = str(getattr(settings, "smtp_use_tls", "true")).strip().lower()
@@ -218,10 +220,9 @@ async def send_transcript_email(
         await anyio.to_thread.run_sync(_send_sync, smtp, email)
     except Exception as error:  # smtplib raises a wide family of exceptions
         logger.warning(
-            "Transcript email to %s failed via %s:%s — %s",
-            recipient,
+            "Отправка транскрипта по email не удалась через %s:%s — %s",
             smtp.host,
             smtp.port,
-            error,
+            safe_error_message(error),
         )
         raise TranscriptSendFailed(str(error)) from error

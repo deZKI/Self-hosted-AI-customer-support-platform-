@@ -141,13 +141,14 @@ async def resolve_active_procedure(
     missing = unsupported_action(procedure, available_channel_actions(agent))
     if missing:
         logger.info(
-            "Procedure %s ('%s') skipped for agent %s: step requires unavailable "
-            "action %r (channel provides %s)",
+            "Процедура %s ('%s') пропущена для агента %s: шаг требует недоступное действие %r "
+            "(канал предоставляет %s)",
             procedure.id,
             procedure.name,
             agent.id,
             missing,
             sorted(available_channel_actions(agent)),
+            extra={"event": "procedure.skipped", "agent_id": agent.id, "error_code": "unavailable_action"},
         )
         if getattr(session, "active_procedure_id", None) == procedure.id:
             _clear_session_procedure(session)
@@ -173,10 +174,11 @@ async def resolve_active_procedure(
     session.updated_at = datetime.now(timezone.utc)
     await db.commit()
     logger.info(
-        "Procedure %s step %s/%s injected for session %s",
+        "Процедура %s: шаг %s/%s внедрён для сессии %s",
         procedure.id,
         step_index + 1,
         len(steps),
         getattr(session, "id", "?"),
+        extra={"event": "procedure.step.injected", "session_id": getattr(session, "id", None)},
     )
     return block

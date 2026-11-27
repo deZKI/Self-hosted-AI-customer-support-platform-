@@ -9,6 +9,8 @@ derived from the model name.
 """
 
 import logging
+
+from app.core.logging import safe_error_message
 import os
 import shutil
 import uuid
@@ -162,10 +164,10 @@ async def _probe_provider(
         raise
     except Exception as exc:
         logger.warning(
-            "Embedding provider probe failed provider=%s model=%s: %s",
+            "Проверка embedding-провайдера не удалась provider=%s model=%s: %s",
             provider,
             model,
-            exc,
+            safe_error_message(exc),
         )
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -750,7 +752,9 @@ async def _delete_url_documents(
         except Exception as exc:
             # Qdrant cleanup is best-effort: never fail the DB deletion on it.
             logger.warning(
-                "Failed to delete Qdrant points for doc %s: %s", doc.id, exc
+                "Не удалось удалить точки Qdrant для документа %s: %s",
+                doc.id,
+                safe_error_message(exc),
             )
 
     doc_ids = [doc.id for doc in url_docs]
@@ -766,7 +770,7 @@ async def _delete_url_documents(
                     shutil.rmtree(doc_dir)
                     counters["files"] += 1
             except Exception as exc:
-                logger.warning("Failed to delete file for doc %s: %s", doc.id, exc)
+                logger.warning("Не удалось удалить файл документа %s: %s", doc.id, safe_error_message(exc))
 
     await db.execute(delete(KbDocument).where(KbDocument.id.in_(doc_ids)))
     counters["docs"] = len(url_docs)
@@ -991,7 +995,7 @@ async def upload_kb_files(
             )
             uploaded += 1
         except Exception as exc:
-            logger.exception("File upload failed for %s: %s", filename, exc)
+            logger.exception("Загрузка файла %s не удалась: %s", filename, safe_error_message(exc))
             failed += 1
             errors.append(f"{filename}: {str(exc)}")
 
@@ -1038,7 +1042,7 @@ async def clear_kb_files(db: AsyncSession, kb_id: str) -> dict[str, Any]:
         try:
             await processor.delete_document(kb_id, doc_id, db)
         except Exception as exc:
-            logger.warning("Failed to delete document %s: %s", doc_id, exc)
+            logger.warning("Не удалось удалить документ %s: %s", doc_id, safe_error_message(exc))
 
     return {
         "success": True,

@@ -1,6 +1,8 @@
 """全站抓取服务 - 使用 URLScraper"""
 
 import logging
+
+from app.core.logging import safe_error_message
 from typing import List, Dict, Any, Optional, Callable
 from dataclasses import dataclass
 
@@ -81,15 +83,19 @@ class SiteCrawler:
             爬取结果列表
         """
         logger.info(
-            f"[SiteCrawler] crawl_site called with url={url}, depth={max_depth}, pages={max_pages}"
+            "[SiteCrawler] вызов crawl_site: url=%s, depth=%s, pages=%s",
+            url,
+            max_depth,
+            max_pages,
+            extra={"event": "crawler.site_crawl.started"},
         )
 
         if include_external:
-            logger.info("[SiteCrawler] include_external is ignored by URLScraper-based crawler")
+            logger.info("[SiteCrawler] include_external игнорируется crawler на базе URLScraper")
 
         # Check cancellation before starting
         if should_cancel and should_cancel():
-            logger.info("[SiteCrawler] Crawl cancelled before starting")
+            logger.info("[SiteCrawler] Обход отменён до старта")
             return []
 
         candidate_urls: List[tuple[str, int]] = [(url, 0)]
@@ -98,7 +104,7 @@ class SiteCrawler:
             try:
                 # Check cancellation before discovery
                 if should_cancel and should_cancel():
-                    logger.info("[SiteCrawler] Crawl cancelled before discovery")
+                    logger.info("[SiteCrawler] Обход отменён до discovery")
                     return []
 
                 discovered_urls = await self.scraper.discover_subpages(
@@ -117,14 +123,14 @@ class SiteCrawler:
                     if len(candidate_urls) >= max_pages:
                         break
             except Exception as e:
-                logger.warning(f"[SiteCrawler] Failed to discover subpages for {url}: {e}")
+                logger.warning("[SiteCrawler] Не удалось обнаружить подстраницы для %s: %s", url, safe_error_message(e))
 
         results: List[CrawlPageResult] = []
 
         for page_url, page_depth in candidate_urls[:max_pages]:
             # Check cancellation before each page fetch
             if should_cancel and should_cancel():
-                logger.info(f"[SiteCrawler] Crawl cancelled after {len(results)} pages")
+                logger.info("[SiteCrawler] Обход отменён после %s страниц", len(results))
                 break
 
             fetch_result = await self.scraper.fetch(page_url)
@@ -132,16 +138,23 @@ class SiteCrawler:
             results.append(page_result)
 
             if page_result.success:
-                logger.info(
-                    f"[SiteCrawler] Processed page: {page_result.url}, title={page_result.title[:50] if page_result.title else 'N/A'}, content_length={len(page_result.content)}"
+                logger.debug(
+                    "[SiteCrawler] Страница обработана: %s, content_length=%s",
+                    page_result.url,
+                    len(page_result.content),
                 )
             else:
                 logger.warning(
-                    f"[SiteCrawler] Failed to process page {page_url}: {page_result.error}"
+                    "[SiteCrawler] Не удалось обработать страницу %s: %s",
+                    page_url,
+                    page_result.error,
                 )
 
         logger.info(
-            f"[SiteCrawler] Site crawl completed: {len(results)} pages crawled from {url}"
+            "[SiteCrawler] Обход завершён: %s страниц с %s",
+            len(results),
+            url,
+            extra={"event": "crawler.site_crawl.completed", "results_count": len(results)},
         )
         return results
 

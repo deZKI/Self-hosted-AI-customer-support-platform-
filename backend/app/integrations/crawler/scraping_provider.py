@@ -2,6 +2,8 @@
 
 import asyncio
 import logging
+
+from app.core.logging import safe_error_message
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Tuple
 
@@ -78,7 +80,7 @@ async def fetch_with_provider(
                 try:
                     return await _cloud_fetch(url)
                 except Exception as exc:
-                    logger.warning("Cloud scraping failed for %s: %s", url, exc)
+                    logger.warning("Облачный scraping не удался для %s: %s", url, safe_error_message(exc))
                     return {"success": False, "error": str(exc)}
 
             local_result = await get_scrapling_client().fetch(url)
@@ -91,7 +93,7 @@ async def fetch_with_provider(
                     if cloud_result.get("success"):
                         return cloud_result
                 except Exception as exc:
-                    logger.warning("Cloud fallback scraping failed for %s: %s", url, exc)
+                    logger.warning("Облачный fallback scraping не удался для %s: %s", url, safe_error_message(exc))
 
             return local_result
 

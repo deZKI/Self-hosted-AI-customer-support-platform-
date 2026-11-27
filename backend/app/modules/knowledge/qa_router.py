@@ -171,7 +171,7 @@ async def _sync_best_effort(item: QaItem, db: AsyncSession) -> None:
         # server-generated, so both need one round trip before serialisation.
         await db.refresh(item)
     except Exception as error:
-        logger.warning("Q&A indexing skipped for item %s: %s", item.id, error)
+        logger.warning("Q&A индексация пропущена для элемента %s: %s", item.id, error)
         await db.rollback()
 
 async def _create_qa_item(
@@ -355,7 +355,12 @@ async def delete_qa_item(
     await QaService().delete_item(item, db)
     await db.delete(item)
     await db.commit()
-    logger.info("Deleted Q&A item %s from kb %s", qa_id_value, kb_id_value)
+    logger.info(
+        "Удалён Q&A элемент %s из kb %s",
+        qa_id_value,
+        kb_id_value,
+        extra={"event": "knowledge.qa.deleted", "kb_id": kb_id_value},
+    )
     return {"deleted": True, "id": qa_id_value}
 
 @router.post(

@@ -116,14 +116,15 @@ async def delete_visitor_data(
     ).rowcount or 0
 
     logger.warning(
-        "Visitor data deleted: sessions=%s messages=%s leads=%s feedback=%s "
-        "attachments=%s agents=%s (requested by an admin)",
+        "Данные посетителя удалены: sessions=%s messages=%s leads=%s feedback=%s "
+        "attachments=%s agents=%s (по запросу администратора)",
         sessions,
         messages,
         leads,
         feedback,
         attachments,
         len(agent_ids),
+        extra={"event": "visitor.data.deleted", "results_count": sessions},
     )
 
     return {

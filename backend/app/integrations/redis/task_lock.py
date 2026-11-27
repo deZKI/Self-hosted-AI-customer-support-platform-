@@ -128,7 +128,12 @@ class TaskLock:
                 "type": task_type.value,
                 "started_at": datetime.now(timezone.utc),
             }
-            logger.info(f"Task acquired: {task_id} for agent {agent_id}")
+            logger.info(
+            "Задача захвачена: %s для %s",
+            task_id,
+            agent_id,
+            extra={"event": "task_lock.acquired", "job_id": task_id},
+        )
             return True, None
 
     async def register_task_handle(
@@ -151,7 +156,12 @@ class TaskLock:
             if agent_id in self._active_tasks:
                 if task_id in self._active_tasks[agent_id]:
                     del self._active_tasks[agent_id][task_id]
-                    logger.info(f"Task released: {task_id} for agent {agent_id}")
+                    logger.info(
+                        "Задача освобождена: %s для %s",
+                        task_id,
+                        agent_id,
+                        extra={"event": "task_lock.released", "job_id": task_id},
+                    )
             if agent_id in self._cancelled_tasks:
                 self._cancelled_tasks[agent_id].discard(task_id)
                 if not self._cancelled_tasks[agent_id]:
@@ -179,7 +189,9 @@ class TaskLock:
         async with lock:
             self._pending_rebuild.add(agent_id)
             logger.info(
-                f"Scheduled index rebuild after current tasks for agent {agent_id}"
+                "Запланирована перестройка индекса после текущих задач для %s",
+                agent_id,
+                extra={"event": "task_lock.rebuild_scheduled"},
             )
 
     def has_pending_rebuild(self, agent_id: str) -> bool:

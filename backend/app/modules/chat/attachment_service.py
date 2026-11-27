@@ -21,6 +21,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
+
+from app.core.logging import safe_error_message
 import os
 from pathlib import Path
 from typing import Any, Iterable, Optional, Sequence
@@ -119,7 +121,7 @@ def remove_attachment_files(session_db_ids: Iterable[str]) -> int:
             directory.rmdir()
         except OSError as error:  # pragma: no cover - defensive
             logger.warning(
-                "Could not remove attachment directory %s: %s", directory, error
+                "Не удалось удалить каталог вложений %s: %s", directory, safe_error_message(error)
             )
     return removed
 
@@ -177,7 +179,7 @@ class AttachmentService:
                 # A parse failure is a normal outcome, not a 500: the visitor
                 # still sent the file and the operator can see it.
                 logger.info(
-                    "Attachment %s (%s) could not be parsed: %s",
+                    "Вложение %s (%s) не удалось разобрать: %s",
                     attachment.id,
                     filename,
                     error,

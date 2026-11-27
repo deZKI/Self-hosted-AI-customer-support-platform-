@@ -1,6 +1,8 @@
 import asyncio
 import hashlib
 import logging
+
+from app.core.logging import safe_error_message
 from typing import Deque, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status, Request
@@ -80,7 +82,7 @@ async def _login_keys_over_limit(
     try:
         redis_svc = await get_redis()
     except Exception as exc:  # pragma: no cover - get_redis is a dict lookup
-        logger.warning("Login limiter: no Redis (%s); using memory", exc)
+        logger.warning("Лимитер логина: нет Redis (%s); используется memory", safe_error_message(exc))
         redis_svc = None
 
     if redis_svc is not None:
@@ -94,7 +96,7 @@ async def _login_keys_over_limit(
             return True, 0
         except Exception as exc:
             # Redis error — fall through to the in-memory limiter.
-            logger.warning("Login limiter: Redis error (%s); using memory", exc)
+            logger.warning("Лимитер логина: ошибка Redis (%s); используется memory", safe_error_message(exc))
 
     for key in keys:
         allowed, retry_after = _check_login_rate_limit(
@@ -121,7 +123,7 @@ async def _record_login_failure_everywhere(keys: list[str], window_seconds: int)
                 await record_redis_sliding_window(redis_svc, key, window_seconds)
             recorded_in_redis = True
         except Exception as exc:
-            logger.warning("Login limiter: Redis error on record (%s)", exc)
+            logger.warning("Лимитер логина: ошибка Redis при записи (%s)", safe_error_message(exc))
 
     if not recorded_in_redis:
         for key in keys:

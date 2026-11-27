@@ -133,7 +133,7 @@ async def create_macro(
     db.add(macro)
     await db.commit()
     await db.refresh(macro)
-    logger.info("Macro %s created in workspace %s", macro.id, workspace_id)
+    logger.info("Макрос %s создан в workspace %s", macro.id, workspace_id, extra={"event": "macro.created"})
     return serialize_macro(macro)
 
 
@@ -171,5 +171,5 @@ async def delete_macro(
     macro = await _load_macro(db, macro_id, current_user)
     await db.delete(macro)
     await db.commit()
-    logger.info("Macro %s deleted from workspace %s", macro_id, macro.workspace_id)
+    logger.info("Макрос %s удалён из workspace %s", macro_id, macro.workspace_id, extra={"event": "macro.deleted"})
     return {"success": True}

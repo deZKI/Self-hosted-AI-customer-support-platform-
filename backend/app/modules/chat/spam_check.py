@@ -173,10 +173,11 @@ async def screen_answered_turn(
         return None
 
     logger.warning(
-        "Spam screening paused session %s at answered turn %s (%s)",
+        "Антиспам приостановил сессию %s на отвеченном ходе %s (%s)",
         getattr(session, "session_id", None),
         turn,
         reason,
+        extra={"event": "chat.spam.paused", "session_id": getattr(session, "session_id", None)},
     )
     session.status = PAUSED_STATUS
     db.add(session)

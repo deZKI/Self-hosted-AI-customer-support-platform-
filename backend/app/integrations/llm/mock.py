@@ -16,7 +16,7 @@ class MockProvider(BaseLLMService):
 
     def __init__(self, model: str = "mock-model"):
         super().__init__(model=model)
-        logger.warning("Using Mock LLM provider — tests/demos only")
+        logger.warning("Используется Mock LLM — только тесты/демо")
 
     async def chat_completion(
         self,

@@ -73,7 +73,7 @@ class QaService:
         """
         kb = await self._load_kb(db, item.kb_id)
         if not kb:
-            logger.warning("Q&A sync skipped: KB %s not found", item.kb_id)
+            logger.warning("Q&A sync пропущен: KB %s не найдена", item.kb_id)
             return
 
         if not item.enabled:
@@ -92,7 +92,7 @@ class QaService:
         vectors = await embed_qa_texts(kb, [item.question])
         if not vectors:
             logger.warning(
-                "Q&A sync skipped: embedding returned nothing for pair %s", item.id
+                "Q&A sync пропущен: эмбеддинг пуст для пары %s", item.id
             )
             return
 
@@ -135,7 +135,7 @@ class QaService:
                 return []
             hits = await self.qdrant.search_qa(kb_id, vectors[0], top_k=limit)
         except Exception as error:  # embedding provider, Qdrant, or DB down
-            logger.warning("Q&A search failed for kb=%s: %s", kb_id, error)
+            logger.warning("Q&A поиск не удался для kb=%s: %s", kb_id, error)
             return []
 
         results: list[dict[str, Any]] = []

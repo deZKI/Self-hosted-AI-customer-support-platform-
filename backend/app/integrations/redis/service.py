@@ -5,6 +5,8 @@
 
 import json
 import logging
+
+from app.core.logging import safe_error_message
 from typing import Any, Optional, Dict
 
 from app.core.config import settings
@@ -31,7 +33,10 @@ class RedisService:
         )
         self.client = redis.Redis(connection_pool=self.pool)
 
-        logger.info(f"Redis service initialized: {self.redis_url}")
+        logger.info(
+            "Сервис Redis инициализирован",
+            extra={"event": "redis.service.initialized"},
+        )
 
     async def close(self):
         """关闭 Redis 连接"""
@@ -56,7 +61,7 @@ class RedisService:
                 return json.loads(value)
             return None
         except Exception as e:
-            logger.error(f"Redis get error: {e}")
+            logger.error("Ошибка Redis get: %s", safe_error_message(e))
             return None
 
     async def set_cache(
@@ -81,7 +86,7 @@ class RedisService:
             await self.client.setex(key, ttl, json.dumps(value, default=str))
             return True
         except Exception as e:
-            logger.error(f"Redis set error: {e}")
+            logger.error("Ошибка Redis set: %s", safe_error_message(e))
             return False
 
     async def delete_cache(self, key: str) -> bool:
@@ -98,7 +103,7 @@ class RedisService:
             await self.client.delete(key)
             return True
         except Exception as e:
-            logger.error(f"Redis delete error: {e}")
+            logger.error("Ошибка Redis delete: %s", safe_error_message(e))
             return False
 
     async def delete_pattern(self, pattern: str) -> int:
@@ -119,7 +124,7 @@ class RedisService:
                 await self.client.delete(*keys)
             return len(keys)
         except Exception as e:
-            logger.error(f"Redis delete pattern error: {e}")
+            logger.error("Ошибка Redis delete pattern: %s", safe_error_message(e))
             return 0
 
     # ========== 限流功能 ==========
@@ -171,7 +176,7 @@ class RedisService:
             return allowed, remaining
 
         except Exception as e:
-            logger.error(f"Redis rate limit error: {e}")
+            logger.error("Ошибка Redis rate limit: %s", safe_error_message(e))
             # 出错时默认允许请求
             return True, max_requests
 
@@ -205,7 +210,7 @@ class RedisService:
                 "window_seconds": window_seconds,
             }
         except Exception as e:
-            logger.error(f"Redis get rate limit info error: {e}")
+            logger.error("Ошибка Redis get rate limit info: %s", safe_error_message(e))
             return {"current_count": 0, "window_seconds": window_seconds}
 
     # ========== 会话缓存 ==========
@@ -264,7 +269,7 @@ class RedisService:
             )
             return True
         except Exception as e:
-            logger.error(f"Redis enqueue error: {e}")
+            logger.error("Ошибка Redis enqueue: %s", safe_error_message(e))
             return False
 
     async def dequeue_task(
@@ -296,7 +301,7 @@ class RedisService:
                     return json.loads(result)
             return None
         except Exception as e:
-            logger.error(f"Redis dequeue error: {e}")
+            logger.error("Ошибка Redis dequeue: %s", safe_error_message(e))
             return None
 
     async def get_queue_length(self, queue_name: str) -> int:
@@ -304,7 +309,7 @@ class RedisService:
         try:
             return await self.client.llen(f"queue:{queue_name}")
         except Exception as e:
-            logger.error(f"Redis queue length error: {e}")
+            logger.error("Ошибка Redis queue length: %s", safe_error_message(e))
             return 0
 
     # ========== Pub/Sub 功能 ==========
@@ -317,7 +322,7 @@ class RedisService:
                 json.dumps(message, default=str),
             )
         except Exception as e:
-            logger.error(f"Redis publish error: {e}")
+            logger.error("Ошибка Redis publish: %s", safe_error_message(e))
             return 0
 
     def get_pubsub(self):
@@ -337,7 +342,7 @@ class RedisService:
             await self.client.ping()
             return True
         except Exception as e:
-            logger.error(f"Redis health check failed: {e}")
+            logger.error("Проверка здоровья Redis не удалась: %s", safe_error_message(e))
             return False
 
 

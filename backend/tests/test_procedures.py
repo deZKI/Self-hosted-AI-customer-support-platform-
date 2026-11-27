@@ -118,7 +118,7 @@ async def test_procedure_with_unavailable_action_is_never_injected(
     assert (state.procedure_step or 0) == 0, "no half-run: the pointer never moved"
 
     assert any(
-        "unavailable action" in message for message in caplog.messages
+        "недоступное действие" in message for message in caplog.messages
     ), "the skip must be logged with its reason"
 
 @pytest.mark.asyncio

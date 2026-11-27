@@ -140,9 +140,10 @@ async def test_user_system_prompt_is_respected(default_agent_id, fake_qa_index):
 async def test_fallback_system_prompt_loads_default_md(
     default_agent_id, fake_qa_index
 ):
+    # Column is NOT NULL; empty string is the runtime signal for "use default.md".
     await _set_agent(
         default_agent_id,
-        system_prompt=None,
+        system_prompt="",
         kb_id=None,
         fixed_facts=None,
     )

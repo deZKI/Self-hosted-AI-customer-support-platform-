@@ -117,4 +117,4 @@ def ensure_project_env_file(project_root: Path | None = None) -> Path:
 
 if __name__ == "__main__":
     path = ensure_project_env_file()
-    print(f"Prepared {path}")
+    print(f"Подготовлен {path}")

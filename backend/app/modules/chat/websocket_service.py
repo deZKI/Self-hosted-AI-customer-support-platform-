@@ -3,6 +3,8 @@
 import asyncio
 import json
 import logging
+
+from app.core.logging import safe_error_message
 from typing import Set
 
 from fastapi import WebSocket
@@ -22,14 +24,14 @@ class ConnectionManager:
     async def connect(self, websocket: WebSocket):
         await websocket.accept()
         self._connections.add(websocket)
-        logger.info(f"Admin WebSocket connected, total: {len(self._connections)}")
+        logger.info("Admin WebSocket подключён, всего: %s", len(self._connections), extra={"event": "websocket.admin.connected"})
 
         if self._listener_task is None or self._listener_task.done():
             self._listener_task = asyncio.create_task(self._redis_listener())
 
     def disconnect(self, websocket: WebSocket):
         self._connections.discard(websocket)
-        logger.info(f"Admin WebSocket disconnected, total: {len(self._connections)}")
+        logger.info("Admin WebSocket отключён, всего: %s", len(self._connections), extra={"event": "websocket.admin.disconnected"})
 
     async def broadcast_local(self, message: dict):
         """Send a message to all connections on this worker."""
@@ -50,7 +52,7 @@ class ConnectionManager:
             redis = await get_redis()
             await redis.publish(ADMIN_CHANNEL, message)
         except Exception as e:
-            logger.error(f"WebSocket publish failed: {e}")
+            logger.error("Публикация WebSocket не удалась: %s", safe_error_message(e))
             await self.broadcast_local(message)
 
     async def _redis_listener(self):
@@ -61,7 +63,7 @@ class ConnectionManager:
             redis = await get_redis()
             pubsub = redis.get_pubsub()
             await pubsub.subscribe(ADMIN_CHANNEL)
-            logger.info("Redis pub/sub listener started for admin WebSocket")
+            logger.info("Redis pub/sub listener запущен для admin WebSocket")
 
             while self._connections:
                 try:
@@ -72,14 +74,14 @@ class ConnectionManager:
                         data = json.loads(msg["data"])
                         await self.broadcast_local(data)
                 except Exception as e:
-                    logger.error(f"Redis listener error: {e}")
+                    logger.error("Ошибка Redis listener: %s", safe_error_message(e))
                     await asyncio.sleep(1)
 
             await pubsub.unsubscribe(ADMIN_CHANNEL)
             await pubsub.close()
-            logger.info("Redis pub/sub listener stopped (no connections)")
+            logger.info("Redis pub/sub listener остановлен (нет соединений)")
         except Exception as e:
-            logger.error(f"Redis listener fatal error: {e}")
+            logger.error("Критическая ошибка Redis listener: %s", safe_error_message(e))
 
 
 manager = ConnectionManager()

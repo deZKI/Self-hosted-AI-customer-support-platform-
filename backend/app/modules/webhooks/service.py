@@ -241,19 +241,21 @@ async def drain_pending_webhooks(
                 row.status = "failed"
                 stats["failed"] += 1
                 logger.warning(
-                    "Webhook %s delivery failed permanently after %s attempts: %s",
+                    "Доставка webhook %s окончательно не удалась после %s попыток: %s",
                     row.event,
                     row.attempts,
                     row.last_error,
+                    extra={"event": "webhook.delivery.failed", "attempt": row.attempts},
                 )
             else:
                 row.next_attempt_at = _backoff_deadline(row.attempts)
                 stats["retrying"] += 1
                 logger.info(
-                    "Webhook %s delivery attempt %s failed, retrying: %s",
+                    "Попытка доставки webhook %s #%s не удалась, повтор: %s",
                     row.event,
                     row.attempts,
                     row.last_error,
+                    extra={"event": "webhook.delivery.retry", "attempt": row.attempts},
                 )
         else:
             row.status = "delivered"

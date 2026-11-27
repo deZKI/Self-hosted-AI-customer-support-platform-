@@ -53,22 +53,22 @@ def _parse_config(agent) -> Optional[tuple[ZoneInfo, list[tuple[int, int, int]]]
         return None
     if not isinstance(raw, dict):
         logger.warning(
-            "business_hours is not an object (%s); treating the agent as always online",
+            "business_hours не является объектом (%s); агент считается всегда онлайн",
             type(raw).__name__,
         )
         return None
 
     tz_name = raw.get("timezone")
     if not isinstance(tz_name, str) or not tz_name.strip():
-        logger.warning("business_hours has no timezone; treating the agent as always online")
+        logger.warning("business_hours без timezone; агент считается всегда онлайн")
         return None
     try:
         tz = ZoneInfo(tz_name.strip())
     except Exception:
         # ZoneInfoNotFoundError / ValueError / OSError: an unknown IANA name.
         logger.warning(
-            "business_hours timezone %r is not a known IANA name; "
-            "treating the agent as always online",
+            "timezone business_hours %r не является известным IANA-именем; "
+            "агент считается всегда онлайн",
             tz_name,
         )
         return None
@@ -78,7 +78,7 @@ def _parse_config(agent) -> Optional[tuple[ZoneInfo, list[tuple[int, int, int]]]
         return None
     if not isinstance(schedule, list):
         logger.warning(
-            "business_hours.schedule is not a list (%s); treating the agent as always online",
+            "business_hours.schedule не является списком (%s); агент считается всегда онлайн",
             type(schedule).__name__,
         )
         return None
@@ -86,20 +86,20 @@ def _parse_config(agent) -> Optional[tuple[ZoneInfo, list[tuple[int, int, int]]]
     ranges: list[tuple[int, int, int]] = []
     for entry in schedule:
         if not isinstance(entry, dict):
-            logger.warning("business_hours schedule entry is not an object: %r", entry)
+            logger.warning("запись schedule business_hours не является объектом: %r", entry)
             return None
         try:
             day = int(entry["day"])
             start = int(entry["start"])
             end = int(entry["end"])
         except (KeyError, TypeError, ValueError):
-            logger.warning("business_hours schedule entry is unparsable: %r", entry)
+            logger.warning("запись schedule business_hours неразборчива: %r", entry)
             return None
         if not (0 <= day < _WEEK) or not (0 <= start <= MINUTES_PER_DAY) or not (
             0 <= end <= MINUTES_PER_DAY
         ):
             logger.warning(
-                "business_hours schedule entry is out of range: %r", entry
+                "запись schedule business_hours вне допустимого диапазона: %r", entry
             )
             return None
         ranges.append((day, start, end))

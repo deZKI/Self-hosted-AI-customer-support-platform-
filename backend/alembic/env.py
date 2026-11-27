@@ -22,6 +22,13 @@ if config.config_file_name is not None:
     # and the app import those loggers before the first migration, so an
     # in-process `alembic upgrade` would swallow later INFO lines.
     fileConfig(config.config_file_name, disable_existing_loggers=False)
+    # Restore the application logging format/handlers after Alembic's fileConfig.
+    try:
+        from app.core.logging import ensure_logging_after_alembic
+
+        ensure_logging_after_alembic()
+    except Exception:
+        pass
 
 target_metadata = Base.metadata
 

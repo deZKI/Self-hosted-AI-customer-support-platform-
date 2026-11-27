@@ -12,5 +12,5 @@ def create_ssl_context() -> ssl.SSLContext:
     try:
         context.options |= ssl.OP_IGNORE_UNEXPECTED_EOF
     except AttributeError:
-        logger.debug("ssl.OP_IGNORE_UNEXPECTED_EOF not available")
+        logger.debug("ssl.OP_IGNORE_UNEXPECTED_EOF недоступен")
     return context

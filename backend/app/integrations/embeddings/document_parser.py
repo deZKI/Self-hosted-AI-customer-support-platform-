@@ -1,6 +1,8 @@
 """Document parsing, chunking (recursive equiv), embedding (OpenAI compat) with retry."""
 
 import logging
+
+from app.core.logging import safe_error_message
 import os
 import unicodedata
 
@@ -141,7 +143,7 @@ class DocumentParser:
         file_size = os.path.getsize(path)
         if file_size == 0:
             raise RuntimeError(f"Cannot parse empty DOCX file: {path}")
-        logger.info(f"Parsing DOCX: {path} ({file_size} bytes)")
+        logger.info("Разбор DOCX: %s (%s байт)", path, file_size)
         try:
             from docx import Document
         except ImportError:
@@ -152,10 +154,10 @@ class DocumentParser:
         try:
             doc = Document(path)
             paragraphs = [p.text for p in doc.paragraphs if p.text]
-            logger.info(f"DOCX parsed: {len(paragraphs)} paragraphs from {file_size} bytes")
+            logger.info("DOCX разобран: %s абзацев из %s байт", len(paragraphs), file_size)
             return "\n".join(paragraphs)
         except Exception as e:
-            logger.error(f"DOCX parse failed for {path}: {e}")
+            logger.error("Разбор DOCX не удался для %s: %s", path, safe_error_message(e))
             raise RuntimeError(
                 f"Failed to parse DOCX file (type={type(e).__name__}): {e}. "
                 "Check that the file is a valid .docx (Office Open XML) format."
@@ -243,7 +245,7 @@ class DocumentParser:
                 if isinstance(e, (ImportError, ModuleNotFoundError, RuntimeError)):
                     raise
                 last_exc = e
-                logger.warning(f"Parse attempt {attempt + 1} failed: {e}")
+                logger.warning("Попытка разбора %s не удалась: %s", attempt + 1, safe_error_message(e))
         if last_exc is not None:
             raise last_exc
         raise RuntimeError("parse_with_retry: no attempts made")

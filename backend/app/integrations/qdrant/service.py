@@ -1,6 +1,8 @@
 """Qdrant collection management for per-KB isolation. 幂等 + Cosine + 维度守卫。"""
 
 import logging
+
+from app.core.logging import safe_error_message
 import uuid
 
 from app.core.config import settings
@@ -90,7 +92,9 @@ class QdrantKbService:
                     f"expected {dimension}; use reset"
                 )
             logger.info(
-                f"Qdrant collection '{collection_name}' already exists (dim={dimension})"
+                "Коллекция Qdrant '%s' уже существует (dim=%s)",
+                collection_name,
+                dimension,
             )
             return collection_name
 
@@ -99,7 +103,10 @@ class QdrantKbService:
             vectors_config=VectorParams(size=dimension, distance=Distance.COSINE),
         )
         logger.info(
-            f"Created Qdrant collection '{collection_name}' (dim={dimension}, Cosine)"
+            "Создана коллекция Qdrant '%s' (dim=%s, Cosine)",
+            collection_name,
+            dimension,
+            extra={"event": "qdrant.collection.created"},
         )
         return collection_name
 
@@ -157,7 +164,7 @@ class QdrantKbService:
             )
             return 1  # success indicator
         except Exception as e:
-            logger.warning(f"Qdrant delete failed for doc {doc_id}: {e}")
+            logger.warning("Удаление Qdrant не удалось для doc %s: %s", doc_id, safe_error_message(e))
             return 0
 
     # ---- curated Q&A index (#39) ------------------------------------------
@@ -193,7 +200,7 @@ class QdrantKbService:
             )
             return True
         except Exception as e:
-            logger.warning(f"Qdrant qa payload update failed for {qa_id}: {e}")
+            logger.warning("Обновление QA payload Qdrant не удалось для %s: %s", qa_id, safe_error_message(e))
             return False
 
     async def delete_qa_point(self, kb_id: str, qa_id: str) -> bool:
@@ -205,7 +212,7 @@ class QdrantKbService:
             )
             return True
         except Exception as e:
-            logger.warning(f"Qdrant qa delete failed for {qa_id}: {e}")
+            logger.warning("Удаление QA Qdrant не удалось для %s: %s", qa_id, safe_error_message(e))
             return False
 
     async def search_qa(
@@ -232,7 +239,7 @@ class QdrantKbService:
         except Exception as e:
             # A KB with no curated pairs has no collection yet: that is not an
             # error, just an empty index.
-            logger.info(f"Qdrant qa search skipped for kb={kb_id}: {e}")
+            logger.info("Поиск QA Qdrant пропущен для kb=%s: %s", kb_id, safe_error_message(e))
             return []
 
     async def delete_qa_collection(self, kb_id: str) -> bool:
@@ -241,7 +248,7 @@ class QdrantKbService:
             await self.client.delete_collection(get_qa_collection_name(kb_id))
             return True
         except Exception as e:
-            logger.info(f"Qdrant qa collection delete skipped for kb={kb_id}: {e}")
+            logger.info("Удаление QA-коллекции Qdrant пропущено для kb=%s: %s", kb_id, safe_error_message(e))
             return False
 
     async def delete_collection(self, kb_id: str) -> bool:
@@ -281,5 +288,5 @@ class QdrantKbService:
                 for h in response.points
             ]
         except Exception as e:
-            logger.warning(f"Qdrant search failed for kb={kb_id}: {e}")
+            logger.warning("Поиск Qdrant не удался для kb=%s: %s", kb_id, safe_error_message(e))
             return []

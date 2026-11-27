@@ -1,4 +1,6 @@
 import logging
+
+from app.core.logging import safe_error_message
 import secrets
 import stat
 import uuid
@@ -36,7 +38,7 @@ def _load_secret_key_from_file(secret_key_file: str) -> str | None:
         secret_key = path.read_text(encoding="utf-8").strip()
         return secret_key or None
     except Exception as exc:
-        logger.warning("Failed to load secret key from %s: %s", secret_key_file, exc)
+        logger.warning("Не удалось загрузить secret key из %s: %s", secret_key_file, safe_error_message(exc))
         return None
 
 
@@ -48,12 +50,12 @@ def _generate_and_save_secret_key(secret_key_file: str) -> str:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(secret_key, encoding="utf-8")
         path.chmod(stat.S_IRUSR | stat.S_IWUSR)
-        logger.info("Generated SECRET_KEY file at %s", secret_key_file)
+        logger.info("Создан файл SECRET_KEY: %s", secret_key_file)
     except Exception as exc:
         logger.warning(
-            "Failed to persist generated SECRET_KEY to %s: %s. Using an in-memory fallback.",
+            "Не удалось сохранить SECRET_KEY в %s: %s. Используется in-memory fallback.",
             secret_key_file,
-            exc,
+            safe_error_message(exc),
         )
 
     return secret_key
@@ -76,7 +78,7 @@ def _load_agent_id_from_file(agent_id_file: str) -> str | None:
         agent_id = path.read_text(encoding="utf-8").strip()
         return agent_id if _is_valid_agent_id(agent_id) else None
     except Exception as exc:
-        logger.warning("Failed to load agent id from %s: %s", agent_id_file, exc)
+        logger.warning("Не удалось загрузить agent id из %s: %s", agent_id_file, safe_error_message(exc))
         return None
 
 
@@ -89,16 +91,16 @@ def _save_agent_id(agent_id_file: str, agent_id: str) -> None:
         path.chmod(stat.S_IRUSR | stat.S_IWUSR)
     except Exception as exc:
         logger.warning(
-            "Failed to persist agent id to %s: %s.",
+            "Не удалось сохранить agent id в %s: %s.",
             agent_id_file,
-            exc,
+            safe_error_message(exc),
         )
 
 
 def _generate_and_save_agent_id(agent_id_file: str) -> str:
     agent_id = f"agt_{uuid.uuid4().hex[:12]}"
     _save_agent_id(agent_id_file, agent_id)
-    logger.info("Generated default agent id file at %s", agent_id_file)
+    logger.info("Создан файл agent id по умолчанию: %s", agent_id_file)
     return agent_id
 
 
@@ -127,11 +129,37 @@ def resolve_database_url(
     )
 
 
+def _dotenv_paths() -> tuple[str, ...]:
+    """Load `.env` from cwd, `backend/`, and the repo root (whichever exist).
+
+    Alembic and Makefile run with cwd=`backend/`, while the project's `.env`
+    usually lives at the repository root — a bare ``env_file=".env"`` misses it.
+    """
+    here = Path(__file__).resolve()
+    candidates = (
+        Path.cwd() / ".env",
+        here.parents[2] / ".env",  # backend/.env
+        here.parents[3] / ".env",  # repo root /.env
+    )
+    seen: set[str] = set()
+    paths: list[str] = []
+    for path in candidates:
+        try:
+            resolved = str(path.resolve())
+        except OSError:
+            continue
+        if resolved in seen or not path.is_file():
+            continue
+        seen.add(resolved)
+        paths.append(resolved)
+    return tuple(paths)
+
+
 class Settings(BaseSettings):
     """应用配置"""
 
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=_dotenv_paths() or None,
         case_sensitive=False,
         extra="allow",
     )
@@ -248,8 +276,9 @@ class Settings(BaseSettings):
     # per-visitor accounting there.
     trusted_proxy_ips: str = ""
 
-    # 日志
+    # Logging (LOG_LEVEL / LOG_FORMAT)
     log_level: str = "info"
+    log_format: str = "text"  # text | json
 
     # #41 — transcript email. Absent host/from means "SMTP is not configured",
     # which the route answers as a 503 instead of a 500. `SMTP_USE_TLS` defaults
@@ -297,7 +326,7 @@ class Settings(BaseSettings):
         resolved_agent_id = self.default_agent_id.strip()
         if resolved_agent_id and not _is_valid_agent_id(resolved_agent_id):
             logger.warning(
-                "Ignoring invalid DEFAULT_AGENT_ID %r. Expected format agt_<12 lowercase hex chars>.",
+                "Игнорируется некорректный DEFAULT_AGENT_ID %r. Ожидается формат agt_<12 lowercase hex chars>.",
                 resolved_agent_id,
             )
             resolved_agent_id = ""

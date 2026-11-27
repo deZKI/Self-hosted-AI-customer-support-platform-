@@ -482,7 +482,10 @@ async def test_a_keyless_install_skips_a_model_backed_classifier_and_logs_once(
         record
         for record in caplog.records
         if record.name == "app.modules.knowledge.scheduler"
-        and "Outcome classification skipped" in record.getMessage()
+        and (
+            "Классификация исходов пропущена" in record.getMessage()
+            or "Outcome classification skipped" in record.getMessage()
+        )
     ]
     assert len(skip_lines) == 1, "the reason is logged once, not every tick"
     for record in caplog.records:

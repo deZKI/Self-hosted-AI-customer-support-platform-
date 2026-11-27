@@ -22,6 +22,7 @@ from datetime import datetime, timezone
 import app.core.database as database
 from app.core.database import get_db
 from app.core.config import DEFAULT_AGENT_MAX_TOKENS, settings
+from app.core.logging import safe_error_message
 from app.modules.auth.router import (
     require_chat_operator,
 )
@@ -440,7 +441,7 @@ async def absorb_prechat_submission(
     except Exception as error:  # identity capture must never break the chat
         await db.rollback()
         logger.warning(
-            "Prechat capture for session %s skipped: %s", session.session_id, error
+            "Prechat capture для сессии %s пропущен: %s", session.session_id, error
         )
 
 async def prepare_chat_request(
@@ -527,9 +528,10 @@ async def prepare_chat_request(
                 agent, request.message, db, force=preview
             )
             logger.info(
-                "Agent %s has no LLM key — serving scripted %s",
+                "У агента %s нет LLM-ключа — отдаётся scripted %s",
                 agent.id,
                 "hit" if scripted_context["qa_id"] else "restricted reply",
+                extra={"event": "chat.scripted.served", "agent_id": agent.id},
             )
         else:
             # No key and no opt-in: today's loud misconfiguration error.
@@ -616,9 +618,11 @@ async def prepare_chat_request(
                 messages_last_minute = minute_count_result.scalar() or 0
             limit_key = f"Visitor {visitor_key or session.visitor_ip or 'unknown'}"
 
-        logger.info(
-            f"{limit_key} has {messages_last_minute} messages in the last minute "
-            f"(limit: {agent_rate_limit_per_minute})"
+        logger.debug(
+            "%s: %s сообщений за последнюю минуту (лимит: %s)",
+            limit_key,
+            messages_last_minute,
+            agent_rate_limit_per_minute,
         )
 
         if messages_last_minute >= agent_rate_limit_per_minute:
@@ -626,7 +630,11 @@ async def prepare_chat_request(
                 agent_restricted_reply,
                 DEFAULT_RATE_LIMIT_REPLY,
             )
-            logger.info(f"{limit_key} exceeded rate limit, returning auto reply")
+            logger.info(
+                "%s превысил rate limit, возвращается автоответ",
+                limit_key,
+                extra={"event": "chat.rate_limit.exceeded"},
+            )
             return {
                 "mode": RATE_LIMITED_MODE,
                 "reply": limit_reply,
@@ -689,8 +697,8 @@ async def prepare_chat_request(
     else:
         max_tokens = agent_max_tokens
 
-    logger.info(
-        "chat max_tokens resolved agent_id=%s raw=%r raw_type=%s agent_default=%r final=%r",
+    logger.debug(
+        "chat max_tokens вычислен agent_id=%s raw=%r raw_type=%s agent_default=%r final=%r",
         agent_id,
         raw_max_tokens,
         type(raw_max_tokens).__name__,
@@ -708,7 +716,7 @@ async def prepare_chat_request(
             )
         except Exception as e:
             # A broken Q&A index must never take chat down: log and move on.
-            logger.warning(f"Q&A search in chat skipped: {e}")
+            logger.warning("Q&A поиск в чате пропущен: %s", safe_error_message(e))
             qa_hits = []
 
     # Fixed facts are hoisted out of the `if agent.kb_id` branch on purpose: an
@@ -765,7 +773,7 @@ async def prepare_chat_request(
                         "snippet": r.get("text", "")[:200],
                     })
         except Exception as e:
-            logger.warning(f"KB retrieval in chat skipped: {e}")
+            logger.warning("KB retrieval в чате пропущен: %s", safe_error_message(e))
 
     # The widget already renders `type: "qa"`; the extra keys are what the
     # Sources panel shows instead of a filename.
@@ -846,7 +854,7 @@ async def prepare_chat_request(
         try:
             await QaService().record_hit(qa_id, db)
         except Exception as e:
-            logger.warning(f"Q&A hit counter update skipped for {qa_id}: {e}")
+            logger.warning("Обновление счётчика Q&A пропущено для %s: %s", qa_id, safe_error_message(e))
 
     messages.append({"role": "system", "content": system_content})
     if agent_enable_context and conversation_history:
@@ -1262,7 +1270,7 @@ async def chat(
         ):
             reply_parts.append(chunk)
     except Exception:
-        logger.exception("LLM call failed in non-streaming chat")
+        logger.exception("Вызов LLM не удался в non-streaming чате")
         # #60: the keyword path sits ahead of the restricted reply at every
         # provider-failure site, so an outage still answers a curated pair.
         fallback_turn = await _failure_scripted_turn(
@@ -1315,7 +1323,11 @@ async def chat(
     # keyword path is consulted here too, ahead of the restricted reply.
     answer_is_empty = not reply or not reply.strip()
     if answer_is_empty:
-        logger.warning("LLM returned empty response for session %s", session_public_id)
+        logger.warning(
+            "LLM вернул пустой ответ для сессии %s",
+            session_public_id,
+            extra={"event": "chat.llm.empty_response", "session_id": session_public_id},
+        )
         empty_turn = await _failure_scripted_turn(
             _agent,
             request.message,
@@ -1327,10 +1339,10 @@ async def chat(
         empty_turn = None
     real_usage = llm.get_last_usage()
     if real_usage:
-        logger.info("chat usage from provider: %s", real_usage)
+        logger.debug("chat usage от провайдера: %s", real_usage)
     else:
-        logger.info(
-            "chat usage: provider returned None, using character-length fallback"
+        logger.debug(
+            "chat usage: провайдер вернул None, используется fallback по длине текста"
         )
     usage = real_usage or build_chat_usage(messages, reply, use_mock_llm)
 
@@ -1500,10 +1512,11 @@ async def chat_stream(
                 _restricted_reply = _agent.restricted_reply
 
                 logger.info(
-                    "chat_stream prepare done agent_id=%s session_id=%s prepare_ms=%.1f",
+                    "chat_stream prepare завершён agent_id=%s session_id=%s prepare_ms=%.1f",
                     request.agent_id,
                     session_public_id,
                     (time.monotonic() - request_start) * 1000,
+                    extra={"event": "chat.stream.prepare_done", "agent_id": request.agent_id, "session_id": session_public_id},
                 )
 
             except HTTPException as error:
@@ -1540,16 +1553,17 @@ async def chat_stream(
                 max_tokens=max_tokens,
             ).__aiter__()
             logger.info(
-                "chat_stream stream created agent_id=%s session_id=%s stream_create_ms=%.1f",
+                "chat_stream создан agent_id=%s session_id=%s stream_create_ms=%.1f",
                 request.agent_id,
                 session_public_id,
                 (time.monotonic() - stream_create_start) * 1000,
+                extra={"event": "chat.stream.created", "agent_id": request.agent_id, "session_id": session_public_id},
             )
 
             while True:
                 elapsed = time.monotonic() - stream_start
                 if elapsed > STREAM_MAX_DURATION_SECONDS:
-                    logger.warning("Stream timeout after %.0fs", elapsed)
+                    logger.warning("Таймаут стрима через %.0fс", elapsed, extra={"event": "chat.stream.timeout", "duration_ms": int(elapsed * 1000)})
                     # #60: a timed-out stream is a failed answer, so the keyword
                     # path gets the turn before the restricted reply does.
                     timeout_turn = await _failure_scripted_turn(
@@ -1599,8 +1613,8 @@ async def chat_stream(
                     content_started = True
                     if not first_token_logged:
                         first_token_logged = True
-                        logger.info(
-                            "chat_stream first token agent_id=%s session_id=%s first_token_ms=%.1f total_before_first_ms=%.1f",
+                        logger.debug(
+                            "chat_stream первый токен agent_id=%s session_id=%s first_token_ms=%.1f total_before_first_ms=%.1f",
                             request.agent_id,
                             session_public_id,
                             (time.monotonic() - stream_start) * 1000,
@@ -1616,7 +1630,7 @@ async def chat_stream(
                 pending_next.cancel()
             raise
         except Exception:
-            logger.exception("LLM streaming failed")
+            logger.exception("Стриминг LLM не удался")
             # Graceful fallback: return agent's restricted reply instead of a technical error.
             # #60: ...unless a curated pair matches, in which case the visitor
             # gets the operator's real answer with `mode="scripted"`.
@@ -1650,7 +1664,9 @@ async def chat_stream(
         empty_stream_turn = None
         if not reply or not reply.strip():
             logger.warning(
-                "LLM returned empty stream response for session %s", session_public_id
+                "LLM вернул пустой stream-ответ для сессии %s",
+                session_public_id,
+                extra={"event": "chat.stream.empty_response", "session_id": session_public_id},
             )
             empty_stream_turn = await _failure_scripted_turn(
                 _agent,
@@ -1662,10 +1678,10 @@ async def chat_stream(
             yield sse_event("content", {"content": reply})
         real_usage = llm.get_last_usage()
         if real_usage:
-            logger.info("chat stream usage from provider: %s", real_usage)
+            logger.debug("chat stream usage от провайдера: %s", real_usage)
         else:
-            logger.info(
-                "chat stream usage: provider returned None, using character-length fallback"
+            logger.debug(
+                "chat stream usage: провайдер вернул None, используется fallback по длине текста"
             )
         usage = real_usage or build_chat_usage(messages, reply, use_mock_llm)
 
@@ -1678,7 +1694,7 @@ async def chat_stream(
                 )
                 session_obj = session_result.scalar_one_or_none()
                 if not session_obj:
-                    logger.error(f"Session {session_db_id} not found for persistence")
+                    logger.error("Сессия %s не найдена для сохранения", session_db_id)
                     yield sse_event(
                         "error",
                         {
@@ -1730,7 +1746,7 @@ async def chat_stream(
                     },
                 )
             except OperationalError as error:
-                logger.error(f"Failed to persist streamed chat response: {error}")
+                logger.error("Не удалось сохранить stream-ответ чата: %s", safe_error_message(error))
                 yield sse_event(
                     "error",
                     {
@@ -1739,7 +1755,7 @@ async def chat_stream(
                     },
                 )
             except Exception:
-                logger.exception("Persistence phase failed")
+                logger.exception("Фаза сохранения не удалась")
                 yield sse_event(
                     "error",
                     {
@@ -1842,10 +1858,11 @@ async def escalate_chat(
     await db.refresh(message)
 
     logger.info(
-        "Visitor escalation agent_id=%s session_id=%s reason=%r",
+        "Эскалация посетителя agent_id=%s session_id=%s reason=%r",
         agent.id,
         session.session_id,
         reason,
+        extra={"event": "chat.escalation.requested", "agent_id": agent.id, "session_id": session.session_id},
     )
 
     try:
@@ -1864,7 +1881,7 @@ async def escalate_chat(
         )
     except Exception as publish_error:
         # A dead admin socket must never fail the visitor's escalation.
-        logger.warning("Escalation broadcast failed: %s", publish_error)
+        logger.warning("Широковещательная эскалация не удалась: %s", safe_error_message(publish_error))
 
     return {
         "success": True,
@@ -1931,7 +1948,10 @@ async def release_chat_to_ai(
     await db.commit()
 
     logger.info(
-        "Visitor returned session %s to AI (agent %s)", session.session_id, agent.id
+        "Посетитель вернул сессию %s ИИ (агент %s)",
+        session.session_id,
+        agent.id,
+        extra={"event": "chat.session.returned_to_ai", "agent_id": agent.id, "session_id": session.session_id},
     )
 
     return {
@@ -2002,7 +2022,10 @@ async def end_chat_session(
     await db.refresh(session)
 
     logger.info(
-        "Visitor ended session %s (agent %s)", session.session_id, agent.id
+        "Посетитель завершил сессию %s (агент %s)",
+        session.session_id,
+        agent.id,
+        extra={"event": "chat.session.ended", "agent_id": agent.id, "session_id": session.session_id},
     )
 
     return SessionEndResponse(
@@ -2261,7 +2284,7 @@ async def get_contexts(
                 }
             )
     except Exception as e:
-        logger.warning(f"KB retrieval failed for contexts: {e}")
+        logger.warning("KB retrieval для contexts не удался: %s", safe_error_message(e))
 
     return ContextResponse(contexts=contexts)
 
@@ -2538,7 +2561,10 @@ async def delete_visitor(
         )
 
     logger.warning(
-        "Admin %s deleted visitor %r: %s", current_user.id, visitor_key[:80], counts
+        "Админ %s удалил данные посетителя: %s",
+        current_user.id,
+        counts,
+        extra={"event": "visitor.data.deleted_by_admin"},
     )
 
     return {
@@ -2625,7 +2651,10 @@ async def _post_human_message(
 
     if first_human_reply:
         logger.info(
-            "First human reply on session %s by admin %s", session.id, current_user.id
+            "Первый ответ оператора в сессии %s от админа %s",
+            session.id,
+            current_user.id,
+            extra={"event": "chat.human.first_reply", "session_id": session.id},
         )
 
     from app.modules.chat.websocket_service import manager
@@ -2844,10 +2873,10 @@ async def email_session_transcript(
         ) from error
 
     logger.info(
-        "Transcript for session %s emailed to %s by admin %s",
+        "Транскрипт сессии %s отправлен по email админом %s",
         session.session_id,
-        recipient,
         current_user.id,
+        extra={"event": "chat.transcript.emailed", "session_id": session.session_id},
     )
     return TranscriptEmailResponse(
         success=True,

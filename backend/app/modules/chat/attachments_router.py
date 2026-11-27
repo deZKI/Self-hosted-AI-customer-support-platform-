@@ -178,12 +178,13 @@ async def upload_chat_attachment(
         content=content,
     )
     logger.info(
-        "Attachment %s stored for session %s (%s, %s bytes, %s)",
+        "Вложение %s сохранено для сессии %s (%s, %s байт, %s)",
         stored.id,
         session.session_id,
         stored.kind,
         stored.size_bytes,
         stored.status,
+        extra={"event": "chat.attachment.stored", "session_id": session.session_id},
     )
     return _payload(stored, session.session_id)
 

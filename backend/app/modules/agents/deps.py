@@ -254,7 +254,7 @@ async def record_scripted_hit(qa_id: Optional[str], db: Optional[AsyncSession] =
         async with database.AsyncSessionLocal() as short_db:
             await QaService().record_hit(qa_id, short_db)
     except Exception as error:  # counting must never break the answer
-        logger.warning("Scripted Q&A hit counter update skipped for %s: %s", qa_id, error)
+        logger.warning("Обновление счётчика scripted Q&A пропущено для %s: %s", qa_id, error)
 
 def build_agent_config(
     agent: Agent, *, kb_name: Optional[str] = None, kb_status: Optional[str] = None
@@ -480,10 +480,11 @@ def enforce_widget_origin_whitelist(
         return
 
     logger.warning(
-        "Blocked widget request from origin %r for agent %s. Allowed origins: %s",
+        "Заблокирован widget-запрос с origin %r для агента %s. Разрешённые origins: %s",
         request_origin,
         agent.id,
         sorted(allowed_origins),
+        extra={"event": "widget.origin.blocked", "agent_id": agent.id},
     )
     raise HTTPException(
         status_code=status.HTTP_403_FORBIDDEN,
@@ -510,9 +511,9 @@ def enforce_signed_visitor_identity(agent: Agent, visitor_id: Optional[str]) -> 
     if verify_visitor_identity(agent, visitor_id):
         return
     logger.warning(
-        "Signed visitor identity rejected agent_id=%s visitor=%r",
+        "Подписанная идентичность посетителя отклонена agent_id=%s",
         agent.id,
-        (visitor_id or "")[:80],
+        extra={"event": "visitor.identity.rejected", "agent_id": agent.id},
     )
     raise HTTPException(
         status_code=status.HTTP_403_FORBIDDEN, detail=IDENTITY_MISMATCH_DETAIL

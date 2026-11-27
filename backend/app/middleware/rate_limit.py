@@ -8,6 +8,8 @@ API级速率限制中间件
 
 from collections import defaultdict, deque
 import logging
+
+from app.core.logging import safe_error_message
 import time
 import uuid
 from typing import Deque, Dict, Optional, Tuple
@@ -84,7 +86,7 @@ def _trusted_networks() -> list:
         try:
             networks.append(ipaddress.ip_network(entry, strict=False))
         except ValueError:
-            logger.warning("Ignoring invalid TRUSTED_PROXY_IPS entry %r", entry)
+            logger.warning("Игнорируется некорректная запись TRUSTED_PROXY_IPS %r", entry)
     return networks
 
 
@@ -273,7 +275,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
                 self._redis_service = await get_redis()
                 self._redis_loop_id = loop_id
         except Exception as e:
-            logger.warning(f"Redis not available, falling back to memory: {e}")
+            logger.warning("Redis недоступен, переход на memory: %s", safe_error_message(e))
             self.use_redis = False
             self._redis_service = None
             self._redis_loop_id = None
@@ -291,7 +293,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         allowed, remaining = await self._check_rate_limit(client_ip)
 
         if not allowed:
-            logger.warning(f"Rate limit exceeded for IP: {client_ip}")
+            logger.warning("Превышен rate limit для IP: %s", client_ip)
             response = JSONResponse(
                 status_code=429,
                 content={
@@ -338,7 +340,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
                 )
                 return allowed, remaining
             except Exception as e:
-                logger.warning(f"Redis rate limit error, falling back to memory: {e}")
+                logger.warning("Ошибка Redis rate limit, переход на memory: %s", safe_error_message(e))
 
         # 使用内存限流
         return self._check_memory_rate_limit(ip)
@@ -361,7 +363,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
             self.last_burst_reset = current_time
 
         if self.burst_counters[ip] >= self.burst_size:
-            logger.debug(f"Burst rate limit exceeded for IP: {ip}")
+            logger.debug("Превышен burst rate limit для IP: %s", ip)
             return False, 0
 
         allowed, remaining = check_memory_sliding_window(
@@ -371,7 +373,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
             window_seconds=60,
         )
         if not allowed:
-            logger.debug(f"Minute rate limit exceeded for IP: {ip}")
+            logger.debug("Превышен minute rate limit для IP: %s", ip)
             return False, 0
 
         self.burst_counters[ip] += 1

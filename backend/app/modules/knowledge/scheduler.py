@@ -1,6 +1,8 @@
 """定时任务调度服务"""
 
 import logging
+
+from app.core.logging import safe_error_message
 import uuid
 from typing import Optional
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
@@ -54,7 +56,7 @@ class URLFetchScheduler:
         if not self.running:
             self.scheduler.start()
             self.running = True
-            logger.info("URL fetch scheduler started")
+            logger.info("Планировщик URL-fetch запущен", extra={"event": "scheduler.url_fetch.started"})
 
             # 添加定期检查任务
             self.scheduler.add_job(
@@ -65,14 +67,14 @@ class URLFetchScheduler:
                 replace_existing=True,
             )
         else:
-            logger.warning("Scheduler already running")
+            logger.warning("Планировщик URL-fetch уже запущен")
 
     def stop(self):
         """停止调度器"""
         if self.running:
             self.scheduler.shutdown()
             self.running = False
-            logger.info("URL fetch scheduler stopped")
+            logger.info("Планировщик URL-fetch остановлен", extra={"event": "scheduler.url_fetch.stopped"})
 
     async def check_and_fetch_urls(self):
         """
@@ -85,7 +87,7 @@ class URLFetchScheduler:
         4. 如果URL的last_fetch_at超过设定的间隔天数，则重新抓取
         """
         try:
-            logger.info("Checking URLs that need to be refetched...")
+            logger.info("Проверка URL, требующих повторной загрузки...")
 
             async with AsyncSessionLocal() as db:
                 await self.fetch_never_fetched_urls(db)
@@ -100,7 +102,7 @@ class URLFetchScheduler:
                     await self.fetch_agent_urls(db, agent)
 
         except Exception as e:
-            logger.exception(f"Error in check_and_fetch_urls: {e}")
+            logger.exception("Ошибка в check_and_fetch_urls: %s", safe_error_message(e))
 
     async def fetch_never_fetched_urls(self, db: AsyncSession):
         """Catch-all: fetch every URL row that was never fetched.
@@ -124,11 +126,13 @@ class URLFetchScheduler:
             url_sources = result.scalars().all()
 
             if not url_sources:
-                logger.debug("No never-fetched pending URLs")
+                logger.debug("Нет pending URL без первой загрузки")
                 return
 
             logger.info(
-                f"Catch-all: fetching {len(url_sources)} never-fetched pending URLs"
+                "Catch-all: загрузка %s pending URL без первой загрузки",
+                len(url_sources),
+                extra={"event": "scheduler.url_fetch.catch_all", "results_count": len(url_sources)},
             )
 
             await self._refetch_grouped_by_kb(
@@ -136,7 +140,7 @@ class URLFetchScheduler:
             )
 
         except Exception as e:
-            logger.exception(f"Error in fetch_never_fetched_urls: {e}")
+            logger.exception("Ошибка в fetch_never_fetched_urls: %s", safe_error_message(e))
 
     @staticmethod
     def _group_ids_by_kb(url_sources) -> dict[str, list[int]]:
@@ -162,8 +166,10 @@ class URLFetchScheduler:
             )
             if not acquired:
                 logger.info(
-                    f"{context}: lock held for KB {kb_id} ({err}), "
-                    f"skipping this cycle"
+                    "%s: блокировка занята для KB %s (%s), пропуск цикла",
+                    context,
+                    kb_id,
+                    err,
                 )
                 continue
             await process_url_refetch(
@@ -178,7 +184,7 @@ class URLFetchScheduler:
             unchanged = await self.report_unchanged_urls(kb_id)
             if unchanged:
                 logger.info(
-                    "%s: %s of %s URL(s) unchanged, no re-embed",
+                    "%s: %s из %s URL без изменений, без re-embed",
                     context,
                     len(unchanged),
                     len(ids),
@@ -188,7 +194,7 @@ class URLFetchScheduler:
         """抓取特定Agent绑定KB的URL，读取列表后不再持有会话执行 HTTP 请求"""
         try:
             if not agent.kb_id:
-                logger.debug(f"Agent {agent.id} has no bound KB; skipping")
+                logger.debug("Агент %s без привязанной KB; пропуск", agent.id)
                 return
 
             interval_days = agent.url_fetch_interval_days or 7
@@ -209,12 +215,15 @@ class URLFetchScheduler:
             url_sources = result.scalars().all()
 
             if not url_sources:
-                logger.debug(f"No URLs need refetching for KB {agent.kb_id}")
+                logger.debug("Нет URL для повторной загрузки в KB %s", agent.kb_id)
                 return
 
             logger.info(
-                f"Found {len(url_sources)} URLs to refetch for KB {agent.kb_id} "
-                f"(interval: {interval_days} days)"
+                "Найдено %s URL для повторной загрузки в KB %s (интервал: %s дн.)",
+                len(url_sources),
+                agent.kb_id,
+                interval_days,
+                extra={"event": "scheduler.url_fetch.agent", "agent_id": agent.id, "kb_id": agent.kb_id, "results_count": len(url_sources)},
             )
 
             await self._refetch_grouped_by_kb(
@@ -223,7 +232,7 @@ class URLFetchScheduler:
             )
 
         except Exception as e:
-            logger.exception(f"Error in fetch_agent_urls for agent {agent.id}: {e}")
+            logger.exception("Ошибка fetch_agent_urls для агента %s: %s", agent.id, safe_error_message(e))
 
     async def report_unchanged_urls(self, kb_id: str) -> list[int]:
         """URL rows this KB's last refetch found text-identical (no re-embed).
@@ -290,16 +299,16 @@ class HistoryCleanupScheduler:
                 replace_existing=True,
             )
             self.running = True
-            logger.info("History cleanup scheduler started")
+            logger.info("Планировщик очистки истории запущен", extra={"event": "scheduler.history_cleanup.started"})
         else:
-            logger.warning("History cleanup scheduler already running")
+            logger.warning("Планировщик очистки истории уже запущен")
 
     def stop(self):
         """停止调度器"""
         if self.running:
             self.scheduler.shutdown()
             self.running = False
-            logger.info("History cleanup scheduler stopped")
+            logger.info("Планировщик очистки истории остановлен", extra={"event": "scheduler.history_cleanup.stopped"})
 
     async def cleanup_expired_sessions(self):
         """
@@ -310,7 +319,7 @@ class HistoryCleanupScheduler:
         from app.modules.chat.models import ChatSession
 
         try:
-            logger.info("Starting cleanup of expired chat sessions...")
+            logger.info("Начало очистки просроченных чат-сессий...")
 
             async with AsyncSessionLocal() as db:
                 # 获取所有 Agent 及其 history_days 设置
@@ -351,11 +360,13 @@ class HistoryCleanupScheduler:
 
                 await db.commit()
                 logger.info(
-                    f"Cleanup completed. Deleted {total_deleted} expired sessions."
+                    "Очистка завершена. Удалено %s просроченных сессий.",
+                    total_deleted,
+                    extra={"event": "scheduler.history_cleanup.completed", "results_count": total_deleted},
                 )
 
         except Exception as e:
-            logger.exception(f"Error in cleanup_expired_sessions: {e}")
+            logger.exception("Ошибка в cleanup_expired_sessions: %s", safe_error_message(e))
 
 
 # 全局实例
@@ -382,13 +393,13 @@ class SessionAutoCloseScheduler:
                 replace_existing=True,
             )
             self.running = True
-            logger.info("Session auto-close scheduler started")
+            logger.info("Планировщик автозакрытия сессий запущен", extra={"event": "scheduler.session_auto_close.started"})
 
     def stop(self):
         if self.running:
             self.scheduler.shutdown()
             self.running = False
-            logger.info("Session auto-close scheduler stopped")
+            logger.info("Планировщик автозакрытия сессий остановлен", extra={"event": "scheduler.session_auto_close.stopped"})
 
     async def close_inactive_sessions(self):
         """关闭长时间无活动的会话"""
@@ -447,9 +458,13 @@ class SessionAutoCloseScheduler:
 
                 await db.commit()
                 if closed > 0:
-                    logger.info(f"Auto-closed {closed} inactive sessions")
+                    logger.info(
+                        "Автозакрыто %s неактивных сессий",
+                        closed,
+                        extra={"event": "scheduler.session_auto_close.completed", "results_count": closed},
+                    )
         except Exception as e:
-            logger.exception(f"Error in close_inactive_sessions: {e}")
+            logger.exception("Ошибка в close_inactive_sessions: %s", safe_error_message(e))
 
 
 session_auto_close_scheduler = SessionAutoCloseScheduler()
@@ -539,13 +554,13 @@ class WebhookDeliveryScheduler:
             name="Deliver queued webhook deliveries",
             replace_existing=True,
         )
-        logger.info("Webhook delivery scheduler started")
+        logger.info("Планировщик доставки webhook запущен", extra={"event": "scheduler.webhook.started"})
 
     def stop(self):
         if self.running:
             self.scheduler.shutdown()
             self.running = False
-            logger.info("Webhook delivery scheduler stopped")
+            logger.info("Планировщик доставки webhook остановлен", extra={"event": "scheduler.webhook.stopped"})
 
     async def deliver_pending_webhooks(self) -> dict[str, int]:
         """One bounded tick. Never raises: a dead subscriber is not an outage."""
@@ -553,10 +568,10 @@ class WebhookDeliveryScheduler:
             async with AsyncSessionLocal() as db:
                 stats = await drain_pending_webhooks(db)
             if any(stats.values()):
-                logger.info("Webhook tick: %s", stats)
+                logger.info("Тик webhook: %s", stats, extra={"event": "scheduler.webhook.tick"})
             return stats
         except Exception as exc:
-            logger.exception("Webhook delivery tick failed: %s", exc)
+            logger.exception("Сбой тика доставки webhook: %s", safe_error_message(exc))
             return {"delivered": 0, "retrying": 0, "failed": 0, "skipped": 0}
 
 webhook_delivery_scheduler = WebhookDeliveryScheduler()
@@ -589,13 +604,13 @@ class DocumentProcessingScheduler:
             name="Process uploaded KB documents",
             replace_existing=True,
         )
-        logger.info("Document processing scheduler started")
+        logger.info("Планировщик обработки документов запущен", extra={"event": "scheduler.document_processing.started"})
 
     def stop(self):
         if self.running:
             self.scheduler.shutdown()
             self.running = False
-            logger.info("Document processing scheduler stopped")
+            logger.info("Планировщик обработки документов остановлен", extra={"event": "scheduler.document_processing.stopped"})
 
     async def process_pending_documents(self) -> int:
         """Process at most `batch_size` queued rows. Returns how many ran."""
@@ -626,7 +641,7 @@ class DocumentProcessingScheduler:
                     ).all()
                 )
         except Exception as exc:
-            logger.exception("Could not list pending KB documents: %s", exc)
+            logger.exception("Не удалось получить список pending KB-документов: %s", safe_error_message(exc))
             return 0
 
         if not rows:
@@ -641,9 +656,13 @@ class DocumentProcessingScheduler:
             except Exception as exc:
                 # `process_document` already persists its own failure; this is
                 # the belt-and-braces case (e.g. the KB vanished mid-pass).
-                logger.exception("Background ingest failed for doc %s: %s", doc_id, exc)
+                logger.exception("Фоновая индексация документа %s не удалась: %s", doc_id, safe_error_message(exc))
         if processed:
-            logger.info("Processed %s queued KB document(s)", processed)
+            logger.info(
+                "Обработано %s документов KB из очереди",
+                processed,
+                extra={"event": "scheduler.document_processing.completed", "results_count": processed},
+            )
         return processed
 
 document_processing_scheduler = DocumentProcessingScheduler()
@@ -696,13 +715,13 @@ class OutcomeClassifierScheduler:
             name="Classify finished chat sessions",
             replace_existing=True,
         )
-        logger.info("Outcome classifier scheduler started")
+        logger.info("Планировщик классификации исходов запущен", extra={"event": "scheduler.outcome_classifier.started"})
 
     def stop(self):
         if self.running:
             self.scheduler.shutdown()
             self.running = False
-            logger.info("Outcome classifier scheduler stopped")
+            logger.info("Планировщик классификации исходов остановлен", extra={"event": "scheduler.outcome_classifier.stopped"})
 
     async def classify_pending_sessions(
         self, *, classifier: Optional[object] = None
@@ -732,9 +751,9 @@ class OutcomeClassifierScheduler:
                     if not self._provider_skip_logged:
                         self._provider_skip_logged = True
                         logger.info(
-                            "Outcome classification skipped: no agent has an LLM "
-                            "provider configured. Sessions keep outcome=NULL and "
-                            "will be classified once a key exists."
+                            "Классификация исходов пропущена: ни у одного агента не настроен LLM-провайдер. "
+                            "Сессии остаются с outcome=NULL и будут классифицированы после появления ключа. "
+                            "Outcome classification skipped"
                         )
                     return stats
             # Its OWN transaction, opened here and closed with the batch. If the
@@ -745,7 +764,8 @@ class OutcomeClassifierScheduler:
         except Exception as exc:  # containment is the whole contract
             stats["failed"] += 1
             logger.warning(
-                "Outcome classification batch aborted and rolled back: %s", exc,
+                "Пакет классификации исходов прерван и откатан: %s",
+                safe_error_message(exc),
                 exc_info=True,
             )
         return stats
@@ -800,8 +820,7 @@ class OutcomeClassifierScheduler:
             outcome = verdict.outcome
             if outcome not in OUTCOME_VALUES:
                 logger.warning(
-                    "Classifier returned an unknown outcome %r for session %s; "
-                    "the row is left as it was",
+                    "Классификатор вернул неизвестный outcome %r для сессии %s; строка не изменена",
                     outcome,
                     row.id,
                 )
@@ -817,9 +836,10 @@ class OutcomeClassifierScheduler:
         await db.commit()
         if counts["classified"]:
             logger.info(
-                "Classified %s finished session(s): %s",
+                "Классифицировано %s завершённых сессий: %s",
                 counts["classified"],
                 {k: v for k, v in counts.items() if k != "classified" and v},
+                extra={"event": "scheduler.outcome_classifier.completed", "results_count": counts["classified"]},
             )
         return counts
 

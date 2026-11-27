@@ -277,7 +277,7 @@ class KbService:
                 )
             )
             if not kb:
-                logger.info(f"KB {kb_id} not in workspace {workspace_id}; nothing to delete")
+                logger.info("KB %s не в workspace %s; удалять нечего", kb_id, workspace_id)
                 return
 
             agent_ref = await session.scalar(
@@ -333,7 +333,7 @@ class KbService:
                     await service.sync_item(item, session)
                 await session.commit()
         except Exception as error:
-            logger.warning(f"Q&A reindex after reset skipped for kb={kb_id}: {error}")
+            logger.warning("Q&A reindex после reset пропущен для kb=%s: %s", kb_id, error)
 
     async def reset_knowledge_base(
         self,
@@ -518,7 +518,12 @@ class KbService:
                 raise HTTPException(409, "KB is already bound to another agent") from exc
 
             await session.refresh(agent)
-            logger.info(f"Bound KB {kb_id} to agent {agent_id}")
+            logger.info(
+                "KB %s привязана к агенту %s",
+                kb_id,
+                agent_id,
+                extra={"event": "knowledge.kb.bound", "kb_id": kb_id, "agent_id": agent_id},
+            )
             return agent
 
     async def unbind_kb_from_agents(self, kb_id: str) -> int:

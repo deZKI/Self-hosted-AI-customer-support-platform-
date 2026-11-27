@@ -8,6 +8,8 @@ the scoping key.
 
 import asyncio
 import logging
+
+from app.core.logging import safe_error_message
 from typing import List, Optional
 from sqlalchemy import select, delete
 from sqlalchemy.exc import IntegrityError
@@ -73,9 +75,9 @@ async def _drop_stale_url_documents(
             await qdrant.delete_points_by_doc_id(kb_id, str(doc.id))
         except Exception as exc:  # the row must still go; log, never raise
             logger.warning(
-                "[URL Refetch] Could not delete vectors for stale doc %s: %s",
+                "[URL Refetch] Не удалось удалить векторы устаревшего документа %s: %s",
                 doc.id,
-                exc,
+                safe_error_message(exc),
             )
         await session.execute(delete(KbChunk).where(KbChunk.doc_id == doc.id))
         await session.delete(doc)
@@ -113,7 +115,12 @@ async def process_url_refetch(
     from app.modules.knowledge.document_processor import KbDocumentProcessor
     from app.integrations.crawler.url_safety import validate_url_safe
 
-    logger.info(f"[URL Refetch] Starting job {job_id} for KB {kb_id}")
+    logger.info(
+        "[URL Refetch] Запуск задачи %s для KB %s",
+        job_id,
+        kb_id,
+        extra={"event": "knowledge.url_refetch.started", "job_id": job_id, "kb_id": kb_id},
+    )
 
     def _is_cancelled() -> bool:
         """Check if either this job or parent job is cancelled."""
@@ -126,7 +133,11 @@ async def process_url_refetch(
     try:
         # Check cancellation before starting
         if _is_cancelled():
-            logger.info(f"[URL Refetch] Job {job_id} cancelled before starting")
+            logger.info(
+                "[URL Refetch] Задача %s отменена до старта",
+                job_id,
+                extra={"event": "knowledge.url_refetch.cancelled", "job_id": job_id, "kb_id": kb_id},
+            )
             return
 
         async with database.AsyncSessionLocal() as session:
@@ -137,7 +148,11 @@ async def process_url_refetch(
             )
             kb = kb_result.scalar_one_or_none()
             if not kb:
-                logger.error(f"[URL Refetch] KB {kb_id} not found")
+                logger.error(
+                    "[URL Refetch] KB %s не найдена",
+                    kb_id,
+                    extra={"event": "knowledge.url_refetch.failed", "job_id": job_id, "kb_id": kb_id, "error_code": "kb_not_found"},
+                )
                 return
 
             workspace_id = int(kb.workspace_id)
@@ -153,7 +168,11 @@ async def process_url_refetch(
             result = await session.execute(query)
             urls_to_process = result.scalars().all()
 
-            logger.info(f"[URL Refetch] Processing {len(urls_to_process)} URLs")
+            logger.info(
+                "[URL Refetch] Обработка %s URL",
+                len(urls_to_process),
+                extra={"event": "knowledge.url_refetch.processing", "job_id": job_id, "kb_id": kb_id, "results_count": len(urls_to_process)},
+            )
 
             crawler = SiteCrawler()
             processor = KbDocumentProcessor()
@@ -161,7 +180,11 @@ async def process_url_refetch(
             for url_source in urls_to_process:
                 # Check cancellation at the start of each iteration
                 if _is_cancelled():
-                    logger.info(f"[URL Refetch] Job {job_id} cancelled, stopping")
+                    logger.info(
+                        "[URL Refetch] Задача %s отменена, остановка",
+                        job_id,
+                        extra={"event": "knowledge.url_refetch.cancelled", "job_id": job_id, "kb_id": kb_id},
+                    )
                     return
 
                 url = url_source.url
@@ -171,7 +194,9 @@ async def process_url_refetch(
                 safe, reason = validate_url_safe(url)
                 if not safe:
                     logger.warning(
-                        f"[URL Refetch] Unsafe URL skipped: {url} - {reason}"
+                        "[URL Refetch] Небезопасный URL пропущен: %s — %s",
+                        url,
+                        reason,
                     )
                     url_source.status = "failed"
                     url_source.last_error = f"URL safety check failed: {reason}"
@@ -196,7 +221,9 @@ async def process_url_refetch(
 
                     if page_result.error:
                         logger.warning(
-                            f"[URL Refetch] Failed to fetch {url}: {page_result.error}"
+                            "[URL Refetch] Не удалось загрузить %s: %s",
+                            url,
+                            page_result.error,
                         )
                         url_source.status = "failed"
                         url_source.last_error = page_result.error
@@ -220,8 +247,9 @@ async def process_url_refetch(
                         and getattr(previous_doc, "item_hash", None) == item_hash
                     )
                     if unchanged:
-                        logger.info(
-                            f"[URL Refetch] Content unchanged for {url}, skipping embed"
+                        logger.debug(
+                            "[URL Refetch] Содержимое не изменилось для %s, пропуск эмбеддинга",
+                            url,
                         )
                         url_source.status = "success"
                         url_source.last_fetch_at = datetime.now(timezone.utc)
@@ -243,7 +271,12 @@ async def process_url_refetch(
 
                     # Check cancellation before indexing
                     if _is_cancelled():
-                        logger.info(f"[URL Refetch] Job {job_id} cancelled before indexing {url}")
+                        logger.info(
+                            "[URL Refetch] Задача %s отменена перед индексацией %s",
+                            job_id,
+                            url,
+                            extra={"event": "knowledge.url_refetch.cancelled", "job_id": job_id, "kb_id": kb_id},
+                        )
                         return
 
                     # Index to KB: Create a virtual document for the URL content
@@ -310,27 +343,49 @@ async def process_url_refetch(
                     else:
                         url_source.is_indexed = False
                         logger.warning(
-                            f"[URL Refetch] Document processing did not complete successfully "
-                            f"for {url}, doc_status={getattr(updated_doc, 'status', 'N/A') if updated_doc else 'not_found'}"
+                            "[URL Refetch] Обработка документа не завершилась успешно для %s, status=%s",
+                            url,
+                            getattr(updated_doc, "status", "N/A") if updated_doc else "not_found",
                         )
                     await session.commit()
 
-                    logger.info(f"[URL Refetch] Indexed URL {url} with doc {doc.id}")
+                    logger.debug(
+                        "[URL Refetch] Проиндексирован URL %s, документ %s",
+                        url,
+                        doc.id,
+                    )
 
                 except Exception as e:
-                    logger.exception(f"[URL Refetch] Error processing {url}: {e}")
+                    logger.exception(
+                        "[URL Refetch] Ошибка обработки %s: %s",
+                        url,
+                        safe_error_message(e),
+                    )
                     url_source.status = "failed"
                     url_source.last_error = str(e)[:500]
                     url_source.is_indexed = False
                     await session.commit()
 
-            logger.info(f"[URL Refetch] Job {job_id} completed")
+            logger.info(
+                "[URL Refetch] Задача %s завершена",
+                job_id,
+                extra={"event": "knowledge.url_refetch.completed", "job_id": job_id, "kb_id": kb_id},
+            )
 
     except asyncio.CancelledError:
-        logger.info(f"[URL Refetch] Job {job_id} was cancelled by asyncio")
+        logger.info(
+            "[URL Refetch] Задача %s отменена через asyncio",
+            job_id,
+            extra={"event": "knowledge.url_refetch.cancelled", "job_id": job_id, "kb_id": kb_id},
+        )
         raise
     except Exception as e:
-        logger.exception(f"[URL Refetch] Job {job_id} failed: {e}")
+        logger.exception(
+            "[URL Refetch] Задача %s завершилась ошибкой: %s",
+            job_id,
+            safe_error_message(e),
+            extra={"event": "knowledge.url_refetch.failed", "job_id": job_id, "kb_id": kb_id},
+        )
     finally:
         if release_lock:
             await task_lock.release_task(kb_id, job_id)
@@ -395,19 +450,32 @@ async def process_site_crawl(
     from app.integrations.crawler.url_safety import validate_url_safe
 
     logger.info(
-        f"[Site Crawl] Starting job {job_id} for KB {kb_id}, url={start_url}"
+        "[Site Crawl] Запуск задачи %s для KB %s, url=%s",
+        job_id,
+        kb_id,
+        start_url,
+        extra={"event": "knowledge.site_crawl.started", "job_id": job_id, "kb_id": kb_id},
     )
 
     try:
         # Check cancellation before starting
         if task_lock.is_cancelled(kb_id, job_id):
-            logger.info(f"[Site Crawl] Job {job_id} cancelled before starting")
+            logger.info(
+                "[Site Crawl] Задача %s отменена до старта",
+                job_id,
+                extra={"event": "knowledge.site_crawl.cancelled", "job_id": job_id, "kb_id": kb_id},
+            )
             return
 
         # Validate start URL
         safe, reason = validate_url_safe(start_url)
         if not safe:
-            logger.error(f"[Site Crawl] Unsafe start URL: {start_url} - {reason}")
+            logger.error(
+                "[Site Crawl] Небезопасный стартовый URL: %s — %s",
+                start_url,
+                reason,
+                extra={"event": "knowledge.site_crawl.failed", "job_id": job_id, "kb_id": kb_id, "error_code": "unsafe_url"},
+            )
             async with database.AsyncSessionLocal() as session:
                 await _store_crawl_error(
                     session, kb_id, start_url,
@@ -418,7 +486,11 @@ async def process_site_crawl(
 
         # Check cancellation before crawling
         if task_lock.is_cancelled(kb_id, job_id):
-            logger.info(f"[Site Crawl] Job {job_id} cancelled before crawling")
+            logger.info(
+                "[Site Crawl] Задача %s отменена до обхода",
+                job_id,
+                extra={"event": "knowledge.site_crawl.cancelled", "job_id": job_id, "kb_id": kb_id},
+            )
             return
 
         crawler = SiteCrawler()
@@ -431,10 +503,19 @@ async def process_site_crawl(
 
         # Check cancellation after crawling
         if task_lock.is_cancelled(kb_id, job_id):
-            logger.info(f"[Site Crawl] Job {job_id} cancelled after crawling")
+            logger.info(
+                "[Site Crawl] Задача %s отменена после обхода",
+                job_id,
+                extra={"event": "knowledge.site_crawl.cancelled", "job_id": job_id, "kb_id": kb_id},
+            )
             return
 
-        logger.info(f"[Site Crawl] Discovered {len(results)} pages from {start_url}")
+        logger.info(
+            "[Site Crawl] Обнаружено %s страниц с %s",
+            len(results),
+            start_url,
+            extra={"event": "knowledge.site_crawl.discovered", "job_id": job_id, "kb_id": kb_id, "results_count": len(results)},
+        )
 
         # Filter to pages with actual content
         valid_pages = [p for p in results if not p.error and p.url]
@@ -457,7 +538,11 @@ async def process_site_crawl(
             for page in valid_pages:
                 # Check cancellation during URL record creation
                 if task_lock.is_cancelled(kb_id, job_id):
-                    logger.info(f"[Site Crawl] Job {job_id} cancelled during URL creation")
+                    logger.info(
+                        "[Site Crawl] Задача %s отменена при создании URL",
+                        job_id,
+                        extra={"event": "knowledge.site_crawl.cancelled", "job_id": job_id, "kb_id": kb_id},
+                    )
                     # Commit any records created so far
                     try:
                         await session.commit()
@@ -501,15 +586,23 @@ async def process_site_crawl(
             except IntegrityError as e:
                 await session.rollback()
                 logger.warning(
-                    f"[Site Crawl] IntegrityError during commit "
-                    f"(duplicate URLs detected, non-fatal): {e}"
+                    "[Site Crawl] IntegrityError при commit (дубликаты URL, некритично): %s",
+                    safe_error_message(e),
                 )
                 # Duplicates are skipped — the crawl is still successful
-            logger.info(f"[Site Crawl] Created {created_count} URL records")
+            logger.info(
+                "[Site Crawl] Создано %s записей URL",
+                created_count,
+                extra={"event": "knowledge.site_crawl.urls_created", "job_id": job_id, "kb_id": kb_id, "results_count": created_count},
+            )
 
         # Check cancellation before indexing
         if task_lock.is_cancelled(kb_id, job_id):
-            logger.info(f"[Site Crawl] Job {job_id} cancelled before indexing")
+            logger.info(
+                "[Site Crawl] Задача %s отменена перед индексацией",
+                job_id,
+                extra={"event": "knowledge.site_crawl.cancelled", "job_id": job_id, "kb_id": kb_id},
+            )
             return
 
         # Trigger refetch to index all discovered URLs (only if we found pages)
@@ -524,13 +617,26 @@ async def process_site_crawl(
                 parent_job_id=job_id,
             )
 
-        logger.info(f"[Site Crawl] Job {job_id} completed")
+        logger.info(
+            "[Site Crawl] Задача %s завершена",
+            job_id,
+            extra={"event": "knowledge.site_crawl.completed", "job_id": job_id, "kb_id": kb_id},
+        )
 
     except asyncio.CancelledError:
-        logger.info(f"[Site Crawl] Job {job_id} was cancelled by asyncio")
+        logger.info(
+            "[Site Crawl] Задача %s отменена через asyncio",
+            job_id,
+            extra={"event": "knowledge.site_crawl.cancelled", "job_id": job_id, "kb_id": kb_id},
+        )
         raise
     except Exception as e:
-        logger.exception(f"[Site Crawl] Job {job_id} failed: {e}")
+        logger.exception(
+            "[Site Crawl] Задача %s завершилась ошибкой: %s",
+            job_id,
+            safe_error_message(e),
+            extra={"event": "knowledge.site_crawl.failed", "job_id": job_id, "kb_id": kb_id},
+        )
         try:
             async with database.AsyncSessionLocal() as session:
                 await _store_crawl_error(
@@ -539,7 +645,10 @@ async def process_site_crawl(
                 )
                 await session.commit()
         except Exception:
-            logger.exception(f"[Site Crawl] Failed to store error for job {job_id}")
+            logger.exception(
+                "[Site Crawl] Не удалось сохранить ошибку для задачи %s",
+                job_id,
+            )
     finally:
         await task_lock.release_task(kb_id, job_id)
 
@@ -560,7 +669,12 @@ async def process_index_rebuild(
     from app.integrations.redis.task_lock import task_lock
     from app.integrations.qdrant.service import QdrantKbService, get_embedding_dimension
 
-    logger.info(f"[Index Rebuild] Starting job {job_id} for KB {kb_id}")
+    logger.info(
+        "[Index Rebuild] Запуск задачи %s для KB %s",
+        job_id,
+        kb_id,
+        extra={"event": "knowledge.index_rebuild.started", "job_id": job_id, "kb_id": kb_id},
+    )
 
     try:
         async with database.AsyncSessionLocal() as session:
@@ -572,12 +686,19 @@ async def process_index_rebuild(
                 )
             ).scalar_one_or_none()
             if kb_row is None:
-                logger.error(f"[Index Rebuild] KB {kb_id} not found")
+                logger.error(
+                    "[Index Rebuild] KB %s не найдена",
+                    kb_id,
+                    extra={"event": "knowledge.index_rebuild.failed", "job_id": job_id, "kb_id": kb_id, "error_code": "kb_not_found"},
+                )
                 return
 
             # If force=True, clear existing Qdrant data
             if force:
-                logger.info(f"[Index Rebuild] Clearing existing index for KB {kb_id}")
+                logger.info(
+                    "[Index Rebuild] Очистка существующего индекса KB %s",
+                    kb_id,
+                )
                 dimension = (
                     int(kb_row.embedding_dimension)
                     if getattr(kb_row, "embedding_dimension", None)
@@ -607,10 +728,19 @@ async def process_index_rebuild(
             release_lock=False,
         )
 
-        logger.info(f"[Index Rebuild] Job {job_id} completed")
+        logger.info(
+            "[Index Rebuild] Задача %s завершена",
+            job_id,
+            extra={"event": "knowledge.index_rebuild.completed", "job_id": job_id, "kb_id": kb_id},
+        )
 
     except Exception as e:
-        logger.exception(f"[Index Rebuild] Job {job_id} failed: {e}")
+        logger.exception(
+            "[Index Rebuild] Задача %s завершилась ошибкой: %s",
+            job_id,
+            safe_error_message(e),
+            extra={"event": "knowledge.index_rebuild.failed", "job_id": job_id, "kb_id": kb_id},
+        )
     finally:
         await task_lock.release_task(kb_id, job_id)
 
@@ -660,31 +790,37 @@ async def repair_url_indexed_status(kb_id: str) -> dict:
                 if doc and getattr(doc, "status", None) == "ready":
                     url_source.is_indexed = True
                     fixed += 1
-                    logger.info(f"[Repair] Fixed URL {url_source.id} is_indexed=True")
+                    logger.debug("[Repair] Исправлен URL %s: is_indexed=True", url_source.id)
                 elif doc and getattr(doc, "status", None) == "error":
                     # Document processing failed, keep is_indexed=False
                     errors += 1
                     logger.warning(
-                        f"[Repair] URL {url_source.id} has doc with error status, "
-                        f"keeping is_indexed=False"
+                        "[Repair] URL %s: документ в статусе error, is_indexed=False",
+                        url_source.id,
                     )
                 elif not doc:
                     # No document found - this shouldn't happen for success URLs
                     errors += 1
                     logger.warning(
-                        f"[Repair] No KbDocument found for URL {url_source.id} "
-                        f"(filename={doc_filename})"
+                        "[Repair] KbDocument не найден для URL %s (filename=%s)",
+                        url_source.id,
+                        doc_filename,
                     )
                 else:
                     # Document exists but not ready yet (processing)
-                    logger.info(
-                        f"[Repair] URL {url_source.id} has doc status={doc.status}, "
-                        f"keeping is_indexed=False"
+                    logger.debug(
+                        "[Repair] URL %s: документ status=%s, is_indexed=False",
+                        url_source.id,
+                        doc.status,
                     )
 
             except Exception as e:
                 errors += 1
-                logger.exception(f"[Repair] Error fixing URL {url_source.id}: {e}")
+                logger.exception(
+                    "[Repair] Ошибка исправления URL %s: %s",
+                    url_source.id,
+                    safe_error_message(e),
+                )
 
         await session.commit()
 
@@ -698,8 +834,12 @@ async def repair_url_indexed_status(kb_id: str) -> dict:
         already_correct = len(list(correct_result.scalars().all()))
 
         logger.info(
-            f"[Repair] KB {kb_id}: fixed={fixed}, already_correct={already_correct}, "
-            f"errors={errors}"
+            "[Repair] KB %s: исправлено=%s, уже корректно=%s, ошибок=%s",
+            kb_id,
+            fixed,
+            already_correct,
+            errors,
+            extra={"event": "knowledge.url_repair.completed", "kb_id": kb_id, "results_count": fixed},
         )
 
         return {

@@ -129,9 +129,10 @@ def agent_identity_secret(agent: object) -> Optional[str]:
     secret = decrypt_api_key(stored)
     if not secret:
         logger.error(
-            "Agent %s has an identity_secret that could not be decrypted; "
-            "signed visitor identities are unavailable until it is re-entered",
+            "У агента %s identity_secret не удалось расшифровать; "
+            "подписанные идентичности посетителей недоступны, пока секрет не будет введён заново",
             getattr(agent, "id", "?"),
+            extra={"event": "visitor.identity.secret_unavailable", "agent_id": getattr(agent, "id", None)},
         )
         return None
     return secret

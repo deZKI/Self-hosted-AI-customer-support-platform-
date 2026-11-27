@@ -16,6 +16,7 @@ from datetime import datetime, timedelta, timezone
 
 from app.core.database import get_db
 from app.core.config import DEFAULT_AGENT_MAX_TOKENS, DEFAULT_AGENT_SIMILARITY_THRESHOLD, settings
+from app.core.logging import safe_error_message
 from app.modules.auth.router import (
     get_current_admin,
     require_admin_or_super_admin,
@@ -645,7 +646,7 @@ async def list_available_models(
         return {"models": models}
 
     except Exception as e:
-        logger.error(f"Failed to list models for {request.provider_type}: {str(e)}")
+        logger.error("Не удалось получить список моделей для %s: %s", request.provider_type, safe_error_message(e))
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Failed to fetch models: {str(e)}",
@@ -703,13 +704,13 @@ async def test_ai_api(
 
         return {"success": True, "message": "AI API connection successful"}
     except (InvalidLLMConfigError, LLMError, ValueError) as e:
-        logger.error("AI API test failed: %s", e)
+        logger.error("Тест AI API не удался: %s", safe_error_message(e))
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"AI API test failed: {e}",
         )
     except Exception as e:
-        logger.error("AI API test failed: %s", e)
+        logger.error("Тест AI API не удался: %s", safe_error_message(e))
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="AI API test failed",
@@ -931,9 +932,9 @@ async def get_agent_embed_script(
         # A broken deploy must not break the host page, and must not look like a
         # server error to the operator reading the network tab either.
         logger.error(
-            "Widget bundle unavailable for /agents/%s/embed.js: %s",
+            "Widget bundle недоступен для /agents/%s/embed.js: %s",
             agent_id,
-            exc,
+            safe_error_message(exc),
         )
         bundle = (
             "// Basjoo: the widget bundle is missing on the server, so the chat "

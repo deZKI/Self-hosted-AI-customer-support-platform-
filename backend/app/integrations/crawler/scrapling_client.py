@@ -2,6 +2,8 @@
 
 import httpx
 import logging
+
+from app.core.logging import safe_error_message
 from typing import Dict, Any, List, Tuple
 from datetime import datetime, timezone
 
@@ -44,13 +46,13 @@ class ScraplingClient:
                 return data
 
         except httpx.TimeoutException:
-            logger.error(f"Timeout fetching {url} via Scrapling service ({self.timeout}s)")
+            logger.error("Таймаут загрузки %s через Scrapling (%s с)", url, self.timeout)
             return {"success": False, "error": f"Timeout after {self.timeout} seconds"}
         except httpx.ConnectError:
-            logger.error(f"Cannot connect to Scrapling service at {self.base_url}")
+            logger.error("Не удалось подключиться к Scrapling по адресу %s", self.base_url)
             return {"success": False, "error": "Scrapling service unavailable"}
         except Exception as e:
-            logger.error(f"Scrapling client error for {url}: {e}")
+            logger.error("Ошибка Scrapling-клиента для %s: %s", url, safe_error_message(e))
             return {"success": False, "error": str(e)}
 
     async def discover_subpages(
@@ -86,13 +88,13 @@ class ScraplingClient:
                 return [(item["url"], item["depth"]) for item in data.get("urls", [])]
 
         except httpx.TimeoutException:
-            logger.error(f"Timeout discovering subpages from {url} via Scrapling service")
+            logger.error("Таймаут discovery подстраниц с %s через Scrapling", url)
             return []
         except httpx.ConnectError:
-            logger.error(f"Cannot connect to Scrapling service at {self.base_url}")
+            logger.error("Не удалось подключиться к Scrapling по адресу %s", self.base_url)
             return []
         except Exception as e:
-            logger.error(f"Scrapling client error discovering subpages from {url}: {e}")
+            logger.error("Ошибка Scrapling-клиента при discovery с %s: %s", url, safe_error_message(e))
             return []
 
     async def health_check(self) -> bool:

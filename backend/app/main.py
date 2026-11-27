@@ -3,17 +3,32 @@
 from contextlib import asynccontextmanager
 import logging
 import os
+import time
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 
-import app.core.database as database
 from app.core.config import settings
+from app.core.logging import (
+    clear_context,
+    log_event,
+    new_request_id,
+    reset_request_id,
+    safe_error_message,
+    set_request_id,
+    setup_logging,
+)
+
+# Configure logging before importing modules that emit startup messages.
+setup_logging()
+logger = logging.getLogger(__name__)
+
+import app.core.database as database
 from app.core.constants import DEFAULT_BODY_SIZE_LIMIT, FILE_UPLOAD_BODY_LIMIT
 from app.core.database import init_db
 from app.integrations.redis.service import close_redis, get_redis
-from app.middleware import RateLimitMiddleware, apply_cors_headers, get_request_client_ip
+from app.middleware import RateLimitMiddleware, apply_cors_headers
 from app.middleware.rate_limit import apply_cors_headers as apply_early_cors_headers
 from app.modules.agents.router import router as agents_router
 from app.modules.analytics.router import router as analytics_router
@@ -35,105 +50,107 @@ from app.modules.knowledge.scheduler import (
 from app.modules.leads.router import router as leads_router
 from app.i18n.core import I18nMiddleware
 
-logging.basicConfig(
-    level=getattr(logging, settings.log_level.upper()),
-    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
-)
-
-logger = logging.getLogger(__name__)
-
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     test_mode = os.getenv("BASJOO_TEST_MODE") == "1"
 
-    logger.info("初始化数据库...")
+    log_event(
+        logger,
+        logging.INFO,
+        "Инициализация базы данных…",
+        event="app.database.init.start",
+    )
     await init_db()
-    logger.info("数据库初始化完成")
+    log_event(
+        logger,
+        logging.INFO,
+        "Инициализация базы данных завершена",
+        event="app.database.init.completed",
+    )
 
     if not test_mode:
-        logger.info("初始化 Redis 连接...")
+        log_event(
+            logger,
+            logging.INFO,
+            "Подключение к Redis…",
+            event="app.redis.connect.start",
+        )
         try:
             redis = await get_redis()
             if await redis.health_check():
-                logger.info("Redis 连接成功")
+                log_event(
+                    logger,
+                    logging.INFO,
+                    "Подключение к Redis успешно",
+                    event="app.redis.connect.ok",
+                )
             else:
-                logger.warning("Redis 连接失败，将使用内存限流")
+                log_event(
+                    logger,
+                    logging.WARNING,
+                    "Проверка Redis не пройдена, используется in-memory лимитер",
+                    event="app.redis.connect.degraded",
+                )
         except Exception as e:
-            logger.warning(f"Redis 初始化失败: {e}，将使用内存限流")
+            log_event(
+                logger,
+                logging.WARNING,
+                "Не удалось инициализировать Redis, используется in-memory лимитер: %s",
+                safe_error_message(e),
+                event="app.redis.connect.failed",
+            )
 
-        logger.info("启动URL抓取调度器...")
+        log_event(logger, logging.INFO, "Запуск планировщиков…", event="app.scheduler.start")
         url_fetch_scheduler.start()
-        logger.info("URL抓取调度器已启动")
-
-        logger.info("启动历史记录清理调度器...")
         history_cleanup_scheduler.start()
-        logger.info("历史记录清理调度器已启动")
-
-        logger.info("启动会话自动关闭调度器...")
         session_auto_close_scheduler.start()
-        logger.info("会话自动关闭调度器已启动")
-
-        logger.info("启动智能体清理调度器...")
         await agent_purge_scheduler.purge_expired_agents()
         agent_purge_scheduler.start()
-        logger.info("智能体清理调度器已启动")
-
-        logger.info("启动文档处理调度器...")
         document_processing_scheduler.start()
-        logger.info("文档处理调度器已启动")
-
-        logger.info("启动Webhook投递调度器...")
         webhook_delivery_scheduler.start()
-        logger.info("Webhook投递调度器已启动")
-
-        logger.info("启动会话结果分类调度器...")
         outcome_classifier_scheduler.start()
-        logger.info("会话结果分类调度器已启动")
+        log_event(
+            logger,
+            logging.INFO,
+            "Планировщики запущены",
+            event="app.scheduler.started",
+        )
     else:
-        logger.info("测试模式已启用，跳过 Redis 和调度器启动")
+        log_event(
+            logger,
+            logging.INFO,
+            "Тестовый режим: Redis и планировщики не запускаются",
+            event="app.test_mode",
+        )
 
     yield
 
     if not test_mode:
-        logger.info("停止URL抓取调度器...")
+        log_event(logger, logging.INFO, "Остановка планировщиков…", event="app.scheduler.stop")
         url_fetch_scheduler.stop()
-        logger.info("URL抓取调度器已停止")
-
-        logger.info("停止历史记录清理调度器...")
         history_cleanup_scheduler.stop()
-        logger.info("历史记录清理调度器已停止")
-
-        logger.info("停止会话自动关闭调度器...")
         session_auto_close_scheduler.stop()
-        logger.info("会话自动关闭调度器已停止")
-
-        logger.info("停止智能体清理调度器...")
         agent_purge_scheduler.stop()
-        logger.info("智能体清理调度器已停止")
-
-        logger.info("停止文档处理调度器...")
         document_processing_scheduler.stop()
-        logger.info("文档处理调度器已停止")
-
-        logger.info("停止Webhook投递调度器...")
         webhook_delivery_scheduler.stop()
-        logger.info("Webhook投递调度器已停止")
-
-        logger.info("停止会话结果分类调度器...")
         outcome_classifier_scheduler.stop()
-        logger.info("会话结果分类调度器已停止")
-
-        logger.info("关闭 Redis 连接...")
+        log_event(
+            logger,
+            logging.INFO,
+            "Закрытие соединения с Redis…",
+            event="app.redis.close",
+        )
         await close_redis()
         await database.engine.dispose()
 
-    logger.info("应用关闭")
+    log_event(logger, logging.INFO, "Приложение остановлено", event="app.shutdown")
+    clear_context()
 
 
 app = FastAPI(
     title=settings.app_name,
-    description="智能体（agent）系统",
+    description="Платформа AI-ассистентов",
     version="1.0.0",
     lifespan=lifespan,
 )
@@ -164,7 +181,13 @@ app.add_middleware(
 
 
 @app.middleware("http")
-async def log_requests(request, call_next):
+async def request_context_and_logging(request, call_next):
+    """Attach request_id, enforce body size, log significant request outcomes."""
+    incoming = request.headers.get("x-request-id") or request.headers.get("X-Request-ID")
+    request_id = (incoming or "").strip() or new_request_id()
+    token = set_request_id(request_id)
+    started = time.monotonic()
+
     content_length = request.headers.get("content-length")
     if content_length:
         content_length = int(content_length)
@@ -175,36 +198,100 @@ async def log_requests(request, call_next):
         else:
             max_size = DEFAULT_BODY_SIZE_LIMIT
         if content_length > max_size:
-            logger.warning(
-                f"Request too large: {content_length} bytes from "
-                f"{get_request_client_ip(request)}"
+            log_event(
+                logger,
+                logging.WARNING,
+                "Тело запроса слишком большое: %s байт",
+                content_length,
+                event="http.request.too_large",
+                method=request.method,
+                path=path,
+                status_code=413,
             )
             response = JSONResponse(
                 status_code=413,
                 content={
-                    "detail": f"请求体过大，最大允许 {max_size // (1024 * 1024)}MB"
+                    "detail": f"Тело запроса слишком большое, максимум {max_size // (1024 * 1024)} МБ"
                 },
             )
+            response.headers["X-Request-ID"] = request_id
+            reset_request_id(token)
             return apply_cors_headers(request, response)
 
-    logger.info(f"REQUEST: {request.method} {request.url.path}")
+    logger.debug(
+        "HTTP-запрос: %s %s",
+        request.method,
+        request.url.path,
+        extra={"event": "http.request.start", "method": request.method, "path": request.url.path},
+    )
     try:
         response = await call_next(request)
-        logger.info(
-            f"RESPONSE: {response.status_code} {request.method} {request.url.path}"
-        )
+        duration_ms = int((time.monotonic() - started) * 1000)
+        if response.status_code >= 400:
+            level = logging.INFO if response.status_code < 500 else logging.ERROR
+            log_event(
+                logger,
+                level,
+                "HTTP-ответ: %s %s → %s",
+                request.method,
+                request.url.path,
+                response.status_code,
+                event="http.request.completed",
+                method=request.method,
+                path=request.url.path,
+                status_code=response.status_code,
+                duration_ms=duration_ms,
+            )
+        else:
+            logger.debug(
+                "HTTP-ответ: %s %s → %s (%s мс)",
+                request.method,
+                request.url.path,
+                response.status_code,
+                duration_ms,
+                extra={
+                    "event": "http.request.completed",
+                    "method": request.method,
+                    "path": request.url.path,
+                    "status_code": response.status_code,
+                    "duration_ms": duration_ms,
+                },
+            )
+        response.headers["X-Request-ID"] = request_id
         return response
     except Exception as e:
-        logger.exception(f"ERROR processing {request.method} {request.url.path}: {e}")
+        log_event(
+            logger,
+            logging.ERROR,
+            "Ошибка обработки запроса %s %s: %s",
+            request.method,
+            request.url.path,
+            safe_error_message(e),
+            event="http.request.failed",
+            method=request.method,
+            path=request.url.path,
+        )
+        logger.exception("Необработанное исключение HTTP")
         raise
+    finally:
+        reset_request_id(token)
 
 
 @app.exception_handler(Exception)
 async def unhandled_exception_handler(request, exc):
     """Return JSON for unhandled exceptions instead of plain-text 500."""
-    logging.getLogger("uvicorn").exception(
-        f"Unhandled exception on {request.method} {request.url.path}: {exc}"
+    log_event(
+        logging.getLogger("app.main"),
+        logging.ERROR,
+        "Необработанное исключение: %s %s: %s",
+        request.method,
+        request.url.path,
+        safe_error_message(exc),
+        event="http.unhandled_exception",
+        method=request.method,
+        path=request.url.path,
     )
+    logging.getLogger("app.main").exception("Трассировка необработанного исключения")
     return JSONResponse(
         status_code=500,
         content={"detail": "Internal server error"},

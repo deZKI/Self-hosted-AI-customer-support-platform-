@@ -88,11 +88,12 @@ class YandexProvider(OpenAICompatibleProvider):
             headers["x-data-logging-enabled"] = "false"
 
         logger.info(
-            "Initializing YandexProvider folder_id=%s model=%s base_url=%s logging_disabled=%s",
+            "Инициализация YandexProvider folder_id=%s model=%s base_url=%s logging_disabled=%s",
             folder,
             resolved_model,
             resolved_base,
             disable_logging,
+            extra={"event": "llm.provider.initialized", "provider": "yandex", "model": resolved_model},
         )
 
         super().__init__(

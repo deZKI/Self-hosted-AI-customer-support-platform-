@@ -104,7 +104,7 @@ def llm_config_from_agent(
 def create_llm(config: LLMConfig, *, use_mock: bool = False) -> BaseLLMService:
     """Create a provider adapter from validated configuration."""
     if use_mock:
-        logger.warning("Explicit Mock LLM requested (tests/demos only)")
+        logger.warning("Явно запрошен Mock LLM (только тесты/демо)")
         return MockProvider(model=config.model or "mock-model")
 
     if not config.api_key or not str(config.api_key).strip():
@@ -142,7 +142,7 @@ def create_llm(config: LLMConfig, *, use_mock: bool = False) -> BaseLLMService:
     if adapter == "yandex":
         folder_id = config.extra_str("folder_id")
         disable_logging = config.extra_bool("disable_logging", True)
-        logger.info("Using YandexProvider")
+        logger.info("Используется YandexProvider", extra={"event": "llm.provider.selected", "provider": "yandex"})
         return YandexProvider(
             api_key=config.api_key,
             folder_id=folder_id,
@@ -153,14 +153,14 @@ def create_llm(config: LLMConfig, *, use_mock: bool = False) -> BaseLLMService:
         )
 
     if adapter == "openai_native":
-        logger.info("Using OpenAINativeProvider")
+        logger.info("Используется OpenAINativeProvider", extra={"event": "llm.provider.selected", "provider": "openai_native"})
         return OpenAINativeProvider(
             api_key=config.api_key,
             model=model,
             timeout=timeout,
         )
 
-    logger.info("Using OpenAICompatibleProvider for %s", provider_type)
+    logger.info("Используется OpenAICompatibleProvider для %s", provider_type, extra={"event": "llm.provider.selected", "provider": provider_type})
     return OpenAICompatibleProvider(
         api_key=config.api_key,
         base_url=base_url or preset.default_base_url,

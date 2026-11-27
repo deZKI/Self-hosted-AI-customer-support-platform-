@@ -8,6 +8,8 @@ import os
 import base64
 import hashlib
 import logging
+
+from app.core.logging import safe_error_message
 import stat
 from functools import lru_cache
 from pathlib import Path
@@ -56,7 +58,7 @@ def _generate_and_save_key(key_file: str) -> str:
     # Set file permissions to 600 (owner read/write only)
     os.chmod(key_file, stat.S_IRUSR | stat.S_IWUSR)
 
-    logger.info(f"Generated new encryption key and saved to {key_file}")
+    logger.info("Сгенерирован новый ключ шифрования и сохранён в %s", key_file)
     return key
 
 
@@ -94,10 +96,10 @@ def _load_key_from_file(key_file: str) -> Optional[str]:
         if os.path.exists(key_file):
             with open(key_file, 'r') as f:
                 key = f.read().strip()
-            logger.debug(f"Loaded encryption key from {key_file}")
+            logger.debug("Ключ шифрования загружен из %s", key_file)
             return key
     except Exception as e:
-        logger.warning(f"Failed to load encryption key from {key_file}: {e}")
+        logger.warning("Не удалось загрузить ключ шифрования из %s: %s", key_file, safe_error_message(e))
 
     return None
 
@@ -119,7 +121,7 @@ def _get_or_create_encryption_key() -> Optional[str]:
     # 1. Check environment variable first
     env_key = os.environ.get("ENCRYPTION_KEY")
     if env_key:
-        logger.debug("Using encryption key from ENCRYPTION_KEY environment variable")
+        logger.debug("Используется ключ шифрования из переменной ENCRYPTION_KEY")
         return env_key
 
     # 2. Try to load from file
@@ -133,9 +135,11 @@ def _get_or_create_encryption_key() -> Optional[str]:
         return _generate_and_save_key(key_file)
     except Exception as e:
         logger.warning(
-            f"Could not create encryption key file at {key_file}: {e}. "
-            "API keys will be stored in plaintext. "
-            "Set ENCRYPTION_KEY environment variable or ensure the key file directory is writable."
+            "Не удалось создать файл ключа шифрования %s: %s. "
+            "API-ключи будут храниться в открытом виде. "
+            "Задайте ENCRYPTION_KEY или сделайте каталог ключа доступным для записи.",
+            key_file,
+            safe_error_message(e),
         )
         return None
 
@@ -199,8 +203,8 @@ class ApiKeyEncryption:
         if self._fernet is None:
             # Encryption not available — warn so operators know keys are stored in plaintext.
             logger.warning(
-                "Storing API key in plaintext because encryption is not configured. "
-                "Set ENCRYPTION_KEY or ensure the key file exists."
+                "API-ключ сохраняется в открытом виде: шифрование не настроено. "
+                "Задайте ENCRYPTION_KEY или убедитесь, что файл ключа существует."
             )
             return plaintext
 
@@ -208,7 +212,7 @@ class ApiKeyEncryption:
             encrypted = self._fernet.encrypt(plaintext.encode())
             return f"{ENCRYPTION_MARKER}{encrypted.decode()}"
         except Exception as e:
-            logger.error(f"Encryption failed: {e}")
+            logger.error("Шифрование не удалось: %s", safe_error_message(e))
             # Fall back to plaintext rather than lose data
             return plaintext
 
@@ -231,8 +235,8 @@ class ApiKeyEncryption:
 
         if self._fernet is None:
             logger.warning(
-                "Cannot decrypt API key - encryption key not available. "
-                "Set ENCRYPTION_KEY environment variable or ensure key file exists."
+                "Невозможно расшифровать API-ключ — ключ шифрования недоступен. "
+                "Задайте ENCRYPTION_KEY или убедитесь, что файл ключа существует."
             )
             # Return ciphertext without marker so caller knows it's encrypted
             return ciphertext[len(ENCRYPTION_MARKER):]
@@ -242,7 +246,7 @@ class ApiKeyEncryption:
             decrypted = self._fernet.decrypt(encrypted_data)
             return decrypted.decode()
         except Exception as e:
-            logger.error(f"Decryption failed: {e}")
+            logger.error("Расшифровка не удалась: %s", safe_error_message(e))
             return None
 
     def is_encrypted(self, value: Optional[str]) -> bool:

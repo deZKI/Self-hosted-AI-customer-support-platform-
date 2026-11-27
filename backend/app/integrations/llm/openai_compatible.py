@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
+
+from app.core.logging import safe_error_message
 from typing import Any, AsyncGenerator, Dict, List, Optional
 
 from app.core.config import settings
@@ -111,7 +113,7 @@ class OpenAICompatibleProvider(BaseLLMService):
             )
 
             logger.info(
-                "openai-compatible chat request model=%s stream=%s temperature=%r max_tokens=%r",
+                "openai-compatible chat-запрос model=%s stream=%s temperature=%r max_tokens=%r",
                 self.model,
                 stream,
                 request_params.get("temperature"),
@@ -141,7 +143,7 @@ class OpenAICompatibleProvider(BaseLLMService):
         except LLMError:
             raise
         except Exception as error:
-            logger.error("OpenAI-compatible API call failed: %s", error)
+            logger.error("Вызов OpenAI-compatible API не удался: %s", safe_error_message(error))
             raise classify_llm_error(error) from error
 
     async def test_connection(self) -> bool:
@@ -158,9 +160,10 @@ class OpenAICompatibleProvider(BaseLLMService):
         except Exception as error:
             classified = classify_llm_error(error)
             logger.error(
-                "OpenAI-compatible connection test failed [%s]: %s",
+                "Тест соединения OpenAI-compatible не удался [%s]: %s",
                 classified.code,
-                error,
+                safe_error_message(error),
+                extra={"event": "llm.connection_test.failed", "error_code": classified.code, "model": self.model},
             )
             return False
 

@@ -7,6 +7,8 @@ KB-decoupling change; nothing here reads agent-side embedding columns.
 import asyncio
 import contextlib
 import logging
+
+from app.core.logging import safe_error_message
 import os
 import uuid
 from pathlib import Path
@@ -288,12 +290,23 @@ class KbDocumentProcessor:
                     },
                 )
                 await session.commit()
-                logger.info(f"Doc {doc_id} indexed: {len(chunks)} chunks")
+                logger.info(
+                    "Документ %s проиндексирован: %s чанков",
+                    doc_id,
+                    len(chunks),
+                    extra={"event": "knowledge.document.indexed", "kb_id": kb_id, "results_count": len(chunks)},
+                )
 
             except Exception as e:
                 # Intentionally catch all exceptions and set error status.
                 # Caller must check doc.status to determine success/failure.
-                logger.error(f"Processing failed for doc {doc_id}: {e}", exc_info=True)
+                logger.error(
+                    "Обработка документа %s не удалась: %s",
+                    doc_id,
+                    safe_error_message(e),
+                    exc_info=True,
+                    extra={"event": "knowledge.document.failed"},
+                )
                 object.__setattr__(doc, "status", "error")
                 object.__setattr__(doc, "processing_stage", "failed")
                 object.__setattr__(
