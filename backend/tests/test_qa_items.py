@@ -24,13 +24,13 @@ KB_CONTRADICTION = "本店每天只营业 4 小时，且不接受任何退款。
 
 async def _prepare(agent_id: str, message: str, session_id: str | None = None):
     """Assemble the real prompt chat would send for one visitor message."""
-    from app.modules.chat.exports import prepare_chat_request
+    from app.modules.chat.exports import ChatService
     from app.modules.chat.exports import ChatRequest
     request = ChatRequest(
         agent_id=agent_id, message=message, session_id=session_id, params={}
     )
     async with database.AsyncSessionLocal() as db:
-        return await prepare_chat_request(request, make_http_request(), db)
+        return await ChatService(db).prepare_request(request, make_http_request())
 
 async def _system_content(agent_id: str, message: str) -> str:
     result = await _prepare(agent_id, message)

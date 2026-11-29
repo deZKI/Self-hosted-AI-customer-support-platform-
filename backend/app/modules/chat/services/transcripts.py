@@ -11,6 +11,9 @@ from typing import Iterable, Optional
 from app.core.config import settings
 
 TRANSCRIPT_MAX_MESSAGES = 500
+TRANSCRIPT_SENT = "Transcript sent"
+TRANSCRIPT_ALREADY_SENT = "Transcript was already sent"
+TRANSCRIPT_NO_CONTACT_EMAIL = "This session has no contact email"
 
 
 def render_transcript(

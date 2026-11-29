@@ -21,12 +21,8 @@ import app.core.database as database
 from app.core.database import get_db
 from app.core.logging import safe_error_message
 from app.modules.agents.exports import (
-    RATE_LIMITED_MODE,
     SCRIPTED_MODE,
-    STREAM_FIRST_TOKEN_TIMEOUT_SECONDS,
-    STREAM_MAX_DURATION_SECONDS,
     AgentRepository,
-    _failure_scripted_turn,
     enforce_signed_visitor_identity,
     enforce_widget_origin_whitelist,
     logger,
@@ -44,19 +40,15 @@ from app.modules.chat.services.answer_quality import (
     DEFAULT_EMPTY_ANSWER_REPLY,
     DEFAULT_RESTRICTED_REPLY,
 )
-from app.modules.chat.services.chat import prepare_chat_request
-from app.modules.chat.models.session import AFTER_HOURS, session_mode
-from app.modules.chat.services.chat import (
-    handle_taken_over_chat,
-    persist_chat_response,
-    publish_chat_response,
-)
+from app.modules.chat.services.chat import ChatService, publish_chat_response
 from app.modules.chat.services.prompts.builder import (
     build_chat_usage,
     replace_source_placeholders,
 )
 from app.modules.chat.services.sessions import ChatSessionService
 from app.modules.chat.streaming import (
+    STREAM_FIRST_TOKEN_TIMEOUT_SECONDS,
+    STREAM_MAX_DURATION_SECONDS,
     get_safe_stream_error_message,
     get_stream_error_code,
     sse_event,
@@ -79,69 +71,23 @@ async def chat(
     """
     # Фаза 1: подготовка в короткоживущей DB-сессии
     async with database.AsyncSessionLocal() as prep_db:
-        chat_context = await prepare_chat_request(request, http_request, prep_db)
+        chat_svc = ChatService(prep_db)
+        chat_context = await chat_svc.prepare_request(request, http_request)
+        early = await chat_svc.apply_prepared_mode(chat_context, request)
+        if early is not None:
+            return ChatResponse(
+                reply=early["reply"],
+                sources=[],
+                usage=None,
+                session_id=early["session_id"],
+                message_id=early.get("message_id"),
+                mode=early["mode"],
+                matched_by=early.get("matched_by"),
+                taken_over=early.get("taken_over", False),
+                no_answer_reason=early.get("no_answer_reason"),
+            )
+
         session = chat_context["session"]
-
-        if chat_context["mode"] == RATE_LIMITED_MODE:
-            return ChatResponse(
-                reply=chat_context["reply"],
-                sources=[],
-                usage=None,
-                session_id=session.session_id,
-                # 3a: отказ — не ответ; иначе default `ai` и rate-limit как бот.
-                mode=RATE_LIMITED_MODE,
-            )
-
-        if chat_context["mode"] == SCRIPTED_MODE:
-            # #60/#66: curated/`restricted_reply` в prepare на key gate — persist и 200.
-            reply = chat_context["reply"]
-            scripted_matched_by = chat_context.get("matched_by")
-            assistant_message = await persist_chat_response(
-                session=session,
-                workspace_id=chat_context["workspace_id"],
-                request=request,
-                reply=reply,
-                sources=[],
-                usage=None,
-                db=prep_db,
-                restricted_reply=getattr(
-                    chat_context.get("agent"), "restricted_reply", None
-                ),
-                agent=chat_context.get("agent"),
-                answer_mode=SCRIPTED_MODE,
-                # #60: `keyword`/NULL — транскрипт отличает FAQ от apology.
-                matched_by=scripted_matched_by,
-            )
-            await publish_chat_response(session, request.message, reply)
-            return ChatResponse(
-                reply=reply,
-                sources=[],
-                usage=None,
-                session_id=session.session_id,
-                message_id=assistant_message.id,
-                mode=SCRIPTED_MODE,
-                matched_by=scripted_matched_by,
-            )
-
-        if chat_context["mode"] == "no_answer":
-            await handle_taken_over_chat(session, request, prep_db)
-            await prep_db.commit()
-            reason = chat_context.get("no_answer_reason")
-            # После часов away copy — ответ посетителю, не assistant (см.
-            # `handle_taken_over_chat`). Иначе виджет по токену.
-            away = chat_context.get("away_message") or ""
-            return ChatResponse(
-                reply=away,
-                sources=[],
-                usage=None,
-                session_id=session.session_id,
-                # `taken_over` — ожидается человек; закрытое расписание не handoff.
-                taken_over=reason != AFTER_HOURS,
-                # `mode` без изменений: сессия `ai`, вне расписания.
-                mode=session_mode(session),
-                no_answer_reason=reason,
-            )
-
         # ID до закрытия prep-сессии
         session_db_id = session.id
         session_public_id = session.session_id
@@ -172,7 +118,7 @@ async def chat(
     except Exception:
         logger.exception("Вызов LLM не удался в non-streaming чате")
         # #60: keyword path перед restricted_reply при любом сбое провайдера.
-        fallback_turn = await _failure_scripted_turn(
+        fallback_turn = await ChatService.failure_turn(
             _agent,
             request.message,
             _restricted_reply,
@@ -186,14 +132,13 @@ async def chat(
                 session_db_id
             )
             if session_obj is not None:
-                fallback_message = await persist_chat_response(
+                fallback_message = await ChatService(persist_db).persist_response(
                     session=session_obj,
                     workspace_id=workspace_id,
                     request=request,
                     reply=fallback,
                     sources=sources,
                     usage=None,
-                    db=persist_db,
                     retrieval_scores=retrieval_scores,
                     restricted_reply=_restricted_reply,
                     agent=_agent,
@@ -223,7 +168,7 @@ async def chat(
             session_public_id,
             extra={"event": "chat.llm.empty_response", "session_id": session_public_id},
         )
-        empty_turn = await _failure_scripted_turn(
+        empty_turn = await ChatService.failure_turn(
             _agent,
             request.message,
             _restricted_reply,
@@ -251,14 +196,13 @@ async def chat(
                 detail="Session not found for persistence",
             )
 
-        assistant_message = await persist_chat_response(
+        assistant_message = await ChatService(persist_db).persist_response(
             session=session_obj,
             workspace_id=workspace_id,
             request=request,
             reply=reply,
             sources=sources,
             usage=usage,
-            db=persist_db,
             retrieval_scores=retrieval_scores,
             restricted_reply=_restricted_reply,
             agent=_agent,
@@ -294,91 +238,28 @@ async def chat_stream(
         # Фаза 1: подготовка в короткоживущей DB-сессии
         async with database.AsyncSessionLocal() as prep_db:
             try:
-                chat_context = await prepare_chat_request(
-                    request, http_request, prep_db
-                )
+                chat_svc = ChatService(prep_db)
+                chat_context = await chat_svc.prepare_request(request, http_request)
+                early = await chat_svc.apply_prepared_mode(chat_context, request)
+                if early is not None:
+                    yield sse_event("sources", {"sources": []})
+                    if early["reply"]:
+                        yield sse_event("content", {"content": early["reply"]})
+                    done_payload = {
+                        "message_id": early.get("message_id"),
+                        "session_id": early["session_id"],
+                        "usage": None,
+                        "taken_over": early.get("taken_over", False),
+                        "mode": early["mode"],
+                    }
+                    if early["kind"] == SCRIPTED_MODE:
+                        done_payload["matched_by"] = early.get("matched_by")
+                    if early.get("no_answer_reason") is not None:
+                        done_payload["no_answer_reason"] = early["no_answer_reason"]
+                    yield sse_event("done", done_payload)
+                    return
+
                 session = chat_context["session"]
-
-                if chat_context["mode"] == RATE_LIMITED_MODE:
-                    yield sse_event("sources", {"sources": []})
-                    yield sse_event("content", {"content": chat_context["reply"]})
-                    yield sse_event(
-                        "done",
-                        {
-                            "message_id": None,
-                            "session_id": session.session_id,
-                            "usage": None,
-                            "taken_over": False,
-                            # 3a: тот же маркер, что у blocking.
-                            "mode": RATE_LIMITED_MODE,
-                        },
-                    )
-                    return
-
-                if chat_context["mode"] == SCRIPTED_MODE:
-                    # #60/#66: curated/`restricted_reply` в prepare — persist,
-                    # SSE sources→content→done с `mode="scripted"`.
-                    scripted_reply = chat_context["reply"]
-                    scripted_matched_by = chat_context.get("matched_by")
-                    assistant_message = await persist_chat_response(
-                        session=session,
-                        workspace_id=chat_context["workspace_id"],
-                        request=request,
-                        reply=scripted_reply,
-                        sources=[],
-                        usage=None,
-                        db=prep_db,
-                        restricted_reply=getattr(
-                            chat_context.get("agent"), "restricted_reply", None
-                        ),
-                        agent=chat_context.get("agent"),
-                        answer_mode=SCRIPTED_MODE,
-                        matched_by=scripted_matched_by,
-                    )
-                    session_public_id = session.session_id
-                    await publish_chat_response(
-                        session, request.message, scripted_reply
-                    )
-                    yield sse_event("sources", {"sources": []})
-                    yield sse_event("content", {"content": scripted_reply})
-                    yield sse_event(
-                        "done",
-                        {
-                            "message_id": assistant_message.id,
-                            "session_id": session_public_id,
-                            "usage": None,
-                            "taken_over": False,
-                            "mode": SCRIPTED_MODE,
-                            "matched_by": scripted_matched_by,
-                        },
-                    )
-                    return
-
-                if chat_context["mode"] == "no_answer":
-                    # Зафиксировать до commit — payload не от post-commit state.
-                    session_mode_value = session_mode(session)
-                    no_answer_token = chat_context.get("no_answer_reason")
-                    # Вне часов: away copy в `content`, не assistant-turn.
-                    away_copy = chat_context.get("away_message") or ""
-                    await handle_taken_over_chat(session, request, prep_db)
-                    await prep_db.commit()
-                    yield sse_event("sources", {"sources": []})
-                    if away_copy:
-                        yield sse_event("content", {"content": away_copy})
-                    yield sse_event(
-                        "done",
-                        {
-                            "message_id": None,
-                            "session_id": session.session_id,
-                            "usage": None,
-                            # Закрытое расписание — не handoff; `taken_over` = ждём человека.
-                            "taken_over": no_answer_token != AFTER_HOURS,
-                            "mode": session_mode_value,
-                            "no_answer_reason": no_answer_token,
-                        },
-                    )
-                    return
-
                 # ID до закрытия prep-сессии
                 session_db_id = session.id
                 session_public_id = session.session_id
@@ -448,7 +329,7 @@ async def chat_stream(
                 if elapsed > STREAM_MAX_DURATION_SECONDS:
                     logger.warning("Таймаут стрима через %.0fс", elapsed, extra={"event": "chat.stream.timeout", "duration_ms": int(elapsed * 1000)})
                     # #60: таймаут стрима — сбой; keyword path первым.
-                    timeout_turn = await _failure_scripted_turn(
+                    timeout_turn = await ChatService.failure_turn(
                         _agent,
                         request.message,
                         _restricted_reply,
@@ -515,7 +396,7 @@ async def chat_stream(
             logger.exception("Стриминг LLM не удался")
             # Мягкий fallback: restricted_reply вместо техошибки.
             # #60: или curated pair с `mode="scripted"`.
-            error_turn = await _failure_scripted_turn(
+            error_turn = await ChatService.failure_turn(
                 _agent,
                 request.message,
                 _restricted_reply,
@@ -548,7 +429,7 @@ async def chat_stream(
                 session_public_id,
                 extra={"event": "chat.stream.empty_response", "session_id": session_public_id},
             )
-            empty_stream_turn = await _failure_scripted_turn(
+            empty_stream_turn = await ChatService.failure_turn(
                 _agent,
                 request.message,
                 _restricted_reply,
@@ -583,14 +464,13 @@ async def chat_stream(
                     )
                     return
 
-                assistant_message = await persist_chat_response(
+                assistant_message = await ChatService(persist_db).persist_response(
                     session=session_obj,
                     workspace_id=workspace_id,
                     request=request,
                     reply=reply,
                     sources=sources,
                     usage=usage,
-                    db=persist_db,
                     retrieval_scores=retrieval_scores,
                     restricted_reply=_restricted_reply,
                     agent=_agent,
@@ -739,7 +619,7 @@ async def escalate_chat(
         "success": True,
         "session_id": session.session_id,
         "status": session.status,
-        "mode": session_mode(session),
+        "mode": session.effective_mode,
         "message_id": message.id,
     }
 
@@ -802,7 +682,7 @@ async def release_chat_to_ai(
         "success": True,
         "session_id": session.session_id,
         "status": session.status,
-        "mode": session_mode(session),
+        "mode": session.effective_mode,
     }
 
 

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 from typing import Optional
 
 from fastapi import (
@@ -18,16 +17,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.core.database import get_db
 from app.i18n.core import _, get_locale_from_request
-from app.modules.agents.exports import (
+from app.modules.agents.exports import AgentRepository, logger
+from app.modules.chat.services.transcripts import (
     TRANSCRIPT_ALREADY_SENT,
     TRANSCRIPT_NO_CONTACT_EMAIL,
     TRANSCRIPT_SENT,
-    AgentRepository,
-    logger,
+    render_transcript,
 )
 from app.modules.auth.exports import require_chat_operator
 from app.modules.chat.schemas import SessionListResponse
-from app.modules.chat.services.attachments import remove_attachment_files
 from app.integrations.email import (
     SMTP_NOT_CONFIGURED_MESSAGE,
     SMTP_SEND_FAILED_MESSAGE,
@@ -37,11 +35,6 @@ from app.integrations.email import (
     smtp_is_configured,
 )
 from app.modules.chat.services.sessions import ChatSessionService
-from app.modules.chat.services.transcripts import render_transcript
-from app.modules.chat.services.visitors import (
-    delete_visitor_data,
-    verified_identity_email,
-)
 from app.modules.leads.exports import LeadService, TranscriptEmailResponse
 from app.modules.users.exports import AdminUser
 from app.modules.chat.repositories import ChatMessageRepository
@@ -92,37 +85,12 @@ async def delete_visitor(
     db: AsyncSession = Depends(get_db),
 ):
     """#46 — удалить данные посетителя и вернуть точные счётчики."""
-    visitor_key = (visitor_id or "").strip()
-    if not visitor_key:
-        raise HTTPException(status_code=404, detail="Visitor not found")
-
-    svc = ChatSessionService(db)
-    agent_ids = await svc.visible_agent_ids(current_user)
-    if not agent_ids:
-        raise HTTPException(status_code=404, detail="Visitor not found")
-
-    email = None
-    for candidate in await AgentRepository(db).list_by_ids(agent_ids):
-        email = verified_identity_email(candidate, visitor_key)
-        if email:
-            break
-
-    counts = await delete_visitor_data(
-        db, visitor_id=visitor_key, agent_ids=agent_ids, email=email
+    counts = await ChatSessionService(db).delete_visitor_data(
+        visitor_id=visitor_id,
+        current_user=current_user,
     )
-
-    if counts["sessions"] == 0 and counts["leads"] == 0:
-        await db.rollback()
-        raise HTTPException(status_code=404, detail="Visitor not found")
-
-    attachment_session_ids = counts.pop("attachment_session_ids", [])
-    attachment_files = 0
-    await db.commit()
-
-    if attachment_session_ids:
-        attachment_files = await asyncio.to_thread(
-            remove_attachment_files, attachment_session_ids
-        )
+    attachment_files = counts.pop("attachment_files", 0)
+    visitor_key = (visitor_id or "").strip()
 
     logger.warning(
         "Админ %s удалил данные посетителя: %s",

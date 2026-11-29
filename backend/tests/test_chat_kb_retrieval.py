@@ -25,7 +25,7 @@ from app.modules.knowledge.exports import KbService
 @pytest.mark.asyncio
 async def test_chat_calls_kb_retrieval_with_agent_threshold():
     """`prepare_chat_request` должен вызывать KbRetrievalService с `similarity_threshold` агента."""
-    from app.modules.chat.exports import prepare_chat_request
+    from app.modules.chat.exports import ChatService
     from app.modules.chat.exports import ChatRequest
     # Setup mock agent with kb_id and specific threshold
     mock_agent = MagicMock()
@@ -79,7 +79,7 @@ async def test_chat_calls_kb_retrieval_with_agent_threshold():
                 mock_kb_svc_cls.return_value = mock_kb_svc
 
                 # Call prepare_chat_request
-                result = await prepare_chat_request(chat_request, mock_http_request, mock_session)
+                result = await ChatService(mock_session).prepare_request(chat_request, mock_http_request)
 
                 # Verify KbRetrievalService.retrieve was called with agent's threshold
                 mock_kb_svc.retrieve.assert_called_once()
@@ -92,7 +92,7 @@ async def test_chat_calls_kb_retrieval_with_agent_threshold():
 @pytest.mark.asyncio
 async def test_chat_system_message_includes_kb_context():
     """System message включает контекст KB при ненулевом retrieval."""
-    from app.modules.chat.exports import prepare_chat_request
+    from app.modules.chat.exports import ChatService
     from app.modules.chat.exports import ChatRequest
     mock_agent = MagicMock()
     mock_agent.id = "agent_123"
@@ -146,7 +146,7 @@ async def test_chat_system_message_includes_kb_context():
                 ])
                 mock_kb_svc_cls.return_value = mock_kb_svc
 
-                result = await prepare_chat_request(chat_request, mock_http_request, mock_session)
+                result = await ChatService(mock_session).prepare_request(chat_request, mock_http_request)
 
                 # Verify system message contains KB context
                 messages = result.get("messages", [])
@@ -163,7 +163,7 @@ async def test_chat_system_message_includes_kb_context():
 @pytest.mark.asyncio
 async def test_chat_kb_retrieval_without_kb_id_returns_no_context():
     """Без kb_id у агента нет retrieval; system message сообщает об отсутствии KB."""
-    from app.modules.chat.exports import prepare_chat_request
+    from app.modules.chat.exports import ChatService
     from app.modules.chat.exports import ChatRequest
     mock_agent = MagicMock()
     mock_agent.id = "agent_no_kb"
@@ -216,7 +216,7 @@ async def test_chat_kb_retrieval_without_kb_id_returns_no_context():
                 mock_kb_svc.retrieve = AsyncMock(return_value=[])
                 mock_kb_svc_cls.return_value = mock_kb_svc
 
-                result = await prepare_chat_request(chat_request, mock_http_request, mock_session)
+                result = await ChatService(mock_session).prepare_request(chat_request, mock_http_request)
 
                 # KB retrieval should not be called when agent has no kb_id
                 # (based on current implementation: if getattr(agent, "kb_id", None): ...)
@@ -356,7 +356,7 @@ async def test_ready_kb_content_with_unique_phrase_passed_to_chat_context():
     This test proves the ingestion-to-retrieval path: when a document is indexed (status=ready),
     its content should be retrievable and passed into the chat system message.
     """
-    from app.modules.chat.exports import prepare_chat_request
+    from app.modules.chat.exports import ChatService
     from app.modules.chat.exports import ChatRequest
     # Setup agent with KB
     mock_agent = MagicMock()
@@ -421,9 +421,9 @@ async def test_ready_kb_content_with_unique_phrase_passed_to_chat_context():
                 ])
                 mock_kb_svc_cls.return_value = mock_kb_svc
 
-                result = await prepare_chat_request(
-                    chat_request, mock_http_request, mock_session
-                )
+                result = await ChatService(mock_session
+                ).prepare_request(
+                    chat_request, mock_http_request)
 
                 # Verify retrieval was called
                 mock_kb_svc.retrieve.assert_called_once()

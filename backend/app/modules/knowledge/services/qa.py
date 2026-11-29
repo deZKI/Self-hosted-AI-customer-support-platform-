@@ -11,11 +11,14 @@ near-miss не размывался чанками сайта; hit можно в
 import hashlib
 import logging
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Optional
 
+from fastapi import HTTPException, status
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import app.core.database as database
+from app.modules.knowledge.constants import MAX_QA_KEYWORD_LENGTH, MAX_QA_KEYWORDS
 from app.modules.knowledge.models import KnowledgeBase, QaItem
 from app.integrations.embeddings.document_parser import DocumentParser
 from app.modules.knowledge.services.documents import get_embedding_api_key
@@ -161,6 +164,26 @@ class QaService:
         item.last_hit_at = datetime.now(timezone.utc)
         await db.commit()
 
+    @staticmethod
+    async def record_scripted_hit(
+        qa_id: str | None, db: AsyncSession | None = None
+    ) -> None:
+        """Учёт scripted-выдачи; сбой счётчика не ломает ответ посетителю."""
+        if not qa_id:
+            return
+        try:
+            if db is not None:
+                await QaService().record_hit(qa_id, db)
+                return
+            async with database.AsyncSessionLocal() as short_db:
+                await QaService().record_hit(qa_id, short_db)
+        except Exception as error:
+            logger.warning(
+                "Обновление счётчика scripted Q&A пропущено для %s: %s",
+                qa_id,
+                error,
+            )
+
     async def max_items_reached(self, workspace_id: int, db: AsyncSession) -> bool:
         """True, если фактическое число `qa_items` в workspace достигло квоты.
 
@@ -173,3 +196,155 @@ class QaService:
             return False
         used = await QaRepository(db).count_items_in_workspace(workspace_id)
         return used >= int(quota.max_qa_items)
+
+    def validate_question(self, question: str, *, min_length: int) -> str:
+        text = (question or "").strip()
+        if len(text) < min_length:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Question must be at least {min_length} characters",
+            )
+        return text
+
+    def validate_keywords(self, keywords: Optional[list[str]]) -> list[str]:
+        """Нормализация, отказ, dedupe — write-time половина контракта #60."""
+        from app.modules.knowledge.exports import MIN_KEYWORD_LENGTH, normalize
+
+        if not keywords:
+            return []
+        normalised: list[str] = []
+        seen: set[str] = set()
+        for raw in keywords:
+            if not isinstance(raw, str):
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"keyword_too_short: {raw}",
+                )
+            keyword = normalize(raw)
+            if len(keyword) < MIN_KEYWORD_LENGTH:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"keyword_too_short: {raw.strip()}",
+                )
+            if len(keyword) > MAX_QA_KEYWORD_LENGTH:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"keyword_too_long: {keyword}",
+                )
+            if keyword in seen:
+                continue
+            seen.add(keyword)
+            normalised.append(keyword)
+            if len(normalised) > MAX_QA_KEYWORDS:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=(
+                        f"too_many_keywords: {len(normalised)} > {MAX_QA_KEYWORDS}"
+                    ),
+                )
+        return normalised
+
+    async def sync_item_best_effort(self, item: QaItem, db: AsyncSession) -> None:
+        """Сначала persist, потом индекс: сбой embed не должен потерять строку."""
+        try:
+            await self.sync_item(item, db)
+            await db.commit()
+            await db.refresh(item)
+        except Exception as error:
+            logger.warning("Q&A индексация пропущена для элемента %s: %s", item.id, error)
+            await db.rollback()
+
+    async def create_or_replace_item(
+        self,
+        db: AsyncSession,
+        kb: KnowledgeBase,
+        *,
+        question: str,
+        answer: str,
+        keywords: Optional[list[str]] = None,
+        source: str = "manual",
+        source_message_id: Optional[int] = None,
+    ) -> tuple[QaItem, bool]:
+        """Вставка или обновление пары. Returns: ``(item, replaced)``."""
+        repo = QaRepository(db)
+        existing = await repo.find_by_question(kb.id, question)
+        if existing:
+            existing.answer = answer
+            existing.enabled = True
+            existing.source = source
+            if keywords is not None:
+                existing.keywords = list(keywords)
+            if source_message_id is not None:
+                existing.source_message_id = source_message_id
+            await db.commit()
+            await db.refresh(existing)
+            return existing, True
+
+        if await self.max_items_reached(kb.workspace_id, db):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Q&A item limit reached",
+            )
+
+        item = QaItem(
+            kb_id=kb.id,
+            question=question,
+            answer=answer,
+            enabled=True,
+            keywords=list(keywords) if keywords else None,
+            source=source,
+            source_message_id=source_message_id,
+        )
+        try:
+            await repo.create_item(item)
+            await db.commit()
+        except IntegrityError as error:
+            await db.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Q&A item already exists",
+            ) from error
+        await db.refresh(item)
+        return item, False
+
+    async def update_item_fields(
+        self,
+        db: AsyncSession,
+        item: QaItem,
+        *,
+        question: Optional[str] = None,
+        answer: Optional[str] = None,
+        enabled: Optional[bool] = None,
+        keywords: Optional[list[str]] = None,
+        keywords_set: bool = False,
+    ) -> QaItem:
+        """Обновить поля пары и зафиксировать транзакцию."""
+        if question is not None:
+            clash = await QaRepository(db).find_clash_id(item.kb_id, question, item.id)
+            if clash:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="Q&A item already exists",
+                )
+            item.question = question
+        if answer is not None:
+            item.answer = answer
+        if enabled is not None:
+            item.enabled = enabled
+        if keywords_set:
+            item.keywords = keywords or None
+        await db.commit()
+        await db.refresh(item)
+        return item
+
+    async def delete_item_fully(self, item: QaItem, db: AsyncSession) -> str:
+        """Удалить точку вектора и строку; вернуть id."""
+        qa_id_value = item.id
+        await self.delete_item(item, db)
+        await QaRepository(db).delete_item(item)
+        await db.commit()
+        return qa_id_value
+
+    async def dismiss_unanswered(self, message, db: AsyncSession) -> None:
+        message.is_unanswered = False
+        await db.commit()

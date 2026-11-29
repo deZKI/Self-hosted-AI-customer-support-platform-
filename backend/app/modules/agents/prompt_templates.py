@@ -39,3 +39,11 @@ def load_persona_prompt(persona_type: str) -> str:
 def load_default_system_prompt() -> str:
     """System prompt по умолчанию, если у агента ничего не задано."""
     return load_persona_prompt("general")
+
+
+# Пресеты персон (только на бэкенде; фронт не видит текст целиком).
+PERSONA_PRESETS = {
+    "general": load_persona_prompt("general"),
+    "customer-service": load_persona_prompt("customer-service"),
+    "sales": load_persona_prompt("sales"),
+}

@@ -66,7 +66,7 @@ async def test_playground_chat_uses_kb_context_after_indexing():
     This test mocks the Qdrant layer to simulate indexed content without
     needing actual embedding/Qdrant infrastructure.
     """
-    from app.modules.chat.exports import prepare_chat_request
+    from app.modules.chat.exports import ChatService
     from app.modules.chat.exports import ChatRequest
     mock_agent = _agent_mock("agent_with_kb", "kb_456")
 
@@ -105,9 +105,9 @@ async def test_playground_chat_uses_kb_context_after_indexing():
                 )
                 mock_kb_svc_cls.return_value = mock_kb_svc
 
-                result = await prepare_chat_request(
-                    chat_request, mock_http_request, mock_session
-                )
+                result = await ChatService(mock_session
+                ).prepare_request(
+                    chat_request, mock_http_request)
 
                 # Проверить, что retrieval вызван с правильными параметрами
                 mock_kb_svc.retrieve.assert_called_once()
@@ -289,7 +289,7 @@ async def test_kb_ingestion_to_retrieval_regression_path():
     2. Failed ingestion is distinguishable from chat defects (no context injected for failed docs)
     3. Playground query proves the retrieval path was used by checking response content
     """
-    from app.modules.chat.exports import prepare_chat_request
+    from app.modules.chat.exports import ChatService
     from app.modules.chat.exports import ChatRequest
     # Use a unique phrase that would only appear from successfully indexed content
     unique_test_phrase = "KB_INGESTION_VERIFICATION_2024_UNIQUE_PHRASE"
@@ -333,9 +333,9 @@ async def test_kb_ingestion_to_retrieval_regression_path():
                 )
                 mock_kb_svc_cls.return_value = mock_kb_svc
 
-                result = await prepare_chat_request(
-                    chat_request, mock_http_request, mock_session
-                )
+                result = await ChatService(mock_session
+                ).prepare_request(
+                    chat_request, mock_http_request)
 
                 # Проверить, что retrieval вызван с правильными параметрами
                 mock_kb_svc.retrieve.assert_called_once()
@@ -380,7 +380,7 @@ async def test_chat_context_ignores_a_document_that_failed_ingestion():
     (the failed document never produced vectors), the retrieval seam returns [] and
     the system message says so instead of inventing content.
     """
-    from app.modules.chat.exports import prepare_chat_request
+    from app.modules.chat.exports import ChatService
     from app.modules.chat.exports import ChatRequest
     mock_agent = _agent_mock("agent_failed_ingestion", "kb_failed_789", 0.04)
 
@@ -408,9 +408,9 @@ async def test_chat_context_ignores_a_document_that_failed_ingestion():
                 mock_kb_svc.retrieve = AsyncMock(return_value=[])
                 mock_kb_svc_cls.return_value = mock_kb_svc
 
-                result = await prepare_chat_request(
-                    chat_request, mock_http_request, mock_session
-                )
+                result = await ChatService(mock_session
+                ).prepare_request(
+                    chat_request, mock_http_request)
 
                 mock_kb_svc.retrieve.assert_called_once()
                 system_content = result["messages"][0]["content"]

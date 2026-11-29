@@ -39,7 +39,7 @@ from tests.qa_fakes import fake_qa_index, make_http_request
 
 async def _prepare(agent_id: str, session_public_id: str, message: str, visitor_id: str = "v1"):
     """Прогоняет реальный гейт так же, как оба chat-эндпоинта."""
-    from app.modules.chat.exports import prepare_chat_request
+    from app.modules.chat.exports import ChatService
     from app.modules.chat.exports import ChatRequest
     request = ChatRequest(
         agent_id=agent_id,
@@ -49,7 +49,7 @@ async def _prepare(agent_id: str, session_public_id: str, message: str, visitor_
         params={},
     )
     async with database.AsyncSessionLocal() as db:
-        return await prepare_chat_request(request, make_http_request(), db)
+        return await ChatService(db).prepare_request(request, make_http_request())
 
 
 async def _chat(public_client, agent_id: str, session_public_id: str, message: str, visitor_id: str = "v1"):

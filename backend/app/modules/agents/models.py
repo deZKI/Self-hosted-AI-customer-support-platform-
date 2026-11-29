@@ -239,10 +239,6 @@ class Agent(Base):
         """True, если keyword-fallback явно включён оператором."""
         return self.resolved_fallback_mode() == self.FALLBACK_MODE_KEYWORD
 
-    def wants_keyword_fallback(self) -> bool:
-        """Алиас ``keyword_mode_enabled`` для call-sites scripted path."""
-        return self.keyword_mode_enabled
-
     @property
     def is_deleted(self) -> bool:
         """Soft-delete: ``deleted_at`` проставлен."""

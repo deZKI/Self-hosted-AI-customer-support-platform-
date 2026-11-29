@@ -178,8 +178,9 @@ class AttachmentService:
                 attachment.text_content = text or None
                 attachment.status = "parsed" if text else "failed"
 
+        repo = ChatAttachmentRepository(db)
         await db.commit()
-        await db.refresh(attachment)
+        await repo.refresh(attachment)
         return attachment
 
     @staticmethod
@@ -200,35 +201,6 @@ class AttachmentService:
         return await ChatAttachmentRepository(db).bind_to_message(
             session_db_id, attachment_ids, message_id
         )
-
-
-async def load_turn_attachments(
-    db: AsyncSession, session_db_id: str, attachment_ids: Sequence[str]
-) -> list[ChatAttachment]:
-    """Вложения хода в порядке id от клиента.
-
-    Scope сессии-владельца: чужой id не найден — чужой документ не попадёт в промпт.
-    Неизвестный id отбрасывается без raise — ответ на сообщение всё равно идёт.
-    """
-    return await AttachmentService.load_for_turn(db, session_db_id, attachment_ids)
-
-
-async def bind_turn_attachments(
-    db: AsyncSession,
-    session_db_id: str,
-    attachment_ids: Sequence[str],
-    message_id: int,
-) -> int:
-    """Проставить id user-сообщения хода на его вложениях.
-
-    Scope сессии + только ещё не привязанные: чужой id не трогаем; повтор id
-    на позднем ходе не сдвигает указатель с первого несущего ход.
-    Returns:
-        Число привязанных строк.
-    """
-    return await AttachmentService.bind_to_message(
-        db, session_db_id, attachment_ids, message_id
-    )
 
 
 def build_attachment_block(attachments: Sequence[Any]) -> str:

@@ -6,7 +6,7 @@ Commit/rollback только здесь (и в deps-сценариях дост�
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
-from typing import Any, Sequence
+from typing import Any, Optional, Sequence
 
 from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -23,22 +23,159 @@ from app.core.config import (
     DEFAULT_AGENT_SIMILARITY_THRESHOLD,
     settings,
 )
-from app.core.encryption import encrypt_api_key
+from app.core.encryption import decrypt_api_key, encrypt_api_key
 from app.integrations.llm.url_safety import validate_llm_base_url
+from app.modules.agents.business_hours import (
+    away_message as business_hours_away_message,
+    config_payload as business_hours_config_payload,
+)
 from app.modules.agents.deps import (
-    PERSONA_PRESETS,
-    as_utc,
-    build_agent_config,
-    build_agent_config_with_stats,
     require_agent_admin,
     require_workspace_super_for_agent,
 )
 from app.modules.agents.models import Agent, AgentMember
-from app.modules.agents.prompt_templates import load_default_system_prompt
+from app.modules.agents.prompt_templates import (
+    PERSONA_PRESETS,
+    load_default_system_prompt,
+)
 from app.modules.agents.repository import AgentRepository
+from app.modules.agents.scheduler import as_utc
+from app.modules.agents.scripted import fallback_mode
 from app.modules.auth.exports import require_super_admin
 from app.modules.auth.exports import AuthService
 from app.modules.users.exports import AdminUser
+
+
+def mask_api_key(api_key: Optional[str]) -> Optional[str]:
+    if not api_key or len(api_key) < 8:
+        return None
+    return f"{api_key[:3]}***{api_key[-4:]}"
+
+
+def get_agent_plaintext_keys(agent: Agent) -> Optional[str]:
+    """Расшифрованный API-ключ агента; для default — fallback из env."""
+    stored_key = decrypt_api_key(agent.api_key)
+    if stored_key:
+        return stored_key
+    if agent.id == settings.default_agent_id:
+        return settings.deepseek_api_key
+    return None
+
+
+def build_agent_config(
+    agent: Agent, *, kb_name: Optional[str] = None, kb_status: Optional[str] = None
+) -> dict:
+    """Сериализация агента; детали KB передаются снаружи."""
+    # identity — chat; ленивый импорт, чтобы не замыкать Agents↔Chat на load.
+    from app.modules.chat.services.visitors import identity_required
+
+    api_key = get_agent_plaintext_keys(agent)
+    deleted_at = getattr(agent, "deleted_at", None)
+    is_active = bool(agent.is_active) and not deleted_at
+    return {
+        "id": agent.id,
+        "workspace_id": agent.workspace_id,
+        "name": agent.name,
+        "description": agent.description,
+        "avatar": getattr(agent, "avatar", None),
+        "system_prompt": agent.system_prompt,
+        "model": agent.model,
+        "temperature": agent.temperature,
+        "max_tokens": int(getattr(agent, "max_tokens", None) or DEFAULT_AGENT_MAX_TOKENS),
+        "api_key_set": bool(api_key),
+        "api_key_masked": mask_api_key(api_key),
+        "api_base": agent.api_base,
+        "provider_type": agent.provider_type,
+        "azure_endpoint": agent.azure_endpoint,
+        "azure_deployment_name": agent.azure_deployment_name,
+        "azure_api_version": agent.azure_api_version,
+        "anthropic_version": agent.anthropic_version,
+        "google_project_id": agent.google_project_id,
+        "google_region": agent.google_region,
+        "provider_config": agent.provider_config,
+        "configuration_error": None,
+        "kb_id": agent.kb_id,
+        "kb_name": kb_name,
+        "kb_status": kb_status,
+        "crawl_max_depth": agent.crawl_max_depth,
+        "crawl_max_pages": agent.crawl_max_pages,
+        "top_k": agent.top_k,
+        "similarity_threshold": agent.similarity_threshold,
+        "enable_context": agent.enable_context,
+        "enable_auto_fetch": agent.enable_auto_fetch,
+        "url_fetch_interval_days": agent.url_fetch_interval_days,
+        "rate_limit_per_minute": agent.rate_limit_per_minute,
+        "restricted_reply": agent.restricted_reply,
+        "persona_type": agent.persona_type,
+        "widget_title": agent.widget_title,
+        "allowed_widget_origins": agent.allowed_widget_origins or [],
+        "widget_color": agent.widget_color,
+        "welcome_message": agent.welcome_message,
+        "history_days": agent.history_days,
+        "fixed_facts": getattr(agent, "fixed_facts", None),
+        "business_hours": business_hours_config_payload(agent),
+        "away_message": business_hours_away_message(agent),
+        "ai_disclosure": getattr(agent, "ai_disclosure", None),
+        "prechat_mode": getattr(agent, "prechat_mode", None) or "off",
+        "fallback_mode": fallback_mode(agent),
+        "webhook_url": getattr(agent, "webhook_url", None),
+        "webhook_secret_set": bool(
+            decrypt_api_key(getattr(agent, "webhook_secret", None))
+        ),
+        "identity_secret_set": identity_required(agent),
+        "excluded_paths": list(getattr(agent, "excluded_paths", None) or []),
+        "display_mode": getattr(agent, "display_mode", None) or "bubble",
+        "inline_container": getattr(agent, "inline_container", None),
+        "starters": list(getattr(agent, "starters", None) or []),
+        "widget_cards": list(getattr(agent, "widget_cards", None) or []),
+        "traffic_percentage": getattr(agent, "traffic_percentage", None)
+        if getattr(agent, "traffic_percentage", None) is not None
+        else 100,
+        "is_active": is_active,
+        "deleted_at": deleted_at,
+        "purge_after": getattr(agent, "purge_after", None),
+        "status": "deleted"
+        if deleted_at
+        else ("active" if agent.is_active else "inactive"),
+        "url_count": 0,
+        "file_count": 0,
+        "active_session_count": 0,
+        "visitor_count": 0,
+        "created_at": agent.created_at,
+        "updated_at": agent.updated_at,
+    }
+
+
+async def build_agent_config_with_stats(agent: Agent, db: AsyncSession) -> dict:
+    """Payload агента, живые счётчики, имя/статус привязанной KB."""
+    from app.modules.knowledge.exports import (
+        DocumentRepository,
+        KnowledgeRepository,
+        UrlRepository,
+    )
+
+    repo = AgentRepository(db)
+    kb_name = None
+    kb_status = None
+    url_count = 0
+    file_count = 0
+    if getattr(agent, "kb_id", None):
+        kb_meta = await KnowledgeRepository(db).get_name_status(agent.kb_id)
+        if kb_meta:
+            kb_name, kb_status = kb_meta
+        url_count = await UrlRepository(db).count_by_kb(agent.kb_id)
+        file_count = await DocumentRepository(db).count_files(agent.kb_id)
+
+    config = build_agent_config(agent, kb_name=kb_name, kb_status=kb_status)
+    config.update(
+        {
+            "url_count": url_count,
+            "file_count": file_count,
+            "active_session_count": await repo.count_active_sessions(agent.id),
+            "visitor_count": await repo.count_visitors(agent.id),
+        }
+    )
+    return config
 
 
 class AgentService:

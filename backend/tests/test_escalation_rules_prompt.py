@@ -25,7 +25,7 @@ LEGACY_RULES = "如果用户明确要求人工，请主动建议转人工。"
 
 
 async def _prepare(agent_id: str, session_public_id: str, message: str):
-    from app.modules.chat.exports import prepare_chat_request
+    from app.modules.chat.exports import ChatService
     from app.modules.chat.exports import ChatRequest
     request = ChatRequest(
         agent_id=agent_id,
@@ -35,7 +35,7 @@ async def _prepare(agent_id: str, session_public_id: str, message: str):
         params={},
     )
     async with database.AsyncSessionLocal() as db:
-        return await prepare_chat_request(request, make_http_request(), db)
+        return await ChatService(db).prepare_request(request, make_http_request())
 
 
 async def _set_agent_raw_sql(agent_id: str, escalation_rules: str) -> None:

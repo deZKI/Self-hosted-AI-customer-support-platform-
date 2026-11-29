@@ -358,7 +358,7 @@ async def test_page_context_reaches_the_assembled_prompt(
         MAX_PAGE_CONTEXT_CHARS,
         PAGE_CONTEXT_AFTER_HEADER,
         PAGE_CONTEXT_BEFORE_HEADER,
-        prepare_chat_request,
+        ChatService,
     )
     from app.modules.chat.exports import ChatRequest
     await _set_agent(default_agent_id, fixed_facts="营业到 22:00。")
@@ -375,7 +375,7 @@ async def test_page_context_reaches_the_assembled_prompt(
     async with database.AsyncSessionLocal() as db:
         from tests.qa_fakes import make_http_request
 
-        result = await prepare_chat_request(request, make_http_request(), db)
+        result = await ChatService(db).prepare_request(request, make_http_request())
 
     system_content = result["messages"][0]["content"]
 

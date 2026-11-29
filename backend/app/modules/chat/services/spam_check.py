@@ -18,8 +18,6 @@ import logging
 import re
 from typing import List, Optional
 
-from app.modules.chat.models.session import should_ai_answer
-
 logger = logging.getLogger(__name__)
 
 # Контракт C3: `paused` — контроль затрат, не то же, что `closed`.
@@ -149,7 +147,7 @@ async def screen_answered_turn(
     """
     # Сессии, где бот всё равно не отвечает (paused, taken over, …) не проверяем:
     # `ai_turn_count` заморожен — иначе один и тот же rung лестницы на каждом сообщении.
-    if not should_ai_answer(session):
+    if not session.should_ai_answer():
         return None
 
     turn = next_answered_turn(session)
@@ -167,7 +165,9 @@ async def screen_answered_turn(
         reason,
         extra={"event": "chat.spam.paused", "session_id": getattr(session, "session_id", None)},
     )
+    from app.modules.chat.repositories import ChatSessionRepository
+
     session.status = PAUSED_STATUS
-    db.add(session)
-    await db.flush()
+    # Flush без commit: prepare фиксирует паузу в своей транзакции.
+    await ChatSessionRepository(db).flush_session(session)
     return reason

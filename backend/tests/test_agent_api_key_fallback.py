@@ -30,7 +30,7 @@ class TestGetAgentPlaintextKeys:
 
     def test_returns_decrypted_key_when_agent_has_valid_key(self, mock_agent):
         """Возвращает расшифрованный ключ при валидном сохранённом ключе."""
-        with patch("app.modules.agents.deps.decrypt_api_key") as mock_decrypt:
+        with patch("app.modules.agents.service.decrypt_api_key") as mock_decrypt:
             mock_decrypt.return_value = "sk-valid-agent-key"
 
             result = get_agent_plaintext_keys(mock_agent)
@@ -41,8 +41,8 @@ class TestGetAgentPlaintextKeys:
     def test_returns_none_for_non_default_agent_with_empty_key(self, mock_agent):
         """None для не-default агента с пустым/неверным ключом."""
         with (
-            patch("app.modules.agents.deps.decrypt_api_key") as mock_decrypt,
-            patch("app.modules.agents.deps.settings") as mock_settings,
+            patch("app.modules.agents.service.decrypt_api_key") as mock_decrypt,
+            patch("app.modules.agents.service.settings") as mock_settings,
         ):
             mock_decrypt.return_value = None
             mock_settings.default_agent_id = "agt_different_default"
@@ -59,8 +59,8 @@ class TestGetAgentPlaintextKeys:
         mock_agent.id = default_agent_id
 
         with (
-            patch("app.modules.agents.deps.decrypt_api_key") as mock_decrypt,
-            patch("app.modules.agents.deps.settings") as mock_settings,
+            patch("app.modules.agents.service.decrypt_api_key") as mock_decrypt,
+            patch("app.modules.agents.service.settings") as mock_settings,
         ):
             mock_decrypt.return_value = None
             mock_settings.default_agent_id = default_agent_id
@@ -75,8 +75,8 @@ class TestGetAgentPlaintextKeys:
         mock_agent.id = default_agent_id
 
         with (
-            patch("app.modules.agents.deps.decrypt_api_key") as mock_decrypt,
-            patch("app.modules.agents.deps.settings") as mock_settings,
+            patch("app.modules.agents.service.decrypt_api_key") as mock_decrypt,
+            patch("app.modules.agents.service.settings") as mock_settings,
         ):
             mock_decrypt.return_value = "sk-stored-key"
             mock_settings.default_agent_id = default_agent_id
@@ -90,8 +90,8 @@ class TestGetAgentPlaintextKeys:
     def test_returns_none_when_no_keys_available(self, mock_agent):
         """None, если ключей нет."""
         with (
-            patch("app.modules.agents.deps.decrypt_api_key") as mock_decrypt,
-            patch("app.modules.agents.deps.settings") as mock_settings,
+            patch("app.modules.agents.service.decrypt_api_key") as mock_decrypt,
+            patch("app.modules.agents.service.settings") as mock_settings,
         ):
             mock_decrypt.return_value = None
             mock_settings.default_agent_id = "agt_different"

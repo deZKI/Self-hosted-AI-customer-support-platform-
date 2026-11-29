@@ -114,7 +114,7 @@ async def test_chat_stream_without_api_key_reports_api_key_missing(setup_test_db
 
 async def test_missing_key_never_builds_a_mock_llm(monkeypatch, setup_test_db):
     """`prepare_chat_request` падает до вызова `get_llm_service`."""
-    from app.modules.chat.exports import prepare_chat_request
+    from app.modules.chat.exports import ChatService
 
     agent_id = await _keyless_agent()
 
@@ -131,8 +131,8 @@ async def test_missing_key_never_builds_a_mock_llm(monkeypatch, setup_test_db):
     from app.modules.chat.exports import ChatRequest
     async with database.AsyncSessionLocal() as session:
         with pytest.raises(Exception) as excinfo:
-            await prepare_chat_request(
-                ChatRequest(agent_id=agent_id, message="hi"), _Request(), session
+            await ChatService(_Request().prepare_request(
+                ChatRequest(agent_id=agent_id, message="hi")), session
             )
 
     assert getattr(excinfo.value, "status_code", None) == 400

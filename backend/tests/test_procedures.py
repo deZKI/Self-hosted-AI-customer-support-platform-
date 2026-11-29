@@ -17,7 +17,7 @@ TWO_STEPS = [
 
 async def _call_chat(agent_id: str, session_public_id: str, message: str):
     """Run `prepare_chat_request` for an existing session and return the result."""
-    from app.modules.chat.exports import prepare_chat_request
+    from app.modules.chat.exports import ChatService
     from app.modules.chat.exports import ChatRequest
     request = ChatRequest(
         agent_id=agent_id,
@@ -26,7 +26,7 @@ async def _call_chat(agent_id: str, session_public_id: str, message: str):
         params={},
     )
     async with database.AsyncSessionLocal() as db:
-        return await prepare_chat_request(request, make_http_request(), db)
+        return await ChatService(db).prepare_request(request, make_http_request())
 
 async def _session_state(session_public_id: str) -> ChatSession:
     async with database.AsyncSessionLocal() as db:

@@ -12,7 +12,6 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.common import parse_iso_datetime
@@ -47,17 +46,12 @@ from app.modules.chat.exports import ChatSession
 from app.modules.knowledge.models import KnowledgeBase, QaItem
 from app.modules.knowledge.repositories import KnowledgeRepository, QaRepository
 from app.modules.chat.exports import UNANSWERED_MIN_QUESTION_CHARS
-from app.modules.knowledge.exports import (
-    MIN_KEYWORD_LENGTH,
-    match_for_kb,
-    normalize,
-)
+from app.modules.knowledge.exports import match_for_kb
 from app.modules.chat.exports import (
     ChatMessageRepository,
     ChatSessionRepository,
 )
 from app.modules.knowledge.services.qa import QaService
-from app.modules.knowledge.constants import MAX_QA_KEYWORDS, MAX_QA_KEYWORD_LENGTH
 from app.modules.knowledge.deps import load_kb_in_workspace
 from app.modules.agents.exports import AgentRepository
 
@@ -79,121 +73,9 @@ async def _load_qa_item(db: AsyncSession, kb_id: str, qa_id: str) -> QaItem:
         )
     return item
 
-def _validate_question(question: str) -> str:
-    text = (question or "").strip()
-    if len(text) < MIN_QA_QUESTION_LENGTH:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Question must be at least {MIN_QA_QUESTION_LENGTH} characters",
-        )
-    return text
 
-def _validate_keywords(keywords: Optional[list[str]]) -> list[str]:
-    """Нормализация, отказ, dedupe — write-time половина контракта #60.
-
-    Тот же `normalize`, что и в `match()`. Пустая строка → отказ по длине, не тихий drop.
-    Порядок при dedupe сохраняется для ответа admin API.
-    """
-    if not keywords:
-        return []
-    normalised: list[str] = []
-    seen: set[str] = set()
-    for raw in keywords:
-        if not isinstance(raw, str):
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"keyword_too_short: {raw}",
-            )
-        keyword = normalize(raw)
-        if len(keyword) < MIN_KEYWORD_LENGTH:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"keyword_too_short: {raw.strip()}",
-            )
-        if len(keyword) > MAX_QA_KEYWORD_LENGTH:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"keyword_too_long: {keyword}",
-            )
-        if keyword in seen:
-            continue
-        seen.add(keyword)
-        normalised.append(keyword)
-        if len(normalised) > MAX_QA_KEYWORDS:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=(
-                    f"too_many_keywords: {len(normalised)} > {MAX_QA_KEYWORDS}"
-                ),
-            )
-    return normalised
-
-async def _sync_best_effort(item: QaItem, db: AsyncSession) -> None:
-    """Сначала persist, потом индекс: сбой embed не должен потерять строку."""
-    try:
-        await QaService().sync_item(item, db)
-        await db.commit()
-        # sync пишет `embedding_hash`, `updated_at` — на сервере; refresh перед сериализацией.
-        await db.refresh(item)
-    except Exception as error:
-        logger.warning("Q&A индексация пропущена для элемента %s: %s", item.id, error)
-        await db.rollback()
-
-async def _create_qa_item(
-    db: AsyncSession,
-    kb: KnowledgeBase,
-    *,
-    question: str,
-    answer: str,
-    keywords: Optional[list[str]] = None,
-    source: str = "manual",
-    source_message_id: Optional[int] = None,
-) -> tuple[QaItem, bool]:
-    """Вставка или обновление пары. Returns: ``(item, replaced)``.
-
-    Уникальность `(kb_id, question)` — повтор вопроса правит ответ (idempotent revise-answer).
-    `keywords` на обеих ветках; write-back из транскрипта передаёт `None`.
-    """
-    repo = QaRepository(db)
-    existing = await repo.find_by_question(kb.id, question)
-    if existing:
-        existing.answer = answer
-        existing.enabled = True
-        existing.source = source
-        if keywords is not None:
-            existing.keywords = list(keywords)
-        if source_message_id is not None:
-            existing.source_message_id = source_message_id
-        await db.commit()
-        await db.refresh(existing)
-        return existing, True
-
-    if await QaService().max_items_reached(kb.workspace_id, db):
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Q&A item limit reached",
-        )
-
-    item = QaItem(
-        kb_id=kb.id,
-        question=question,
-        answer=answer,
-        enabled=True,
-        keywords=list(keywords) if keywords else None,
-        source=source,
-        source_message_id=source_message_id,
-    )
-    try:
-        await repo.create_item(item)
-        await db.commit()
-    except IntegrityError as error:
-        await db.rollback()
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Q&A item already exists",
-        ) from error
-    await db.refresh(item)
-    return item, False
+def _qa() -> QaService:
+    return QaService()
 
 # --------------------------------------------------------------- KB-scoped Q&A
 
@@ -232,18 +114,18 @@ async def create_qa_item(
 ):
     """Создать пару и сразу проиндексировать (без reindex всей KB)."""
     kb = await load_kb_in_workspace(db, kb_id, current_user)
-    question = _validate_question(payload.question)
-    keywords = _validate_keywords(payload.keywords)
+    question = _qa().validate_question(payload.question, min_length=MIN_QA_QUESTION_LENGTH)
+    keywords = _qa().validate_keywords(payload.keywords)
     existing = await QaRepository(db).find_id_by_question(kb.id, question)
     if existing:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Q&A item already exists",
         )
-    item, _ = await _create_qa_item(
+    item, _ = await _qa().create_or_replace_item(
         db, kb, question=question, answer=payload.answer, keywords=keywords
     )
-    await _sync_best_effort(item, db)
+    await _qa().sync_item_best_effort(item, db)
     return QaItemPayload.model_validate(item)
 
 @router.put(
@@ -260,26 +142,20 @@ async def update_qa_item(
     await load_kb_in_workspace(db, kb_id, current_user)
     item = await _load_qa_item(db, kb_id, qa_id)
 
-    if payload.question is not None:
-        question = payload.question.strip()
-        clash = await QaRepository(db).find_clash_id(kb_id, question, item.id)
-        if clash:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="Q&A item already exists",
-            )
-        item.question = question
-    if payload.answer is not None:
-        item.answer = payload.answer.strip()
-    if payload.enabled is not None:
-        # Выключение удаляет точку в Qdrant; включение — re-embed.
-        item.enabled = payload.enabled
-    if payload.keywords is not None:
-        # `[]` очищает триггеры; отсутствие поля — без изменений.
-        item.keywords = _validate_keywords(payload.keywords) or None
-    await db.commit()
-    await db.refresh(item)
-    await _sync_best_effort(item, db)
+    item = await _qa().update_item_fields(
+        db,
+        item,
+        question=payload.question.strip() if payload.question is not None else None,
+        answer=payload.answer.strip() if payload.answer is not None else None,
+        enabled=payload.enabled,
+        keywords=(
+            _qa().validate_keywords(payload.keywords) or None
+            if payload.keywords is not None
+            else None
+        ),
+        keywords_set=payload.keywords is not None,
+    )
+    await _qa().sync_item_best_effort(item, db)
     return QaItemPayload.model_validate(item)
 
 @router.delete("/knowledge-bases/{kb_id}/qa-items/{qa_id}")
@@ -292,11 +168,8 @@ async def delete_qa_item(
     """Удалить пару и точку вектора — в следующем промпте её нет."""
     await load_kb_in_workspace(db, kb_id, current_user)
     item = await _load_qa_item(db, kb_id, qa_id)
-    qa_id_value = item.id
     kb_id_value = item.kb_id
-    await QaService().delete_item(item, db)
-    await QaRepository(db).delete_item(item)
-    await db.commit()
+    qa_id_value = await _qa().delete_item_fully(item, db)
     logger.info(
         "Удалён Q&A элемент %s из kb %s",
         qa_id_value,
@@ -354,7 +227,7 @@ async def import_qa_items(
             skipped += 1
             continue
         try:
-            item, replaced = await _create_qa_item(
+            item, replaced = await _qa().create_or_replace_item(
                 db, kb, question=question, answer=answer
             )
         except HTTPException:
@@ -365,7 +238,7 @@ async def import_qa_items(
             skipped += 1
         else:
             created += 1
-        await _sync_best_effort(item, db)
+        await _qa().sync_item_best_effort(item, db)
     return QaImportResponse(created=created, skipped=skipped)
 
 # ------------------------------------------------------- transcript write-back
@@ -415,9 +288,9 @@ async def revise_answer(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Session has no user message to revise",
         )
-    question = _validate_question(last_user.content)
+    question = _qa().validate_question(last_user.content, min_length=MIN_QA_QUESTION_LENGTH)
 
-    item, replaced = await _create_qa_item(
+    item, replaced = await _qa().create_or_replace_item(
         db,
         kb,
         question=question,
@@ -425,7 +298,7 @@ async def revise_answer(
         source="revise",
         source_message_id=last_user.id,
     )
-    await _sync_best_effort(item, db)
+    await _qa().sync_item_best_effort(item, db)
     return ReviseAnswerResponse(
         qa_item=QaItemPayload.model_validate(item), replaced=replaced
     )
@@ -468,7 +341,7 @@ async def qa_from_message(
             detail="No preceding user message found",
         )
 
-    question = _validate_question(question_row.content)
+    question = _qa().validate_question(question_row.content, min_length=MIN_QA_QUESTION_LENGTH)
     answer = (message.content or "").strip()
     if not answer:
         raise HTTPException(
@@ -476,7 +349,7 @@ async def qa_from_message(
             detail="Message has no answer text",
         )
 
-    item, _ = await _create_qa_item(
+    item, _ = await _qa().create_or_replace_item(
         db,
         kb,
         question=question,
@@ -484,7 +357,7 @@ async def qa_from_message(
         source="unanswered",
         source_message_id=message.id,
     )
-    await _sync_best_effort(item, db)
+    await _qa().sync_item_best_effort(item, db)
     return QaFromMessageResponse(qa_item=QaItemPayload.model_validate(item))
 
 # --------------------------------------------------- unanswered triage (#42)
@@ -589,6 +462,5 @@ async def dismiss_unanswered(
             ) from error
         raise
 
-    message.is_unanswered = False
-    await db.commit()
+    await _qa().dismiss_unanswered(message, db)
     return {"dismissed": True}

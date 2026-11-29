@@ -310,7 +310,7 @@ async def test_chat_guards_are_ordered_and_independent():
 
     from fastapi import HTTPException
 
-    from app.modules.chat.exports import prepare_chat_request
+    from app.modules.chat.exports import ChatService
     from app.modules.chat.exports import ChatRequest
     request = ChatRequest(
         agent_id="agent_guard", message="Hello?", session_id=None, params={}
@@ -332,7 +332,7 @@ async def test_chat_guards_are_ordered_and_independent():
         result = MagicMock()
         result.scalar_one_or_none.return_value = agent
         db.execute.return_value = result
-        return await prepare_chat_request(request, http_request, db)
+        return await ChatService(db).prepare_request(request, http_request)
 
     # Paused only: 403, and not the 410 path.
     with pytest.raises(HTTPException) as paused:

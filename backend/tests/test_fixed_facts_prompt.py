@@ -21,11 +21,11 @@ FACT_TWO = "预约链接：https://booking.example.com/new?ref=basjoo ，必须�
 CONTRADICTING_CHUNK = "门店已于 2020 年搬迁至北京，上海没有任何门店。"
 
 async def _system_content(agent_id: str, message: str = "你们门店在哪里？") -> str:
-    from app.modules.chat.exports import prepare_chat_request
+    from app.modules.chat.exports import ChatService
     from app.modules.chat.exports import ChatRequest
     request = ChatRequest(agent_id=agent_id, message=message, session_id=None, params={})
     async with database.AsyncSessionLocal() as db:
-        result = await prepare_chat_request(request, make_http_request(), db)
+        result = await ChatService(db).prepare_request(request, make_http_request())
     return result["messages"][0]["content"]
 
 async def _set_fixed_facts(agent_id: str, value: str | None) -> None:

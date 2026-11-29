@@ -182,6 +182,57 @@ class ChatSessionService:
             )
         return list(await self._agents.list_member_agent_ids(current_user.id))
 
+    async def delete_visitor_data(
+        self,
+        *,
+        visitor_id: str,
+        current_user: AdminUser,
+    ) -> Dict[str, Any]:
+        """Удалить данные посетителя в scope оператора; commit здесь."""
+        from app.modules.chat.services.attachments import remove_attachment_files
+        from app.modules.chat.services.visitors import (
+            delete_visitor_data,
+            verified_identity_email,
+        )
+
+        visitor_key = (visitor_id or "").strip()
+        if not visitor_key:
+            raise HTTPException(status_code=404, detail="Visitor not found")
+
+        agent_ids = await self.visible_agent_ids(current_user)
+        if not agent_ids:
+            raise HTTPException(status_code=404, detail="Visitor not found")
+
+        email = None
+        for candidate in await self._agents.list_by_ids(agent_ids):
+            email = verified_identity_email(candidate, visitor_key)
+            if email:
+                break
+
+        counts = await delete_visitor_data(
+            self._db,
+            visitor_id=visitor_key,
+            agent_ids=agent_ids,
+            email=email,
+        )
+
+        if counts["sessions"] == 0 and counts["leads"] == 0:
+            await self._db.rollback()
+            raise HTTPException(status_code=404, detail="Visitor not found")
+
+        attachment_session_ids = counts.pop("attachment_session_ids", [])
+        await self._db.commit()
+
+        attachment_files = 0
+        if attachment_session_ids:
+            import asyncio
+
+            attachment_files = await asyncio.to_thread(
+                remove_attachment_files, attachment_session_ids
+            )
+        counts["attachment_files"] = attachment_files
+        return counts
+
     async def list_for_admin(
         self,
         current_user: AdminUser,

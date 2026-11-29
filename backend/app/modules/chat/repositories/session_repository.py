@@ -24,6 +24,11 @@ class ChatSessionRepository:
         await self._session.flush()
         return entity
 
+    async def flush_session(self, entity: ChatSession) -> None:
+        """Зафиксировать изменения сессии в текущей транзакции (без commit)."""
+        self._session.add(entity)
+        await self._session.flush()
+
     async def refresh(self, entity: ChatSession) -> None:
         await self._session.refresh(entity)
 

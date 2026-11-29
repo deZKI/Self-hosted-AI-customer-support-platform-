@@ -108,13 +108,13 @@ def test_attachment_templates_are_russian():
 
 async def _system_content(agent_id: str, message: str = "Где вы находитесь?") -> str:
     from app.modules.chat.exports import ChatRequest
-    from app.modules.chat.exports import prepare_chat_request
+    from app.modules.chat.exports import ChatService
 
     request = ChatRequest(
         agent_id=agent_id, message=message, session_id=None, params={}
     )
     async with database.AsyncSessionLocal() as db:
-        result = await prepare_chat_request(request, make_http_request(), db)
+        result = await ChatService(db).prepare_request(request, make_http_request())
     return result["messages"][0]["content"]
 
 
@@ -218,11 +218,12 @@ async def test_context_layer_order_preserved(
         return [_Att()]
 
     monkeypatch.setattr(
-        "app.modules.chat.services.chat.load_turn_attachments", _fake_load
+        "app.modules.chat.services.attachments.AttachmentService.load_for_turn",
+        _fake_load,
     )
 
     from app.modules.chat.exports import ChatRequest
-    from app.modules.chat.exports import prepare_chat_request
+    from app.modules.chat.exports import ChatService
 
     request = ChatRequest(
         agent_id=default_agent_id,
@@ -235,7 +236,7 @@ async def test_context_layer_order_preserved(
         attachment_ids=["att-1"],
     )
     async with database.AsyncSessionLocal() as db:
-        result = await prepare_chat_request(request, make_http_request(), db)
+        result = await ChatService(db).prepare_request(request, make_http_request())
     content = result["messages"][0]["content"]
 
     markers = [

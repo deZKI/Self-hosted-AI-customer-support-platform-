@@ -74,7 +74,7 @@ _LAZY: dict[str, tuple[str, str | None]] = {
     "looks_like_fallback": ("app.modules.chat.services.answer_quality", "looks_like_fallback"),
     "macros_router": ("app.modules.chat.routers", "macros_router"),
     "outcome_classifier_scheduler": ("app.modules.chat.scheduler", "outcome_classifier_scheduler"),
-    "prepare_chat_request": ("app.modules.chat.services.chat", "prepare_chat_request"),
+    "ChatService": ("app.modules.chat.services.chat", "ChatService"),
     "provider_configured": ("app.modules.chat.services.outcome_classifier", "provider_configured"),
     "replace_source_placeholders": ("app.modules.chat.services.prompts.builder", "replace_source_placeholders"),
     "requires_provider": ("app.modules.chat.services.outcome_classifier", "requires_provider"),
