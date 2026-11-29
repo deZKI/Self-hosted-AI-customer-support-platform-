@@ -15,7 +15,7 @@ import pytest
 from sqlalchemy import select
 
 import app.core.database as database
-from app.modules.agents.exports import Agent
+from app.modules.agents.models import Agent
 
 # Async tests are picked up by the repo-wide `asyncio_mode = auto`.
 
@@ -114,7 +114,7 @@ async def test_chat_stream_without_api_key_reports_api_key_missing(setup_test_db
 
 async def test_missing_key_never_builds_a_mock_llm(monkeypatch, setup_test_db):
     """`prepare_chat_request` падает до вызова `get_llm_service`."""
-    from app.modules.chat.exports import ChatService
+    from app.modules.chat.exports.services import ChatService
 
     agent_id = await _keyless_agent()
 
@@ -128,7 +128,7 @@ async def test_missing_key_never_builds_a_mock_llm(monkeypatch, setup_test_db):
     class _Request:
         headers: dict[str, str] = {}
 
-    from app.modules.chat.exports import ChatRequest
+    from app.modules.chat.schemas import ChatRequest
     async with database.AsyncSessionLocal() as session:
         with pytest.raises(Exception) as excinfo:
             await ChatService(_Request().prepare_request(
@@ -144,10 +144,7 @@ def test_stream_error_code_and_message_for_missing_api_key():
     from fastapi import HTTPException
 
     from app.modules.agents.exceptions import api_key_missing_bad_request
-    from app.modules.chat.exports import (
-        get_safe_stream_error_message,
-        get_stream_error_code,
-    )
+    from app.modules.chat.streaming import get_safe_stream_error_message, get_stream_error_code
 
     error = api_key_missing_bad_request()
     assert error.detail == EXPECTED_DETAIL

@@ -23,13 +23,15 @@ from typing import Optional, Sequence
 from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.modules.agents.exports import require_agent_for_admin
-from app.modules.agents.exports import Agent
-from app.modules.agents.exports import AgentRepository
-from app.modules.chat.exports import ChatSession
+from app.modules.agents.exports.services import require_agent_for_admin
+from typing import Any
+Agent = Any
+from app.modules.agents.exports.services import AgentService
+from typing import Any as _Any
+ChatSession = _Any
 from app.modules.leads.models import Lead
 from app.modules.leads.repository import LeadRepository
-from app.modules.users.exports import AdminUser
+from app.modules.users.exports.services import AdminPrincipal as AdminUser
 
 logger = logging.getLogger(__name__)
 
@@ -48,14 +50,14 @@ class LeadService:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
         self._repo = LeadRepository(session)
-        self._agents = AgentRepository(session)
+        self._agents = AgentService(session)
 
     @property
     def repo(self) -> LeadRepository:
         return self._repo
 
     async def get_public_agent(self, agent_id: str) -> Optional[Agent]:
-        return await self._agents.get_by_id(agent_id)
+        return await self._agents.get_row_by_id(agent_id)
 
     async def find_chat_session(
         self, agent_id: str, session_public_id: str

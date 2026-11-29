@@ -8,17 +8,18 @@ from __future__ import annotations
 import logging
 
 from app.core.logging import log_event
-from app.modules.agents.exports import agent_purge_scheduler
-from app.modules.chat.exports import (
+# Планировщики — точки жизненного цикла app-слоя; импорт из модулей-владельцев.
+from app.modules.agents.scheduler import agent_purge_scheduler
+from app.modules.chat.scheduler import (
     history_cleanup_scheduler,
     outcome_classifier_scheduler,
     session_auto_close_scheduler,
 )
-from app.modules.knowledge.exports import (
+from app.modules.knowledge.scheduler import (
     document_processing_scheduler,
     url_fetch_scheduler,
 )
-from app.modules.webhooks.exports import webhook_delivery_scheduler
+from app.modules.webhooks.scheduler import webhook_delivery_scheduler
 
 logger = logging.getLogger(__name__)
 

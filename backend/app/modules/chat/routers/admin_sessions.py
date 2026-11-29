@@ -17,14 +17,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.core.database import get_db
 from app.i18n.core import _, get_locale_from_request
-from app.modules.agents.exports import AgentRepository, logger
+import logging
+logger = logging.getLogger(__name__)
+from app.modules.agents.exports.services import AgentService
 from app.modules.chat.services.transcripts import (
     TRANSCRIPT_ALREADY_SENT,
     TRANSCRIPT_NO_CONTACT_EMAIL,
     TRANSCRIPT_SENT,
     render_transcript,
 )
-from app.modules.auth.exports import require_chat_operator
+from app.modules.auth.exports.services import require_chat_operator
 from app.modules.chat.schemas import SessionListResponse
 from app.integrations.email import (
     SMTP_NOT_CONFIGURED_MESSAGE,
@@ -35,8 +37,11 @@ from app.integrations.email import (
     smtp_is_configured,
 )
 from app.modules.chat.services.sessions import ChatSessionService
-from app.modules.leads.exports import LeadService, TranscriptEmailResponse
-from app.modules.users.exports import AdminUser
+from app.modules.leads.exports.services import (
+    LeadService,
+    TranscriptEmailResponse,
+)
+from app.modules.users.exports.services import AdminPrincipal as AdminUser
 from app.modules.chat.repositories import ChatMessageRepository
 
 
@@ -187,7 +192,7 @@ async def email_session_transcript(
     """Отправить transcript сессии на contact email — ровно один раз."""
     svc = ChatSessionService(db)
     session = await svc.load_operable(session_id, current_user)
-    agent = await AgentRepository(db).get_by_id(session.agent_id)
+    agent = await AgentService(db).get_row_by_id(session.agent_id)
     locale = get_locale_from_request(request)
 
     if session.transcript_sent_at is not None:

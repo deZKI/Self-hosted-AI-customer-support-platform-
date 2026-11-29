@@ -14,7 +14,7 @@ from sqlalchemy import select
 import app.core.database as database
 
 async def _agent_id() -> str:
-    from app.modules.agents.exports import Agent
+    from app.modules.agents.models import Agent
 
     async with database.AsyncSessionLocal() as session:
         agent = (
@@ -56,7 +56,7 @@ async def _conversation(agent_id: str, visitor_id: str = "visitor-fb"):
 
 async def _rating_of(assistant_message_id: int):
     """Сохранённый рейтинг на ходе посетителя, на который отвечали."""
-    from app.modules.chat.exports import ChatMessage
+    from app.modules.chat.models import ChatMessage
 
     async with database.AsyncSessionLocal() as db:
         assistant = await db.scalar(
@@ -213,7 +213,7 @@ async def test_admin_session_view_returns_the_rating(public_client, client):
         json={"value": -1},
     )
 
-    from app.modules.chat.exports import ChatSession
+    from app.modules.chat.models import ChatSession
 
     async with database.AsyncSessionLocal() as db:
         internal_id = await db.scalar(
@@ -260,7 +260,7 @@ async def test_unknown_message_is_404(public_client):
 @pytest.mark.asyncio(loop_scope="function")
 async def test_cannot_rate_a_visitor_message(public_client):
     """Оценивать можно только ответ; голос за вопрос исказит аналитику."""
-    from app.modules.chat.exports import (
+    from app.modules.chat.models import (
         ChatMessage,
         ChatSession,
     )
@@ -308,7 +308,7 @@ async def test_invalid_value_is_422(public_client):
 @pytest.mark.asyncio(loop_scope="function")
 async def test_feedback_does_not_create_a_message(public_client):
     """Голос помечает ход, это не отдельное сообщение."""
-    from app.modules.chat.exports import (
+    from app.modules.chat.models import (
         ChatMessage,
         ChatSession,
     )

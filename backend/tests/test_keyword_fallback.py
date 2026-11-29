@@ -8,15 +8,17 @@ import pytest
 from sqlalchemy import event, text
 
 import app.core.database as database
-from app.modules.agents.exports import Agent
-from app.modules.knowledge.exports import QaItem
-from app.modules.agents.exports import keyword_mode_enabled
-from app.modules.knowledge.exports import (
+from app.modules.agents.models import Agent
+from app.modules.knowledge.models import QaItem
+from app.modules.agents.exports.services import keyword_mode_enabled
+from app.modules.knowledge.services.keyword_match import (
     MIN_KEYWORD_LENGTH,
-    KeywordHit,
     match,
-    match_for_kb,
     normalize,
+)
+from app.modules.knowledge.exports.services import (
+    KeywordHit,
+    match_for_kb,
 )
 
 # --------------------------------------------------------------- нормализация

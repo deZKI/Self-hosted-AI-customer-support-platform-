@@ -9,7 +9,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Optional, Sequence
 
-from sqlalchemy import and_, delete, or_, select
+from sqlalchemy import and_, delete, distinct, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.chat.models import ChatSession
@@ -249,4 +249,31 @@ class ChatSessionRepository:
         )
         result = await self._session.execute(query.offset(skip).limit(limit))
         return result.scalars().all(), total
+
+    async def count_active_for_agent(self, agent_id: str) -> int:
+        return int(
+            (
+                await self._session.scalar(
+                    select(func.count(ChatSession.id)).where(
+                        ChatSession.agent_id == agent_id,
+                        ChatSession.status != "closed",
+                    )
+                )
+            )
+            or 0
+        )
+
+    async def count_visitors_for_agent(self, agent_id: str) -> int:
+        return int(
+            (
+                await self._session.scalar(
+                    select(func.count(distinct(ChatSession.visitor_id))).where(
+                        ChatSession.agent_id == agent_id,
+                        ChatSession.visitor_id.isnot(None),
+                        ChatSession.visitor_id != "",
+                    )
+                )
+            )
+            or 0
+        )
 

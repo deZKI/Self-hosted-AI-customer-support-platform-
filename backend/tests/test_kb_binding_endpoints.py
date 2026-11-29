@@ -9,8 +9,8 @@ import pytest
 from sqlalchemy import func, select
 
 import app.core.database as database
-from app.modules.agents.exports import Agent
-from app.modules.knowledge.exports import (
+from app.modules.agents.models import Agent
+from app.modules.knowledge.models import (
     KbChunk,
     KbDocument,
     KnowledgeBase,
@@ -242,7 +242,7 @@ async def test_unbind_then_bind_to_agent_b_reads_agent_a_content(
     # (The previous patch targeted a module-level `AsyncSessionLocal` that the service
     # no longer imports — it never had the attribute, so the test errored at setup.)
 
-    from app.modules.knowledge.exports import KbRetrievalService
+    from app.modules.knowledge.exports.services import KbRetrievalService
 
     results = await KbRetrievalService().retrieve(
         agent_id=other_agent_id, query="anything", top_k=5, threshold=0.1
@@ -283,7 +283,7 @@ async def test_bind_inactive_kb_returns_400(client, default_agent_id):
 
 @pytest.mark.asyncio
 async def test_bind_kb_from_other_workspace_returns_404(client, default_agent_id):
-    from app.modules.workspaces.exports import Workspace
+    from app.modules.workspaces.models import Workspace
     from tests.conftest import make_test_kb
 
     async with database.AsyncSessionLocal() as session:
@@ -308,7 +308,7 @@ async def test_bind_kb_from_other_workspace_returns_404(client, default_agent_id
 async def test_bind_agent_from_other_workspace_is_forbidden(
     client, bound_kb_id, unbound_kb_id
 ):
-    from app.modules.workspaces.exports import Workspace
+    from app.modules.workspaces.models import Workspace
 
     async with database.AsyncSessionLocal() as session:
         other_workspace = Workspace(

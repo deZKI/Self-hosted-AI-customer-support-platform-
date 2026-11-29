@@ -11,7 +11,8 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any, Iterable, Optional
 
-from app.modules.chat.exports import ChatSession
+# Аналитика: прямой ORM chat — инфраструктурное исключение для спецзапросов.
+from app.modules.chat.models import ChatSession
 
 logger = logging.getLogger(__name__)
 

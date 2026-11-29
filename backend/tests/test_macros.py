@@ -24,7 +24,7 @@ def _caps() -> tuple[int, int]:
     The caps live in ``api.v1.schemas``. Import them lazily so this file does not
     pull the API package in at collection time.
     """
-    from app.modules.chat.exports import (
+    from app.modules.chat.schemas import (
         MACRO_BODY_MAX_LENGTH,
         MACRO_NAME_MAX_LENGTH,
     )
@@ -33,7 +33,7 @@ def _caps() -> tuple[int, int]:
 
 
 async def _admin_id(email: str) -> int:
-    from app.modules.users.exports import AdminUser
+    from app.modules.users.models import AdminUser
 
     async with database.AsyncSessionLocal() as session:
         admin = await session.scalar(select(AdminUser).where(AdminUser.email == email))
@@ -42,7 +42,7 @@ async def _admin_id(email: str) -> int:
 
 
 async def _macro_count() -> int:
-    from app.modules.chat.exports import ReplyMacro
+    from app.modules.chat.models import ReplyMacro
 
     async with database.AsyncSessionLocal() as session:
         rows = (await session.execute(select(ReplyMacro))).scalars().all()
@@ -185,8 +185,8 @@ async def test_foreign_workspace_macro_is_404_like_a_missing_one(client):
     it for a workspace the caller does not belong to), then patch and delete are
     compared against a genuinely absent id — status *and* body must match.
     """
-    from app.modules.chat.exports import ReplyMacro
-    from app.modules.workspaces.exports import (
+    from app.modules.chat.models import ReplyMacro
+    from app.modules.workspaces.models import (
         Workspace,
         WorkspaceQuota,
     )
@@ -227,7 +227,7 @@ async def test_foreign_workspace_macro_is_404_like_a_missing_one(client):
     listed = await client.get("/api/v1/admin/macros")
     assert listed.json()["total"] == 0
 
-    from app.modules.chat.exports import ReplyMacro as Macro
+    from app.modules.chat.models import ReplyMacro as Macro
 
     async with database.AsyncSessionLocal() as db:
         assert await db.scalar(select(Macro).where(Macro.id == foreign_id)) is not None

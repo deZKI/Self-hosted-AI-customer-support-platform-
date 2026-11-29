@@ -8,8 +8,8 @@ import pytest
 from sqlalchemy import select
 
 import app.core.database as database
-from app.modules.agents.exports import Agent
-from app.modules.knowledge.exports import (
+from app.modules.agents.models import Agent
+from app.modules.knowledge.models import (
     KbDocument,
     URLSource,
 )
@@ -31,7 +31,7 @@ def hermetic_sources(monkeypatch):
     import app.modules.knowledge.services.url as url_service_module
     from app.integrations.crawler.crawler import SiteCrawler
     from app.integrations.embeddings.document_parser import DocumentParser
-    from app.modules.knowledge.exports import KbDocumentProcessor
+    from app.modules.knowledge.services.documents import KbDocumentProcessor
     from app.integrations.crawler.scrapling_client import ScraplingClient
     from app.integrations.crawler import url_safety as url_safety_module
     import app.modules.knowledge.services.documents as processor_module
@@ -477,7 +477,7 @@ async def test_unknown_kb_is_404_on_every_source_route(client):
 async def test_cross_workspace_kb_is_404(
     client, monkeypatch, unbound_kb_id
 ):
-    from app.modules.workspaces.exports import Workspace
+    from app.modules.workspaces.models import Workspace
     from tests.conftest import make_test_kb
 
     async with database.AsyncSessionLocal() as session:

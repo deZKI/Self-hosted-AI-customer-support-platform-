@@ -11,8 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import AsyncSessionLocal
 from app.core.logging import safe_error_message
 from app.integrations.redis.task_lock import TaskType, task_lock
-from app.modules.agents.exports import Agent
-from app.modules.agents.exports import AgentRepository
+from app.modules.agents.exports.services import AgentService
 from app.modules.knowledge.repositories import DocumentRepository, UrlRepository
 from app.modules.knowledge.services.url import process_url_refetch
 
@@ -59,7 +58,7 @@ class URLFetchScheduler:
             logger.info("Проверка URL, требующих повторной загрузки...")
             async with AsyncSessionLocal() as db:
                 await self.fetch_never_fetched_urls(db)
-                agents = await AgentRepository(db).list_with_auto_fetch()
+                agents = await AgentService(db).list_with_auto_fetch()
                 for agent in agents:
                     await self.fetch_agent_urls(db, agent)
         except Exception as e:
@@ -129,7 +128,7 @@ class URLFetchScheduler:
                     len(ids),
                 )
 
-    async def fetch_agent_urls(self, db: AsyncSession, agent: Agent):
+    async def fetch_agent_urls(self, db: AsyncSession, agent):
         """Fetch URL KB агента: список в сессии, HTTP — уже без неё."""
         try:
             if not agent.kb_id:

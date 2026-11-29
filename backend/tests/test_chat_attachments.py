@@ -12,17 +12,17 @@ import pytest
 from sqlalchemy import func, select
 
 import app.core.database as database
-from app.modules.agents.exports import Agent
-from app.modules.chat.exports import (
+from app.modules.agents.models import Agent
+from app.modules.chat.models import (
     ChatAttachment,
     ChatMessage,
     ChatSession,
 )
-from app.modules.knowledge.exports import (
+from app.modules.knowledge.models import (
     KbChunk,
     KbDocument,
 )
-from app.modules.chat.exports import attachment_service
+import app.modules.chat.services.attachments as attachment_service
 
 ATTACHMENT_TEXT = "ATTACHMENT_SECRET_BODY: the invoice number is INV-90210."
 KB_CHUNK_TEXT = "KB_CHUNK_MARKER: refunds are accepted within 30 days."

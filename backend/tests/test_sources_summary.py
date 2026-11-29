@@ -7,12 +7,12 @@ import pytest_asyncio
 from sqlalchemy import select
 
 import app.core.database as database
-from app.modules.agents.exports import Agent
-from app.modules.knowledge.exports import (
+from app.modules.agents.models import Agent
+from app.modules.knowledge.models import (
     KbDocument,
     URLSource,
 )
-from app.modules.workspaces.exports import (
+from app.modules.workspaces.models import (
     Workspace,
     WorkspaceQuota,
 )

@@ -13,11 +13,12 @@ from fastapi import (
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
-from app.modules.agents.exports import (
-    AgentRepository,
+import logging
+logger = logging.getLogger(__name__)
+from app.modules.agents.exports.services import AgentService
+from app.modules.agents.exports.services import (
     enforce_signed_visitor_identity,
     enforce_widget_origin_whitelist,
-    logger,
 )
 from app.modules.chat.models.session import session_mode
 from app.modules.chat.repositories import ChatMessageRepository
@@ -31,7 +32,7 @@ router = APIRouter(prefix="/api/v1")
 
 
 async def _live_agent_or_404(db: AsyncSession, agent_id: str):
-    agent = await AgentRepository(db).get_by_id(agent_id)
+    agent = await AgentService(db).get_row_by_id(agent_id)
     if not agent or agent.is_deleted or not agent.is_active:
         raise HTTPException(status_code=404, detail="Session not found")
     return agent
@@ -104,7 +105,7 @@ async def get_current_visitor_session(
     db: AsyncSession = Depends(get_db),
 ):
     """#46 — «какая сессия моя?» для известной identity посетителя."""
-    agent = await AgentRepository(db).get_by_id(agent_id)
+    agent = await AgentService(db).get_row_by_id(agent_id)
     if not agent or agent.is_deleted or not agent.is_active:
         raise HTTPException(status_code=404, detail="Agent not found")
 
@@ -139,7 +140,7 @@ async def get_chat_messages(
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
 
-    agent = await AgentRepository(db).get_by_id(session.agent_id)
+    agent = await AgentService(db).get_row_by_id(session.agent_id)
     if not agent:
         raise HTTPException(status_code=404, detail="Agent not found")
 

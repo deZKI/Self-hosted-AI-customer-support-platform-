@@ -13,9 +13,8 @@ from sqlalchemy import delete, distinct, func, or_, select, update as sa_update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.agents.models import Agent, AgentMember, Procedure
-from app.modules.chat.exports import ChatSession
-from app.modules.users.exports import AdminUser
-from app.modules.workspaces.exports import WorkspaceQuota
+from app.modules.users.exports.services import AdminPrincipal as AdminUser
+from app.modules.workspaces.models import WorkspaceQuota
 
 
 class AgentRepository:
@@ -298,34 +297,6 @@ class AgentRepository:
             for agent_id, agent_name, agent_kb_id in result.all()
             if agent_kb_id
         }
-
-    async def count_active_sessions(self, agent_id: str) -> int:
-        return int(
-            (
-                await self._session.scalar(
-                    select(func.count(ChatSession.id)).where(
-                        ChatSession.agent_id == agent_id,
-                        ChatSession.status != "closed",
-                    )
-                )
-            )
-            or 0
-        )
-
-    async def count_visitors(self, agent_id: str) -> int:
-        """Distinct visitor_id; пустые/NULL не считаем человеком."""
-        return int(
-            (
-                await self._session.scalar(
-                    select(func.count(distinct(ChatSession.visitor_id))).where(
-                        ChatSession.agent_id == agent_id,
-                        ChatSession.visitor_id.isnot(None),
-                        ChatSession.visitor_id != "",
-                    )
-                )
-            )
-            or 0
-        )
 
     # --- процедуры ---
 

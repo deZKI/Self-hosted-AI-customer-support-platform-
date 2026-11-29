@@ -9,7 +9,7 @@ import pytest
 from sqlalchemy import select
 
 import app.core.database as database
-from app.modules.knowledge.exports import KbDocument
+from app.modules.knowledge.models import KbDocument
 
 #: Exactly the per-file limit: the largest upload the API accepts.
 TWENTY_MB = 20 * 1024 * 1024
@@ -68,7 +68,7 @@ def hermetic_ingest(monkeypatch):
         QdrantKbService, "ensure_collection", fake_ensure_collection, raising=True
     )
 
-    from app.modules.knowledge.exports import KbDocumentProcessor
+    from app.modules.knowledge.services.documents import KbDocumentProcessor
 
     real_process_document = KbDocumentProcessor.process_document
     state = {"eager_calls": [], "run_for_real": False}
@@ -179,7 +179,7 @@ async def test_scheduler_drains_the_queued_upload(
         "app.modules.knowledge.scheduler.AsyncSessionLocal", database.AsyncSessionLocal
     )
 
-    from app.modules.knowledge.exports import DocumentProcessingScheduler
+    from app.modules.knowledge.scheduler import DocumentProcessingScheduler
 
     # A small queued row is enough: the scheduler's job is "drain whatever is
     # queued", and a 20 MB text parse would only test the parser.

@@ -22,16 +22,16 @@ import pytest
 from sqlalchemy import select
 
 import app.core.database as database
-from app.modules.agents.exports import Agent
-from app.modules.chat.exports import (
+from app.modules.agents.models import Agent
+from app.modules.chat.models import (
     ChatMessage,
     ChatSession,
 )
-from app.modules.workspaces.exports import (
+from app.modules.workspaces.models import (
     Workspace,
     WorkspaceQuota,
 )
-from app.modules.chat.exports import should_ai_answer
+from app.modules.chat.models.session import should_ai_answer
 from tests.qa_fakes import fake_qa_index, make_http_request
 
 # ---------------------------------------------------------------- вспомогательные
@@ -39,8 +39,8 @@ from tests.qa_fakes import fake_qa_index, make_http_request
 
 async def _prepare(agent_id: str, session_public_id: str, message: str, visitor_id: str = "v1"):
     """Прогоняет реальный гейт так же, как оба chat-эндпоинта."""
-    from app.modules.chat.exports import ChatService
-    from app.modules.chat.exports import ChatRequest
+    from app.modules.chat.exports.services import ChatService
+    from app.modules.chat.schemas import ChatRequest
     request = ChatRequest(
         agent_id=agent_id,
         message=message,
@@ -534,7 +534,7 @@ def _pin_clock(monkeypatch, moment=FROZEN_NOW):
     парсер расписания или проводка видны здесь, а не маскируются patch'ем.
     """
     import app.modules.chat.services.chat as chat_service
-    from app.modules.agents.exports import is_online as real_is_online
+    from app.modules.agents.business_hours import is_online as real_is_online
 
     monkeypatch.setattr(
         chat_service,

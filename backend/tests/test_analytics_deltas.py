@@ -22,14 +22,14 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 import app.core.database as database
-from app.modules.agents.exports import Agent
-from app.modules.chat.exports import (
+from app.modules.agents.models import Agent
+from app.modules.chat.models import (
     ChatMessage,
     ChatSession,
 )
-from app.modules.leads.exports import Lead
-from app.modules.workspaces.exports import Workspace
-from app.modules.analytics.exports import (
+from app.modules.leads.models import Lead
+from app.modules.workspaces.models import Workspace
+from app.modules.analytics.service import (
     build_tile,
     frozen_metric,
 )
@@ -107,7 +107,7 @@ def test_frozen_metric_keeps_exactly_the_c4_keys():
 # ---------------------------------------------------------- разбор окна
 
 def test_window_label_is_localised_and_matches_its_length():
-    from app.modules.analytics.exports import window_label
+    from app.modules.analytics.service import window_label
 
     assert window_label(7, "ru-RU") == "за пред. 7 дн."
     assert window_label(7, "en-US") == "vs previous 7 days"
@@ -119,7 +119,7 @@ def test_window_label_is_localised_and_matches_its_length():
     assert window_label(7, None) == "за пред. 7 дн."
 
 def test_previous_window_is_exactly_as_long_as_the_current_one():
-    from app.modules.analytics.exports import resolve_window
+    from app.modules.analytics.service import resolve_window
 
     now = datetime(2026, 3, 10, 12, 0, tzinfo=timezone.utc)
     window = resolve_window("7d", now=now)
@@ -185,7 +185,7 @@ async def test_every_tile_on_the_wire_carries_its_comparison_window(
     assert response.status_code == 200, response.text
     body = response.json()
 
-    from app.modules.analytics.exports import TILE_METRICS
+    from app.modules.analytics.router import TILE_METRICS
 
     assert set(body["tiles"]) == set(TILE_METRICS)
     labels = {tile["window_label"] for tile in body["tiles"].values()}

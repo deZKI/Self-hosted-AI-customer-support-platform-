@@ -11,7 +11,7 @@ import httpx
 from sqlalchemy import select
 
 import app.core.database as database
-from app.modules.knowledge.exports import KbDocument
+from app.modules.knowledge.models import KbDocument
 
 #: The cause the UI must show is provider-shaped like
 #: ``401 Unauthorized from <base_url>/embeddings``. The concrete host is whatever
@@ -58,7 +58,7 @@ def failing_embedding_provider(monkeypatch):
 
 async def _run_real_ingest(kb_id: str, workspace_id: int, filename: str) -> str:
     """Drive the production ingest path and return the doc id it failed on."""
-    from app.modules.knowledge.exports import KbDocumentProcessor
+    from app.modules.knowledge.services.documents import KbDocumentProcessor
 
     processor = KbDocumentProcessor()
     async with database.AsyncSessionLocal() as session:
@@ -90,7 +90,7 @@ async def test_failed_row_payload_carries_the_upstream_401(
 ):
     """The list payload's `error_detail` is the provider's words, verbatim."""
     async with database.AsyncSessionLocal() as session:
-        from app.modules.knowledge.exports import KnowledgeBase
+        from app.modules.knowledge.models import KnowledgeBase
 
         kb = await session.get(KnowledgeBase, bound_kb_id)
         workspace_id = int(kb.workspace_id)

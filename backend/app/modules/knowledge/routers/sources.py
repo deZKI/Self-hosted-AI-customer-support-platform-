@@ -5,10 +5,14 @@ from __future__ import annotations
 from fastapi import APIRouter, BackgroundTasks, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.modules.auth.exports import (
+from app.modules.auth.exports.services import (
+
     get_current_admin,
+
     require_admin_or_super_admin,
+
     require_super_admin,
+
 )
 from app.modules.knowledge.schemas import (
     IndexRebuildRequest,
@@ -24,7 +28,7 @@ from app.modules.knowledge.schemas import (
     URLRefetchResponse,
 )
 from app.core.database import get_db
-from app.modules.users.exports import AdminUser
+from app.modules.users.exports.services import AdminPrincipal as AdminUser
 from app.modules.knowledge.deps import load_kb_in_workspace
 from app.modules.knowledge.services import sources as sources_service
 from app.modules.knowledge.services.url import repair_url_indexed_status

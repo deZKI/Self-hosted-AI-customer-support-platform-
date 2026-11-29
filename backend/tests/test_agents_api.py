@@ -74,8 +74,8 @@ async def test_support_with_no_memberships_sees_empty_agent_list(support_client)
 @pytest.mark.asyncio
 async def test_support_sees_only_assigned_agents(client, support_client, setup_test_db):
     """Support user видит только назначенных ему агентов."""
-    from app.modules.agents.exports import AgentMember
-    from app.modules.users.exports import AdminUser
+    from app.modules.agents.models import AgentMember
+    from app.modules.users.models import AdminUser
 
     # Создать двух агентов как super_admin
     create_response_1 = await client.post(
@@ -225,7 +225,7 @@ async def test_create_agent_ignores_removed_type_and_channel_fields(client):
     assert "channel_mode" not in item
 
     async with database.AsyncSessionLocal() as session:
-        from app.modules.agents.exports import Agent
+        from app.modules.agents.models import Agent
 
         agent = await session.get(Agent, created["id"])
         assert not hasattr(agent, "agent_type")

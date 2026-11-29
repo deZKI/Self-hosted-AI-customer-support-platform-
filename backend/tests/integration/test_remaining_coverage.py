@@ -5,8 +5,8 @@ import time
 import pytest
 from httpx import AsyncClient
 from sqlalchemy import select
-from app.modules.workspaces.exports import WorkspaceQuota
-from app.modules.agents.exports import Agent
+from app.modules.workspaces.models import WorkspaceQuota
+from app.modules.agents.models import Agent
 import app.core.database as database
 
 
@@ -101,11 +101,8 @@ class TestSchedulerIsolation:
         """
 URLFetch, HistoryCleanup и SessionAutoClose не должны делить один планировщик.
         """
-        from app.modules.knowledge.exports import URLFetchScheduler
-        from app.modules.chat.exports import (
-            HistoryCleanupScheduler,
-            SessionAutoCloseScheduler,
-        )
+        from app.modules.knowledge.scheduler import URLFetchScheduler
+        from app.modules.chat.scheduler import HistoryCleanupScheduler, SessionAutoCloseScheduler
 
         url = URLFetchScheduler()
         history = HistoryCleanupScheduler()

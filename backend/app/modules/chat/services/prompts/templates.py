@@ -7,9 +7,11 @@
 
 from __future__ import annotations
 
-from functools import lru_cache
 from pathlib import Path
 from typing import Mapping
+
+from app.common.prompts import clear_prompt_cache as _clear_common_cache
+from app.common.prompts import load_prompt as _load_prompt
 
 _PROMPTS_DIR = Path(__file__).resolve().parents[2] / "prompts"
 
@@ -28,29 +30,6 @@ CHAT_TEMPLATE_NAMES = frozenset(
 )
 
 
-class _FormatDict(dict):
-    """Неизвестные `{placeholders}` оставляет как есть вместо KeyError."""
-
-    def __missing__(self, key: str) -> str:
-        return "{" + key + "}"
-
-
-def _resolve_path(name: str, directory: Path, whitelist: frozenset[str]) -> Path:
-    if name not in whitelist:
-        raise ValueError(f"Unknown prompt template: {name!r}")
-    path = (directory / f"{name}.md").resolve()
-    if not str(path).startswith(str(directory.resolve())):
-        raise ValueError(f"Prompt template path escapes package dir: {name!r}")
-    if not path.is_file():
-        raise FileNotFoundError(f"Prompt template missing: {path}")
-    return path
-
-
-@lru_cache(maxsize=64)
-def _read_template(path_str: str) -> str:
-    return Path(path_str).read_text(encoding="utf-8").strip()
-
-
 def load_prompt(
     name: str,
     *,
@@ -59,14 +38,12 @@ def load_prompt(
     params: Mapping[str, object] | None = None,
 ) -> str:
     """Загрузить шаблон из whitelist `.md` и при необходимости подставить `{params}`."""
-    directory = directory or _PROMPTS_DIR
-    whitelist = whitelist or CHAT_TEMPLATE_NAMES
-    path = _resolve_path(name, directory, whitelist)
-    text = _read_template(str(path))
-    if not params:
-        return text
-    # Подставляем только известные ключи; неизвестные скобки остаются буквальным текстом.
-    return text.format_map(_FormatDict({k: str(v) for k, v in params.items()}))
+    return _load_prompt(
+        name,
+        directory=directory or _PROMPTS_DIR,
+        whitelist=whitelist or CHAT_TEMPLATE_NAMES,
+        params=params,
+    )
 
 
 def load_chat_prompt(name: str, **params: object) -> str:
@@ -76,4 +53,4 @@ def load_chat_prompt(name: str, **params: object) -> str:
 
 def clear_prompt_cache() -> None:
     """Сбросить кэш текста шаблонов (тесты / hot-reload)."""
-    _read_template.cache_clear()
+    _clear_common_cache()

@@ -13,20 +13,20 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import app.core.database as database
 from app.core.encryption import encrypt_api_key
-from app.modules.agents.exports import Agent
-from app.modules.workspaces.exports import (
+from app.modules.agents.models import Agent
+from app.modules.workspaces.models import (
     Workspace,
     WorkspaceQuota,
 )
-from app.modules.knowledge.exports import KbRetrievalService
-from app.modules.knowledge.exports import KbService
+from app.modules.knowledge.exports.services import KbRetrievalService
+from app.modules.knowledge.exports.services import KbService
 
 
 @pytest.mark.asyncio
 async def test_chat_calls_kb_retrieval_with_agent_threshold():
     """`prepare_chat_request` должен вызывать KbRetrievalService с `similarity_threshold` агента."""
-    from app.modules.chat.exports import ChatService
-    from app.modules.chat.exports import ChatRequest
+    from app.modules.chat.exports.services import ChatService
+    from app.modules.chat.schemas import ChatRequest
     # Setup mock agent with kb_id and specific threshold
     mock_agent = MagicMock()
     mock_agent.id = "agent_123"
@@ -92,8 +92,8 @@ async def test_chat_calls_kb_retrieval_with_agent_threshold():
 @pytest.mark.asyncio
 async def test_chat_system_message_includes_kb_context():
     """System message включает контекст KB при ненулевом retrieval."""
-    from app.modules.chat.exports import ChatService
-    from app.modules.chat.exports import ChatRequest
+    from app.modules.chat.exports.services import ChatService
+    from app.modules.chat.schemas import ChatRequest
     mock_agent = MagicMock()
     mock_agent.id = "agent_123"
     mock_agent.workspace_id = "ws_123"
@@ -163,8 +163,8 @@ async def test_chat_system_message_includes_kb_context():
 @pytest.mark.asyncio
 async def test_chat_kb_retrieval_without_kb_id_returns_no_context():
     """Без kb_id у агента нет retrieval; system message сообщает об отсутствии KB."""
-    from app.modules.chat.exports import ChatService
-    from app.modules.chat.exports import ChatRequest
+    from app.modules.chat.exports.services import ChatService
+    from app.modules.chat.schemas import ChatRequest
     mock_agent = MagicMock()
     mock_agent.id = "agent_no_kb"
     mock_agent.workspace_id = "ws_123"
@@ -356,8 +356,8 @@ async def test_ready_kb_content_with_unique_phrase_passed_to_chat_context():
     This test proves the ingestion-to-retrieval path: when a document is indexed (status=ready),
     its content should be retrievable and passed into the chat system message.
     """
-    from app.modules.chat.exports import ChatService
-    from app.modules.chat.exports import ChatRequest
+    from app.modules.chat.exports.services import ChatService
+    from app.modules.chat.schemas import ChatRequest
     # Setup agent with KB
     mock_agent = MagicMock()
     mock_agent.id = "agent_kb_ready"

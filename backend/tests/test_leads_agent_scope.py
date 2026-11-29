@@ -35,7 +35,7 @@ async def _create_lead(public_client, agent_id: str, **overrides) -> dict:
     return response.json()
 
 async def _support_user_id() -> int:
-    from app.modules.users.exports import AdminUser
+    from app.modules.users.models import AdminUser
 
     async with database.AsyncSessionLocal() as session:
         user_id = await session.scalar(
@@ -45,7 +45,7 @@ async def _support_user_id() -> int:
     return user_id
 
 async def _add_membership(agent_id: str, admin_user_id: int) -> None:
-    from app.modules.agents.exports import AgentMember
+    from app.modules.agents.models import AgentMember
 
     async with database.AsyncSessionLocal() as session:
         session.add(
@@ -54,7 +54,7 @@ async def _add_membership(agent_id: str, admin_user_id: int) -> None:
         await session.commit()
 
 async def _drop_memberships(admin_user_id: int) -> None:
-    from app.modules.agents.exports import AgentMember
+    from app.modules.agents.models import AgentMember
 
     async with database.AsyncSessionLocal() as session:
         await session.execute(
@@ -63,7 +63,7 @@ async def _drop_memberships(admin_user_id: int) -> None:
         await session.commit()
 
 async def _contacted(lead_id: str) -> bool:
-    from app.modules.leads.exports import Lead
+    from app.modules.leads.models import Lead
 
     async with database.AsyncSessionLocal() as session:
         value = await session.scalar(select(Lead.contacted).where(Lead.id == lead_id))

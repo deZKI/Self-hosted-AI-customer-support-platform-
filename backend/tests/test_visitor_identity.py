@@ -10,16 +10,13 @@ from sqlalchemy import select
 
 import app.core.database as database
 from app.core.encryption import encrypt_api_key
-from app.modules.agents.exports import Agent
-from app.modules.chat.exports import (
+from app.modules.agents.models import Agent
+from app.modules.chat.models import (
     ChatMessage,
     ChatSession,
 )
-from app.modules.chat.exports import (
-    DIGEST_HEX_LENGTH,
-    build_visitor_identity,
-    compute_identity_digest,
-)
+from app.modules.chat.services.visitors import DIGEST_HEX_LENGTH, compute_identity_digest
+from app.modules.chat.exports.services import build_visitor_identity
 
 SECRET = "host-app-signing-secret-46"
 EMAIL = "ada@example.com"

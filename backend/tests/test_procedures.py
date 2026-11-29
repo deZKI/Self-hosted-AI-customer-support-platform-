@@ -6,8 +6,8 @@ import pytest
 from sqlalchemy import select, update
 
 import app.core.database as database
-from app.modules.chat.exports import ChatSession
-from app.modules.agents.exports import Procedure
+from app.modules.chat.models import ChatSession
+from app.modules.agents.models import Procedure
 from tests.qa_fakes import fake_qa_index, make_http_request
 
 TWO_STEPS = [
@@ -17,8 +17,8 @@ TWO_STEPS = [
 
 async def _call_chat(agent_id: str, session_public_id: str, message: str):
     """Run `prepare_chat_request` for an existing session and return the result."""
-    from app.modules.chat.exports import ChatService
-    from app.modules.chat.exports import ChatRequest
+    from app.modules.chat.exports.services import ChatService
+    from app.modules.chat.schemas import ChatRequest
     request = ChatRequest(
         agent_id=agent_id,
         message=message,

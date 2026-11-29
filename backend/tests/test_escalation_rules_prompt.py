@@ -9,11 +9,11 @@ import pytest
 from sqlalchemy import select, text
 
 import app.core.database as database
-from app.modules.agents.exports import (
+from app.modules.agents.models import (
     Agent,
     Procedure,
 )
-from app.modules.chat.exports import ChatSession
+from app.modules.chat.models import ChatSession
 from tests.qa_fakes import fake_qa_index, make_http_request
 
 TWO_STEPS = [
@@ -25,8 +25,8 @@ LEGACY_RULES = "如果用户明确要求人工，请主动建议转人工。"
 
 
 async def _prepare(agent_id: str, session_public_id: str, message: str):
-    from app.modules.chat.exports import ChatService
-    from app.modules.chat.exports import ChatRequest
+    from app.modules.chat.exports.services import ChatService
+    from app.modules.chat.schemas import ChatRequest
     request = ChatRequest(
         agent_id=agent_id,
         message=message,
@@ -70,13 +70,13 @@ async def _seed_procedure(client, agent_id: str) -> None:
 
 def test_the_escalation_prompt_builder_is_gone():
     """`build_escalation_rules_block` и константы удалены."""
-    from app.modules.chat.exports import router as endpoints
+    from app.modules.chat.exports.urls import router as endpoints
 
     assert not hasattr(endpoints, "build_escalation_rules_block")
     assert not hasattr(endpoints, "ESCALATION_RULES_HEADER")
     assert not hasattr(endpoints, "MAX_ESCALATION_RULES_CHARS")
 
-    from app.modules.agents.exports import Agent
+    from app.modules.agents.models import Agent
 
     assert not hasattr(Agent, "escalation_rules")
 

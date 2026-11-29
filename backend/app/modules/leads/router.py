@@ -16,14 +16,15 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.modules.auth.exports import (
+from app.modules.auth.exports.services import (
+
     get_current_admin,
+
     require_chat_operator,
+
 )
-from app.modules.agents.exports import (
-    agent_paused_forbidden,
-    enforce_widget_origin_whitelist,
-)
+from app.modules.agents.exports.services import agent_paused_forbidden
+from app.modules.agents.exports.services import enforce_widget_origin_whitelist
 from app.modules.leads.entities import LeadPayload
 from app.modules.leads.schemas import (
     LeadContactedRequest,
@@ -31,7 +32,7 @@ from app.modules.leads.schemas import (
     LeadSubmitRequest,
 )
 from app.core.database import get_db
-from app.modules.users.exports import AdminUser
+from app.modules.users.exports.services import AdminPrincipal as AdminUser
 from app.modules.leads.models import Lead
 from app.modules.leads.service import SOURCE_OFFLINE_FORM, LeadService
 

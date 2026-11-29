@@ -229,7 +229,7 @@ def test_explicit_mock_still_returns_mock_service():
 
 def test_every_provider_the_database_can_store_has_its_own_branch():
     """Ни один provider_type из enum не должен случайно попасть на api.openai.com."""
-    from app.modules.agents.exports import Agent
+    from app.modules.agents.models import Agent
 
     stored_providers = Agent.provider_type.type.enums
     openai_compatible_keys = {"openai", "openai_native"}

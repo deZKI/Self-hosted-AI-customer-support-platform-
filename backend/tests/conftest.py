@@ -188,7 +188,7 @@ def mock_llm_service(monkeypatch, request):
 
 async def reset_quota():
     async with database.AsyncSessionLocal() as session:
-        from app.modules.workspaces.exports import WorkspaceQuota
+        from app.modules.workspaces.models import WorkspaceQuota
 
         result = await session.execute(select(WorkspaceQuota))
         quotas = result.scalars().all()
@@ -200,12 +200,12 @@ async def reset_quota():
 
 
 async def ensure_test_admin_token() -> str:
-    from app.modules.users.exports import AdminUser
-    from app.modules.workspaces.exports import (
+    from app.modules.users.models import AdminUser
+    from app.modules.workspaces.models import (
         Workspace,
         WorkspaceQuota,
     )
-    from app.modules.auth.exports import AuthService
+    from app.modules.auth.exports.services import AuthService
 
     async with database.AsyncSessionLocal() as session:
         # Гарантируем наличие workspace
@@ -294,7 +294,7 @@ def make_test_kb(
     import uuid
 
     from app.core.encryption import encrypt_api_key
-    from app.modules.knowledge.exports import KnowledgeBase
+    from app.modules.knowledge.models import KnowledgeBase
 
     kb_id = str(uuid.uuid4())
     return KnowledgeBase(
@@ -321,9 +321,9 @@ async def setup_test_db(prepare_test_db_dir, postgres_schema):
 
     async with database.AsyncSessionLocal() as session:
         from app.core.encryption import encrypt_api_key
-        from app.modules.agents.exports import Agent
-        from app.modules.knowledge.exports import KnowledgeBase
-        from app.modules.workspaces.exports import (
+        from app.modules.agents.models import Agent
+        from app.modules.knowledge.models import KnowledgeBase
+        from app.modules.workspaces.models import (
             Workspace,
             WorkspaceQuota,
         )
@@ -386,7 +386,7 @@ async def setup_test_db(prepare_test_db_dir, postgres_schema):
 async def bound_kb_id(setup_test_db):
     """KB, привязанная к дефолтному тестовому агенту."""
     async with database.AsyncSessionLocal() as session:
-        from app.modules.agents.exports import Agent
+        from app.modules.agents.models import Agent
 
         agent = (
             await session.execute(
@@ -401,7 +401,7 @@ async def bound_kb_id(setup_test_db):
 async def unbound_kb_id(setup_test_db):
     """Вторая активная KB, к которой не привязан ни один агент."""
     async with database.AsyncSessionLocal() as session:
-        from app.modules.knowledge.exports import KnowledgeBase
+        from app.modules.knowledge.models import KnowledgeBase
 
         kb_id = await session.scalar(
             select(KnowledgeBase.id).where(KnowledgeBase.name == "Unbound Test KB")
@@ -412,7 +412,7 @@ async def unbound_kb_id(setup_test_db):
 @pytest_asyncio.fixture(loop_scope="function")
 async def default_agent_id(setup_test_db):
     async with database.AsyncSessionLocal() as session:
-        from app.modules.agents.exports import Agent
+        from app.modules.agents.models import Agent
 
         result = await session.execute(
             select(Agent)
@@ -440,12 +440,12 @@ async def _ensure_test_admin_with_role(
     role: str, workspace_id: int | None = None
 ) -> str:
     """Создать админа с заданной ролью и вернуть валидный JWT."""
-    from app.modules.users.exports import AdminUser
-    from app.modules.workspaces.exports import (
+    from app.modules.users.models import AdminUser
+    from app.modules.workspaces.models import (
         Workspace,
         WorkspaceQuota,
     )
-    from app.modules.auth.exports import AuthService
+    from app.modules.auth.exports.services import AuthService
 
     async with database.AsyncSessionLocal() as session:
         # Гарантируем workspace, если id не передан
@@ -515,8 +515,8 @@ async def support_client(setup_test_db):
 async def readonly_client(setup_test_db):
     """Клиент с legacy readonly-токеном — на защищённых маршрутах ожидаем отказ."""
     from app.main import app
-    from app.modules.users.exports import AdminUser
-    from app.modules.auth.exports import AuthService
+    from app.modules.users.models import AdminUser
+    from app.modules.auth.exports.services import AuthService
 
     # Create the user directly with readonly role (bypassing validate_admin_role)
     async with database.AsyncSessionLocal() as session:

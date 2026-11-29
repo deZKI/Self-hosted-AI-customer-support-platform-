@@ -20,12 +20,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 import app.core.database as database
 from app.core.database import get_db
 from app.core.logging import safe_error_message
-from app.modules.agents.exports import (
-    SCRIPTED_MODE,
-    AgentRepository,
+import logging
+logger = logging.getLogger(__name__)
+from app.modules.agents.exports.services import SCRIPTED_MODE
+from app.modules.agents.exports.services import AgentService
+from app.modules.agents.exports.services import (
     enforce_signed_visitor_identity,
     enforce_widget_origin_whitelist,
-    logger,
 )
 from app.modules.chat.entities import MessageFeedbackPayload
 from app.modules.chat.repositories import ChatSessionRepository
@@ -53,7 +54,7 @@ from app.modules.chat.streaming import (
     get_stream_error_code,
     sse_event,
 )
-from app.modules.knowledge.exports import KbRetrievalService
+from app.modules.knowledge.exports.services import KbRetrievalService
 
 
 router = APIRouter(prefix="/api/v1")
@@ -558,7 +559,7 @@ async def escalate_chat(
             detail="Missing agent_id, session_id or visitor_id",
         )
 
-    agent = await AgentRepository(db).get_by_id(agent_id)
+    agent = await AgentService(db).get_row_by_id(agent_id)
     if not agent or agent.is_deleted or not agent.is_active:
         raise HTTPException(status_code=404, detail="Session not found")
 
@@ -647,7 +648,7 @@ async def release_chat_to_ai(
             detail="Missing agent_id, session_id or visitor_id",
         )
 
-    agent = await AgentRepository(db).get_by_id(agent_id)
+    agent = await AgentService(db).get_row_by_id(agent_id)
     if not agent or agent.is_deleted or not agent.is_active:
         raise HTTPException(status_code=404, detail="Session not found")
 
@@ -709,7 +710,7 @@ async def submit_message_feedback(
     if session.visitor_id and session.visitor_id != (visitor_id or ""):
         raise HTTPException(status_code=404, detail="Session not found")
 
-    agent = await AgentRepository(db).get_by_id(session.agent_id)
+    agent = await AgentService(db).get_row_by_id(session.agent_id)
     if not agent:
         raise HTTPException(status_code=404, detail="Agent not found")
     enforce_widget_origin_whitelist(agent, request)
@@ -738,7 +739,7 @@ async def get_contexts(
 
     По спецификации PRD §8.2.
     """
-    agent = await AgentRepository(db).get_by_id(request.agent_id)
+    agent = await AgentService(db).get_row_by_id(request.agent_id)
 
     if not agent:
         raise HTTPException(

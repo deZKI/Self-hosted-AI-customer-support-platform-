@@ -9,7 +9,7 @@ from app.common.sse import sse_event
 # Таймауты чтения провайдера (не держим PG во время ожидания токенов).
 STREAM_FIRST_TOKEN_TIMEOUT_SECONDS = 15.0
 STREAM_MAX_DURATION_SECONDS = 300.0
-from app.modules.agents.exceptions import (
+from app.modules.agents.exports.services import (
     AGENT_PAUSED_CODE,
     AGENT_PAUSED_DETAIL,
     API_KEY_MISSING_CODE,

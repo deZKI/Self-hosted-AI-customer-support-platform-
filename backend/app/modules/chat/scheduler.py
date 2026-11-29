@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import AsyncSessionLocal
 from app.core.logging import safe_error_message
-from app.modules.agents.repository import AgentRepository
+from app.modules.agents.exports.services import AgentService
 from app.modules.chat.services.outcome_classifier import (
     CLASSIFY_QUIET_MINUTES,
     DEFAULT_CLASSIFIER,
@@ -21,7 +21,7 @@ from app.modules.chat.services.outcome_classifier import (
     snapshot_from_rows,
 )
 from app.modules.chat.repositories import ChatMessageRepository, ChatSessionRepository
-from app.modules.webhooks.exports import enqueue_webhook_for_agent_id
+from app.modules.webhooks.exports.services import enqueue_webhook_for_agent_id
 
 logger = logging.getLogger(__name__)
 
@@ -67,7 +67,7 @@ class HistoryCleanupScheduler:
         try:
             logger.info("Начало очистки просроченных чат-сессий...")
             async with AsyncSessionLocal() as db:
-                agents = await AgentRepository(db).list_all()
+                agents = await AgentService(db).list_all()
                 sessions = ChatSessionRepository(db)
                 total_deleted = 0
                 for agent in agents:
@@ -264,7 +264,7 @@ class OutcomeClassifierScheduler:
 
     async def _any_agent_has_provider(self) -> bool:
         async with AsyncSessionLocal() as db:
-            agents = list(await AgentRepository(db).list_all())
+            agents = list(await AgentService(db).list_all())
         return any(provider_configured(agent) for agent in agents)
 
     async def _classify_batch(

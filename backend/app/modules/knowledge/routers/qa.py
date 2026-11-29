@@ -16,12 +16,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.common import parse_iso_datetime
 
-from app.modules.auth.exports import (
+from app.modules.auth.exports.services import (
+
     get_current_admin,
+
     require_admin_or_super_admin,
+
     require_chat_operator,
+
 )
-from app.modules.agents.exports import require_bound_kb
 from app.modules.knowledge.entities import (
     QaItemPayload,
     UnansweredItem,
@@ -40,20 +43,15 @@ from app.modules.knowledge.schemas import (
     UnansweredListResponse,
 )
 from app.core.database import get_db
-from app.modules.users.exports import AdminUser
-from app.modules.agents.exports import Agent
-from app.modules.chat.exports import ChatSession
+from app.modules.users.exports.services import AdminPrincipal as AdminUser
 from app.modules.knowledge.models import KnowledgeBase, QaItem
 from app.modules.knowledge.repositories import KnowledgeRepository, QaRepository
-from app.modules.chat.exports import UNANSWERED_MIN_QUESTION_CHARS
-from app.modules.knowledge.exports import match_for_kb
-from app.modules.chat.exports import (
-    ChatMessageRepository,
-    ChatSessionRepository,
-)
+from app.modules.chat.exports.services import UNANSWERED_MIN_QUESTION_CHARS
+from app.modules.knowledge.exports.services import match_for_kb
+from app.modules.chat.exports.services import ChatSessionService
 from app.modules.knowledge.services.qa import QaService
 from app.modules.knowledge.deps import load_kb_in_workspace
-from app.modules.agents.exports import AgentRepository
+from app.modules.agents.exports.services import AgentService
 
 logger = logging.getLogger(__name__)
 
@@ -243,8 +241,10 @@ async def import_qa_items(
 
 # ------------------------------------------------------- transcript write-back
 
-async def _agent_bound_kb(db: AsyncSession, agent: Agent) -> KnowledgeBase:
+async def _agent_bound_kb(db: AsyncSession, agent) -> KnowledgeBase:
     """KB для write-back агента; 409 без привязки."""
+    from app.modules.agents.exports.services import require_bound_kb
+
     kb_id = require_bound_kb(agent)
     kb = await KnowledgeRepository(db).get_by_id(kb_id)
     if not kb:
@@ -256,9 +256,9 @@ async def _agent_bound_kb(db: AsyncSession, agent: Agent) -> KnowledgeBase:
 
 async def _load_session_for_admin(
     db: AsyncSession, session_id: str, current_user: AdminUser
-) -> ChatSession:
-    from app.modules.agents.exports import require_agent_for_admin
-    from app.modules.chat.exports import ChatSessionService
+):
+    from app.modules.agents.exports.services import require_agent_for_admin
+    from app.modules.chat.exports.services import ChatSessionService
 
     session = await ChatSessionService(db).resolve_admin(session_id)
     if not session:
@@ -282,7 +282,7 @@ async def revise_answer(
     session, agent = await _load_session_for_admin(db, session_id, current_user)
     kb = await _agent_bound_kb(db, agent)
 
-    last_user = await ChatMessageRepository(db).last_user_message(session.id)
+    last_user = await ChatSessionService(db).last_user_message(session.id)
     if not last_user:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -315,8 +315,8 @@ async def qa_from_message(
 
     Вопрос — ближайшее раннее `role="user"` в той же сессии; ответ — content ассистента.
     """
-    messages = ChatMessageRepository(db)
-    message = await messages.get_by_id(message_id)
+    messages = ChatSessionService(db)
+    message = await messages.get_message(message_id)
     if not message:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Message not found"
@@ -389,7 +389,7 @@ async def list_unanswered(
     `question` — сообщение посетителя (ближайший `role="user"`), как в `qa/from-message`,
     не текст ответа ассистента.
     """
-    from app.modules.agents.exports import require_agent_for_admin
+    from app.modules.agents.exports.services import require_agent_for_admin
 
     if agent_id:
         await require_agent_for_admin(db, agent_id, current_user)
@@ -397,7 +397,7 @@ async def list_unanswered(
 
     agent_ids = None
     if not agent_id:
-        agents = AgentRepository(db)
+        agents = AgentService(db)
         if current_user.role == "super_admin":
             if not current_user.workspace_id:
                 raise HTTPException(
@@ -405,12 +405,12 @@ async def list_unanswered(
                     detail="Current admin has no workspace assigned",
                 )
             agent_ids = list(
-                await agents.list_active_ids_in_workspace(int(current_user.workspace_id))
+                await agents.list_ids_in_workspace(int(current_user.workspace_id))
             )
         else:
             agent_ids = list(await agents.list_member_agent_ids(int(current_user.id)))
 
-    rows, total = await ChatMessageRepository(db).list_unanswered(
+    rows, total = await ChatSessionService(db).list_unanswered(
         cutoff=cutoff,
         skip=skip,
         limit=limit,
@@ -440,14 +440,14 @@ async def dismiss_unanswered(
     db: AsyncSession = Depends(get_db),
 ):
     """Убрать строку из очереди триажа без удаления сообщения."""
-    from app.modules.agents.exports import require_agent_for_admin
+    from app.modules.agents.exports.services import require_agent_for_admin
 
-    message = await ChatMessageRepository(db).get_by_id(message_id)
+    message = await ChatSessionService(db).get_message(message_id)
     if not message or message.role != "assistant":
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Message not found"
         )
-    session = await ChatSessionRepository(db).get_by_id(message.session_id)
+    session = await ChatSessionService(db).get_session_row(message.session_id)
     if not session:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Message not found"

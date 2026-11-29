@@ -14,8 +14,6 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import app.core.database as database
-from app.modules.agents.exports import Agent
-from app.modules.agents.exports import AgentRepository
 from app.modules.knowledge.constants import (
     EMBEDDING_FIELDS,
     UPDATABLE_FIELDS,
@@ -30,6 +28,14 @@ logger = logging.getLogger(__name__)
 
 
 class KbService:
+    @staticmethod
+    def _agent_service(session):
+        # Обратная зависимость knowledge→agents: agents.scripted тянет
+        # knowledge.exports на load — module-level AgentService дал бы цикл.
+        from app.modules.agents.exports.services import AgentService
+
+        return AgentService(session)
+
     def __init__(self, session: AsyncSession | None = None):
         self.session = session
         self.qdrant = QdrantKbService()
@@ -43,6 +49,29 @@ class KbService:
         return UPLOAD_ROOT / str(workspace_id) / kb_id
 
     # ── чтение ────────────────────────────────────────────────────────────────
+
+    async def get_by_id(self, kb_id: str) -> KnowledgeBase | None:
+        """KB по id без фильтра workspace (сценарии агента в общей транзакции)."""
+        if self.session is None:
+            raise RuntimeError("KbService требует общую AsyncSession")
+        return await KnowledgeRepository(self.session).get_by_id(kb_id)
+
+    async def get_name_status_counts(
+        self, kb_id: str
+    ) -> tuple[str | None, str | None, int, int] | None:
+        """Имя/статус KB и счётчики URL/файлов для payload агента."""
+        from app.modules.knowledge.repositories import UrlRepository
+
+        if self.session is None:
+            raise RuntimeError("KbService требует общую AsyncSession")
+        session = self.session
+        kb_meta = await KnowledgeRepository(session).get_name_status(kb_id)
+        if not kb_meta:
+            return None
+        kb_name, kb_status = kb_meta
+        url_count = await UrlRepository(session).count_by_kb(kb_id)
+        file_count = await DocumentRepository(session).count_files(kb_id)
+        return kb_name, kb_status, url_count, file_count
 
     async def list_knowledge_bases(self, workspace_id: int) -> list[KnowledgeBase]:
         """Список KB workspace; чужие KB не возвращаются."""
@@ -75,7 +104,7 @@ class KbService:
             doc_count = await docs.count_in_kb(kb_id)
             ready_count = await docs.count_ready_in_kb(kb_id)
             chunk_count = await docs.count_chunks(kb_id)
-            bound_agent = await AgentRepository(session).find_bound_meta(kb_id)
+            bound_agent = await self._agent_service(session).find_bound_meta(kb_id)
 
         return {
             "id": kb.id,
@@ -209,7 +238,7 @@ class KbService:
                 logger.info("KB %s не в workspace %s; удалять нечего", kb_id, workspace_id)
                 return
 
-            agent_ref = await AgentRepository(session).find_binding_id(kb_id)
+            agent_ref = await self._agent_service(session).find_binding_id(kb_id)
             if agent_ref:
                 raise HTTPException(409, "KB is bound to an agent. Unbind it first.")
 
@@ -335,7 +364,7 @@ class KbService:
 
     async def bind_agent(
         self, agent_id: str, workspace_id: int, kb_id: str | None
-    ) -> Agent:
+    ):
         """Привязать/перепривязать/отвязать KB агента; содержимое KB не трогаем."""
         from fastapi import HTTPException
 
@@ -343,9 +372,9 @@ class KbService:
             raise ValueError("workspace_id is required")
 
         async with await self._get_session() as session:
-            agents = AgentRepository(session)
+            agents = self._agent_service(session)
             kb_repo = KnowledgeRepository(session)
-            agent = await agents.get_by_id(agent_id)
+            agent = await agents.get_row_by_id(agent_id)
             if not agent:
                 raise HTTPException(404, f"Agent {agent_id} not found")
 
@@ -394,6 +423,6 @@ class KbService:
     async def unbind_kb_from_agents(self, kb_id: str) -> int:
         """Снять все привязки на *kb_id*. Returns: сколько очищено."""
         async with await self._get_session() as session:
-            count = await AgentRepository(session).unbind_all_from_kb(kb_id)
+            count = await self._agent_service(session).unbind_all_from_kb(kb_id)
             await session.commit()
             return count

@@ -8,7 +8,7 @@ import pytest
 from sqlalchemy import select
 
 import app.core.database as database
-from app.modules.knowledge.exports import (
+from app.modules.knowledge.models import (
     KbDocument,
     URLSource,
 )
@@ -109,7 +109,7 @@ async def test_catch_all_dispatches_one_job_per_kb(
     bound_kb_id, unbound_kb_id, monkeypatch
 ):
     """Группировка по KB: один refetch на KB, не на строку."""
-    from app.modules.knowledge.exports import URLFetchScheduler
+    from app.modules.knowledge.scheduler import URLFetchScheduler
     from app.integrations.redis.task_lock import task_lock
 
     monkeypatch.setattr(
@@ -162,7 +162,7 @@ async def test_scheduler_catch_all_indexes_url_document(
     so ``process_url_refetch`` really runs (create doc, parse, chunk, embed,
     upsert, mark ``is_indexed``).
     """
-    from app.modules.knowledge.exports import URLFetchScheduler
+    from app.modules.knowledge.scheduler import URLFetchScheduler
 
     # `services.scheduler` binds the sessionmaker at import time.
     monkeypatch.setattr(
@@ -170,7 +170,7 @@ async def test_scheduler_catch_all_indexes_url_document(
     )
 
     async with database.AsyncSessionLocal() as session:
-        from app.modules.agents.exports import Agent
+        from app.modules.agents.models import Agent
 
         agent = await session.get(Agent, default_agent_id)
         assert agent.enable_auto_fetch is False, "fixture agent must not auto-fetch"
@@ -207,7 +207,7 @@ async def test_scheduler_catch_all_indexes_url_document(
             "is_indexed must be True once the document reached ready"
         )
 
-        from app.modules.knowledge.exports import build_kb_sources_summary
+        from app.modules.knowledge.services.sources import build_kb_sources_summary
 
         summary = await build_kb_sources_summary(session, bound_kb_id)
         assert summary.urls.total >= 1, summary
@@ -216,7 +216,7 @@ async def test_scheduler_catch_all_indexes_url_document(
 @pytest.mark.asyncio
 async def test_scheduler_skips_when_lock_is_held(bound_kb_id, monkeypatch):
     """Удержанный lock — «пропустить цикл»: без raise, строки не трогаем."""
-    from app.modules.knowledge.exports import URLFetchScheduler
+    from app.modules.knowledge.scheduler import URLFetchScheduler
     from app.integrations.redis.task_lock import task_lock
 
     monkeypatch.setattr(
@@ -319,7 +319,7 @@ def _install_fetching_write_breaker(monkeypatch):
 async def test_refetch_records_failure_when_the_fetching_write_breaks(bound_kb_id, monkeypatch):
     """Сбой при записи ``fetching`` → ``failed`` + last_error."""
     from app.integrations.redis.task_lock import TaskType, task_lock
-    from app.modules.knowledge.exports import process_url_refetch
+    from app.modules.knowledge.services.url import process_url_refetch
 
     state = _install_fetching_write_breaker(monkeypatch)
 

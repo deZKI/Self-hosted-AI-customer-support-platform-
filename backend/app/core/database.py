@@ -65,8 +65,8 @@ AsyncSessionLocal = _create_sessionmaker(engine)
 
 
 def _build_default_agent(workspace_id: int):
-    from app.modules.agents.exports import Agent
-    from app.modules.agents.exports import load_default_system_prompt
+    from app.modules.agents.models import Agent
+    from app.modules.agents.exports.services import load_default_system_prompt
 
     raw_api_key = settings.deepseek_api_key
 
@@ -118,11 +118,11 @@ async def init_db():
     """
     async with AsyncSessionLocal() as session:
         from sqlalchemy import select
-        from app.modules.workspaces.exports import (
+        from app.modules.workspaces.models import (
             Workspace,
             WorkspaceQuota,
         )
-        from app.modules.agents.exports import Agent
+        from app.modules.agents.models import Agent
 
         result = await session.execute(
             select(Workspace).where(Workspace.owner_email == "admin@basjoo.com")

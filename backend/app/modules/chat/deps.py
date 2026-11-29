@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from fastapi import HTTPException, status
 
-from app.modules.users.exports import AdminUser
+from app.modules.users.exports.services import AdminPrincipal as AdminUser
 
 
 def require_workspace(current_user: AdminUser) -> int:

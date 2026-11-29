@@ -95,7 +95,7 @@ def test_common_does_not_import_business_modules():
 
 def test_chat_exports_do_not_reexport_foreign_business():
     """keyword_match / business_hours живут в knowledge / agents, не в chat.exports."""
-    exports = _source(CHAT / "exports.py")
+    exports = _source(CHAT / "exports" / "services.py")
     forbidden = (
         "keyword_match",
         "business_hours",

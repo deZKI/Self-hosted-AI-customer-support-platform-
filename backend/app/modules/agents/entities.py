@@ -7,7 +7,10 @@ from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.modules.chat.exports import DEFAULT_RATE_LIMIT_REPLY
+# Дефолт совпадает с chat.answer_quality.DEFAULT_RATE_LIMIT_REPLY (без импорта chat).
+_DEFAULT_RESTRICTED_REPLY = (
+    "Сейчас я не могу ответить. Попробуйте позже или свяжитесь с поддержкой."
+)
 
 
 # ========== Схемы управления agent ==========
@@ -91,7 +94,7 @@ class AgentConfig(BaseModel):
         default=20, ge=0, description="Rate limit per minute (0 = unlimited)"
     )
     restricted_reply: Optional[str] = Field(
-        default=DEFAULT_RATE_LIMIT_REPLY,
+        default=_DEFAULT_RESTRICTED_REPLY,
         description="Fallback reply when service is restricted (rate limit, AI failure, etc.)",
     )
     last_error_code: Optional[str] = None

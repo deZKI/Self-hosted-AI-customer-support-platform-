@@ -4,7 +4,7 @@
 
 import time
 
-from app.modules.knowledge.exports import match
+from app.modules.knowledge.services.keyword_match import match
 
 PAIR_COUNT = 1000
 MESSAGE_LENGTH = 200

@@ -33,7 +33,6 @@ import httpx
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.encryption import decrypt_api_key
-from app.modules.agents.exports import Agent
 from app.modules.webhooks.models import WebhookDelivery
 from app.modules.webhooks.repository import WebhookRepository
 
@@ -64,7 +63,7 @@ WEBHOOK_BATCH_SIZE = 50
 
 SIGNATURE_HEADER = "X-Basjoo-Signature"
 
-def agent_has_webhook(agent: Optional[Agent]) -> bool:
+def agent_has_webhook(agent: Optional[Any]) -> bool:
     """True, если у agent настроен endpoint для доставки."""
     return bool(getattr(agent, "webhook_url", None))
 
@@ -91,7 +90,7 @@ def sign_payload(secret: Optional[str], body: bytes) -> str:
 
 def enqueue_webhook(
     db: AsyncSession,
-    agent: Optional[Agent],
+    agent: Optional[Any],
     event: str,
     data: dict[str, Any],
 ) -> Optional[WebhookDelivery]:
@@ -124,11 +123,13 @@ async def enqueue_webhook_for_agent_id(
     """
     if not agent_id:
         return None
-    agent = await WebhookRepository(db).get_agent(str(agent_id))
+    from app.modules.agents.exports.services import AgentService
+
+    agent = await AgentService(db).get_row_by_id(str(agent_id))
     return enqueue_webhook(db, agent, event, data)
 
 def enqueue_lead_created(
-    db: AsyncSession, agent: Optional[Agent], lead: Any
+    db: AsyncSession, agent: Optional[Any], lead: Any
 ) -> Optional[WebhookDelivery]:
     """Событие `lead.created` для новой строки ``Lead`` (#47 / #41)."""
     return enqueue_webhook(
@@ -182,10 +183,12 @@ async def drain_pending_webhooks(
     if not rows:
         return stats
 
+    from app.modules.agents.exports.services import AgentService
+
     agent_ids = {row.agent_id for row in rows}
     agents = {
         agent.id: agent
-        for agent in await repo.list_agents_by_ids(agent_ids)
+        for agent in await AgentService(db).list_rows_by_ids(agent_ids)
     }
 
     for row in rows:

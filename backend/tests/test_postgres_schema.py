@@ -11,8 +11,8 @@ from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 
 import app.core.database as database
-from app.modules.agents.exports import Agent
-from app.modules.chat.exports import ChatSession
+from app.modules.agents.models import Agent
+from app.modules.chat.models import ChatSession
 
 
 @pytest.mark.database

@@ -9,15 +9,15 @@ import inspect
 import pytest
 from sqlalchemy import inspect as sa_inspect
 
-from app.modules.agents.exports import Agent
-from app.modules.knowledge.exports import (
+from app.modules.agents.models import Agent
+from app.modules.knowledge.models import (
     KbChunk,
     KbDocument,
     KnowledgeBase,
 )
-from app.modules.knowledge.exports import get_embedding_api_key
-from app.modules.knowledge.exports import KbRetrievalService
-from app.modules.knowledge.exports import KbService
+from app.modules.knowledge.services.documents import get_embedding_api_key
+from app.modules.knowledge.exports.services import KbRetrievalService
+from app.modules.knowledge.exports.services import KbService
 from app.integrations.qdrant.service import QdrantKbService
 
 def test_models_are_importable():

@@ -13,24 +13,29 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import DEFAULT_AGENT_MAX_TOKENS
 from app.core.logging import safe_error_message
 from app.integrations.llm import get_llm_service
-from app.modules.agents.exports import (
+import logging
+logger = logging.getLogger(__name__)
+from app.modules.agents.exports.services import (
     RATE_LIMITED_MODE,
     SCRIPTED_MODE,
+    AgentService,
+    agent_deleted_gone,
     agent_paused_forbidden,
     api_key_missing_bad_request,
+    away_message as business_hours_away_message,
     build_scripted_turn,
     enforce_signed_visitor_identity,
     enforce_widget_origin_whitelist,
+    failure_scripted_turn,
     get_agent_plaintext_keys,
     get_restricted_reply,
+    is_online,
     keyword_mode_enabled,
-    logger,
-    resolve_active_procedure,
     load_default_system_prompt,
+    resolve_active_procedure,
 )
-from app.modules.agents.exceptions import agent_deleted_gone
-from app.modules.agents.exports import AgentRepository
-from app.modules.auth.exports import AuthService
+
+from app.modules.auth.exports.services import AuthService
 from app.modules.chat.models import ChatMessage, ChatSession
 from app.modules.chat.models.session import AFTER_HOURS
 from app.modules.chat.repositories.message_repository import ChatMessageRepository
@@ -45,10 +50,6 @@ from app.modules.chat.services.attachments import (
     AttachmentService,
     build_attachment_block,
 )
-from app.modules.agents.business_hours import (
-    away_message as business_hours_away_message,
-    is_online,
-)
 from app.modules.chat.services.prompts.builder import (
     PAGE_CONTEXT_AFTER_HEADER,
     PAGE_CONTEXT_BEFORE_HEADER,
@@ -59,8 +60,11 @@ from app.modules.chat.services.prompts.builder import (
 from app.modules.chat.services.prompts.templates import load_chat_prompt
 from app.modules.chat.services.sessions import ChatSessionService
 from app.modules.chat.services.spam_check import screen_answered_turn
-from app.modules.knowledge.exports import KbRetrievalService, QaService
-from app.modules.webhooks.exports import enqueue_webhook
+from app.modules.knowledge.exports.services import (
+    KbRetrievalService,
+    QaService,
+)
+from app.modules.webhooks.exports.services import enqueue_webhook
 
 
 def answer_gate(session, agent=None, now=None) -> Optional[str]:
@@ -85,7 +89,7 @@ class ChatService:
         self, request: ChatRequest, http_request: Request
     ) -> Dict[str, Any]:
         """Контекст исполнения чата для blocking и streaming эндпоинтов."""
-        agent = await AgentRepository(self._db).get_by_id(request.agent_id)
+        agent = await AgentService(self._db).get_row_by_id(request.agent_id)
 
         if not agent:
             raise HTTPException(
@@ -552,8 +556,7 @@ class ChatService:
         default: str,
     ) -> Dict[str, Any]:
         """Keyword/restricted fallback при сбое или пустом ответе провайдера."""
-        from app.modules.agents.exports import failure_scripted_turn
-
+        
         return await failure_scripted_turn(agent, message, restricted_reply, default)
 
     async def handle_taken_over(

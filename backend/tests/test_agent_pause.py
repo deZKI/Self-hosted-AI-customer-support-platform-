@@ -19,7 +19,7 @@ import pytest
 from sqlalchemy import select
 
 import app.core.database as database
-from app.modules.agents.exports import Agent
+from app.modules.agents.models import Agent
 
 PAUSED_DETAIL = "Agent is paused"
 KEYLESS_DETAIL = "Agent has no LLM API key configured"
@@ -271,10 +271,7 @@ def test_stream_error_code_map_covers_pause_and_delete():
         api_key_missing_bad_request,
         widget_origin_forbidden,
     )
-    from app.modules.chat.exports import (
-        get_safe_stream_error_message,
-        get_stream_error_code,
-    )
+    from app.modules.chat.streaming import get_safe_stream_error_message, get_stream_error_code
 
     paused = agent_paused_forbidden()
     assert get_stream_error_code(paused) == "AGENT_PAUSED"
@@ -310,8 +307,8 @@ async def test_chat_guards_are_ordered_and_independent():
 
     from fastapi import HTTPException
 
-    from app.modules.chat.exports import ChatService
-    from app.modules.chat.exports import ChatRequest
+    from app.modules.chat.exports.services import ChatService
+    from app.modules.chat.schemas import ChatRequest
     request = ChatRequest(
         agent_id="agent_guard", message="Hello?", session_id=None, params={}
     )

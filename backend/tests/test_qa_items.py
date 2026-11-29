@@ -6,10 +6,10 @@ import pytest
 from sqlalchemy import select, update
 
 import app.core.database as database
-from app.modules.agents.exports import Agent
-from app.modules.chat.exports import ChatSession
-from app.modules.knowledge.exports import QaItem
-from app.modules.workspaces.exports import WorkspaceQuota
+from app.modules.agents.models import Agent
+from app.modules.chat.models import ChatSession
+from app.modules.knowledge.models import QaItem
+from app.modules.workspaces.models import WorkspaceQuota
 from tests.qa_fakes import (
     FakeQaIndex,
     RecordingEmbeddings,
@@ -24,8 +24,8 @@ KB_CONTRADICTION = "本店每天只营业 4 小时，且不接受任何退款。
 
 async def _prepare(agent_id: str, message: str, session_id: str | None = None):
     """Assemble the real prompt chat would send for one visitor message."""
-    from app.modules.chat.exports import ChatService
-    from app.modules.chat.exports import ChatRequest
+    from app.modules.chat.exports.services import ChatService
+    from app.modules.chat.schemas import ChatRequest
     request = ChatRequest(
         agent_id=agent_id, message=message, session_id=session_id, params={}
     )
@@ -180,7 +180,7 @@ async def test_answer_only_edit_skips_reembedding(
     async with database.AsyncSessionLocal() as session:
         item = await session.get(QaItem, qa_id)
         assert item is not None
-        from app.modules.knowledge.exports import qa_embedding_hash
+        from app.modules.knowledge.services.qa import qa_embedding_hash
 
         assert item.embedding_hash == qa_embedding_hash(QUESTION)
 
@@ -206,7 +206,7 @@ async def test_sync_item_skips_embed_when_hash_unchanged(
     default_agent_id, bound_kb_id, fake_qa_index, recording_embeddings
 ):
     """Проверка 10 на service seam: 2 sync, 1 embedding."""
-    from app.modules.knowledge.exports import QaService
+    from app.modules.knowledge.exports.services import QaService
 
     async with database.AsyncSessionLocal() as session:
         item = QaItem(
@@ -311,7 +311,7 @@ async def test_qa_items_are_not_visible_from_another_workspace(
     client, bound_kb_id, fake_qa_index, recording_embeddings
 ):
     """KB-route: workspace от caller — иначе 404."""
-    from app.modules.workspaces.exports import Workspace
+    from app.modules.workspaces.models import Workspace
 
     created = await client.post(
         f"/api/v1/knowledge-bases/{bound_kb_id}/qa-items",
@@ -323,7 +323,7 @@ async def test_qa_items_are_not_visible_from_another_workspace(
         other = Workspace(name="Other", owner_email="other@example.com")
         session.add(other)
         await session.commit()
-        from app.modules.knowledge.exports import KnowledgeBase
+        from app.modules.knowledge.models import KnowledgeBase
 
         # Move the KB into the other workspace: it disappears from this caller.
         await session.execute(
@@ -372,10 +372,7 @@ async def test_answer_context_never_mentions_qa_when_index_is_empty(
     default_agent_id, fake_qa_index, monkeypatch
 ):
     """Пустой кураторский индекс не добавляет блок."""
-    from app.modules.chat.exports import (
-        build_qa_prompt_block,
-        build_fixed_facts_block,
-    )
+    from app.modules.chat.services.prompts.builder import build_qa_prompt_block, build_fixed_facts_block
 
     assert build_qa_prompt_block([]) == ""
     assert build_fixed_facts_block("") == ""
@@ -397,7 +394,7 @@ async def test_revise_answer_creates_visible_and_effective_pair(
         await session.refresh(session_row)
         session_db_id = session_row.id
 
-        from app.modules.chat.exports import ChatMessage
+        from app.modules.chat.models import ChatMessage
 
         session.add(
             ChatMessage(
@@ -463,7 +460,7 @@ async def test_revise_answer_409_when_agent_has_no_kb(
         await session.refresh(agent)
         agent_id = agent.id
 
-        from app.modules.chat.exports import ChatMessage
+        from app.modules.chat.models import ChatMessage
 
         session_row = ChatSession(
             agent_id=agent_id, session_id="sess_unbound", status="active"
@@ -496,7 +493,7 @@ async def test_from_message_uses_preceding_user_message(
         await session.commit()
         await session.refresh(session_row)
 
-        from app.modules.chat.exports import ChatMessage
+        from app.modules.chat.models import ChatMessage
 
         session.add(
             ChatMessage(session_id=session_row.id, role="user", content=QUESTION)
@@ -537,7 +534,7 @@ async def test_from_message_rejects_short_question_with_400(
         await session.commit()
         await session.refresh(session_row)
 
-        from app.modules.chat.exports import ChatMessage
+        from app.modules.chat.models import ChatMessage
 
         session.add(ChatMessage(session_id=session_row.id, role="user", content="   "))
         await session.commit()

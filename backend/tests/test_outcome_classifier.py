@@ -10,23 +10,13 @@ import pytest
 from sqlalchemy import select, update
 
 import app.core.database as database
-from app.modules.agents.exports import Agent
-from app.modules.chat.exports import (
+from app.modules.agents.models import Agent
+from app.modules.chat.models import (
     ChatMessage,
     ChatSession,
 )
 from tests.qa_fakes import fake_qa_index  # noqa: F401 — re-exported as a fixture
-from app.modules.chat.exports import (
-    CLASSIFIABLE_STATUSES,
-    CLASSIFY_QUIET_MINUTES,
-    DEFAULT_CLASSIFIER,
-    OUTCOMES,
-    Classification,
-    SessionSnapshot,
-    classify_snapshot,
-    provider_configured,
-    requires_provider,
-)
+from app.modules.chat.services.outcome_classifier import CLASSIFIABLE_STATUSES, CLASSIFY_QUIET_MINUTES, DEFAULT_CLASSIFIER, OUTCOMES, Classification, SessionSnapshot, classify_snapshot, provider_configured, requires_provider
 
 # ------------------------------------------------------------------ вспомогательные
 
@@ -73,7 +63,7 @@ async def _session_row(session_db_id: str) -> ChatSession:
 
 def _scheduler(monkeypatch):
     """The real scheduler class, pointed at this test's database."""
-    from app.modules.chat.exports import OutcomeClassifierScheduler
+    from app.modules.chat.scheduler import OutcomeClassifierScheduler
 
     monkeypatch.setattr(
         "app.modules.chat.scheduler.AsyncSessionLocal", database.AsyncSessionLocal
@@ -378,7 +368,7 @@ async def test_classifier_failure_never_affects_live_chat(
 
 async def _install_llm_and_chunks(monkeypatch, install_llm, install_chunks) -> None:
     """A real provider reply (`test_answer_quality`'s own fakes)."""
-    from app.modules.chat.exports import DEFAULT_RESTRICTED_REPLY
+    from app.modules.chat.exports.services import DEFAULT_RESTRICTED_REPLY
 
     text = "收货后 30 天。"
     assert text != DEFAULT_RESTRICTED_REPLY
@@ -539,7 +529,7 @@ async def test_escalation_still_beats_a_visitor_close():
 
 def test_snapshot_from_rows_plumbs_closed_by():
     """The row's `closed_by` reaches the snapshot, so the classifier can see it."""
-    from app.modules.chat.exports import snapshot_from_rows
+    from app.modules.chat.services.outcome_classifier import snapshot_from_rows
 
     row = ChatSession(
         id="sess_db",
@@ -558,7 +548,7 @@ def test_snapshot_from_rows_plumbs_closed_by():
 @pytest.mark.asyncio
 async def test_a_tick_classifies_a_visitor_closed_session_as_resolved(default_agent_id):
     """End to end: the scheduler writes `resolved` on a visitor-ended session."""
-    from app.modules.chat.exports import snapshot_from_rows
+    from app.modules.chat.services.outcome_classifier import snapshot_from_rows
 
     session_db_id = await _insert_session(
         default_agent_id, "sess_visitor_ended", status="closed", closed_by="visitor"

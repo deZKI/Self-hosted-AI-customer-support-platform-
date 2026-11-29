@@ -12,7 +12,7 @@ from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.agents.entities import AgentMemberItem
-from app.modules.workspaces.exports import QuotaInfo
+from app.modules.workspaces.exports.services import QuotaInfo
 from app.modules.agents.schemas import (
     AgentCreateRequest,
     AgentMemberCreateRequest,
@@ -39,11 +39,21 @@ from app.modules.agents.prompt_templates import (
     load_default_system_prompt,
 )
 from app.modules.agents.repository import AgentRepository
-from app.modules.agents.scheduler import as_utc
 from app.modules.agents.scripted import fallback_mode
-from app.modules.auth.exports import require_super_admin
-from app.modules.auth.exports import AuthService
-from app.modules.users.exports import AdminUser
+from app.modules.auth.exports.services import require_super_admin
+from app.modules.auth.exports.services import AuthService
+from app.modules.users.exports.services import AdminPrincipal as AdminUser
+
+
+def as_utc(dt):
+    """Нормализация datetime к UTC (naive → UTC)."""
+    from datetime import timezone
+
+    if not dt:
+        return None
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
 
 
 def mask_api_key(api_key: Optional[str]) -> Optional[str]:
@@ -66,8 +76,8 @@ def build_agent_config(
     agent: Agent, *, kb_name: Optional[str] = None, kb_status: Optional[str] = None
 ) -> dict:
     """Сериализация агента; детали KB передаются снаружи."""
-    # identity — chat; ленивый импорт, чтобы не замыкать Agents↔Chat на load.
-    from app.modules.chat.services.visitors import identity_required
+    # Обратная зависимость agents→chat (см. deps.enforce_signed_visitor_identity).
+    from app.modules.chat.exports.services import identity_required
 
     api_key = get_agent_plaintext_keys(agent)
     deleted_at = getattr(agent, "deleted_at", None)
@@ -148,31 +158,26 @@ def build_agent_config(
 
 async def build_agent_config_with_stats(agent: Agent, db: AsyncSession) -> dict:
     """Payload агента, живые счётчики, имя/статус привязанной KB."""
-    from app.modules.knowledge.exports import (
-        DocumentRepository,
-        KnowledgeRepository,
-        UrlRepository,
-    )
+    from app.modules.chat.exports.services import ChatSessionService
+    from app.modules.knowledge.exports.services import KbService
 
-    repo = AgentRepository(db)
     kb_name = None
     kb_status = None
     url_count = 0
     file_count = 0
     if getattr(agent, "kb_id", None):
-        kb_meta = await KnowledgeRepository(db).get_name_status(agent.kb_id)
-        if kb_meta:
-            kb_name, kb_status = kb_meta
-        url_count = await UrlRepository(db).count_by_kb(agent.kb_id)
-        file_count = await DocumentRepository(db).count_files(agent.kb_id)
+        meta = await KbService(db).get_name_status_counts(str(agent.kb_id))
+        if meta:
+            kb_name, kb_status, url_count, file_count = meta
 
     config = build_agent_config(agent, kb_name=kb_name, kb_status=kb_status)
+    sessions = ChatSessionService(db)
     config.update(
         {
             "url_count": url_count,
             "file_count": file_count,
-            "active_session_count": await repo.count_active_sessions(agent.id),
-            "visitor_count": await repo.count_visitors(agent.id),
+            "active_session_count": await sessions.count_active_for_agent(agent.id),
+            "visitor_count": await sessions.count_visitors_for_agent(agent.id),
         }
     )
     return config
@@ -466,9 +471,9 @@ class AgentService:
         kb_payload = None
         kb = None
         if agent.kb_id:
-            from app.modules.knowledge.exports import KnowledgeRepository
+            from app.modules.knowledge.exports.services import KbService
 
-            kb = await KnowledgeRepository(self._session).get_by_id(agent.kb_id)
+            kb = await KbService(self._session).get_by_id(str(agent.kb_id))
         if kb is not None:
             kb_payload = {
                 "id": kb.id,
@@ -539,3 +544,48 @@ class AgentService:
 
     def agent_config(self, agent: Agent) -> dict:
         return build_agent_config(agent)
+
+    async def delete_memberships_for_admin(self, admin_user_id: int) -> None:
+        """Снять все AgentMember для админа (сценарий удаления пользователя)."""
+        await self._repo.delete_all_memberships_for_admin(admin_user_id)
+
+    async def get_row_by_id(self, agent_id: str):
+        """ORM-строка для сценариев в общей транзакции (webhooks enqueue)."""
+        return await self._repo.get_by_id(agent_id)
+
+    async def list_rows_by_ids(self, agent_ids):
+        """ORM-строки агентов для доставки webhooks в общей транзакции."""
+        return await self._repo.list_by_ids(list(agent_ids))
+
+    async def list_all(self):
+        return await self._repo.list_all()
+
+    async def list_with_auto_fetch(self):
+        return await self._repo.list_with_auto_fetch()
+
+    async def find_bound_meta(self, kb_id: str):
+        return await self._repo.find_bound_meta(kb_id)
+
+    async def find_binding_id(self, kb_id: str):
+        return await self._repo.find_binding_id(kb_id)
+
+    async def unbind_all_from_kb(self, kb_id: str) -> int:
+        return await self._repo.unbind_all_from_kb(kb_id)
+
+    async def map_bound_by_kb(self, kb_ids):
+        return await self._repo.map_bound_by_kb(kb_ids)
+
+    async def list_ids_in_workspace(self, workspace_id: int):
+        return await self._repo.list_active_ids_in_workspace(workspace_id)
+
+    async def list_member_agent_ids(self, admin_user_id: int):
+        return await self._repo.list_member_agent_ids(admin_user_id)
+
+    async def refresh(self, agent: Agent) -> None:
+        await self._repo.refresh(agent)
+
+    async def clear_stale_bindings(self, kb_id: str, keep_agent_id: str) -> None:
+        await self._repo.clear_stale_bindings(kb_id, keep_agent_id)
+
+    async def find_other_live_binding(self, kb_id: str, exclude_agent_id: str):
+        return await self._repo.find_other_live_binding(kb_id, exclude_agent_id)

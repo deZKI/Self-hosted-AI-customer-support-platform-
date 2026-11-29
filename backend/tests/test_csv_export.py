@@ -11,14 +11,14 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 import app.core.database as database
-from app.modules.agents.exports import Agent
-from app.modules.chat.exports import (
+from app.modules.agents.models import Agent
+from app.modules.chat.models import (
     ChatMessage,
     ChatSession,
 )
-from app.modules.leads.exports import Lead
-from app.modules.workspaces.exports import Workspace
-from app.modules.analytics.exports import (
+from app.modules.leads.models import Lead
+from app.modules.workspaces.models import Workspace
+from app.modules.analytics.service import (
     CSV_COLUMNS,
     UTF8_BOM,
     build_csv,

@@ -27,7 +27,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Awaitable, Callable, Optional, Sequence
 
-from app.modules.agents.exports import Agent
+from typing import Any
+Agent = Any
 from app.modules.chat.models import ChatMessage, ChatSession
 from app.modules.chat.services.answer_quality import normalize_text
 

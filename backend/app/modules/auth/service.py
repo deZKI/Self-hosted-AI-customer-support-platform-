@@ -6,11 +6,9 @@ from passlib.context import CryptContext
 from sqlalchemy.ext.asyncio import AsyncSession
 import logging
 
-from app.modules.agents.exports import AgentRepository
-from app.modules.users.exports import AdminUser
-from app.modules.users.exports import UserRepository
-from app.modules.workspaces.exports import Workspace
-from app.modules.workspaces.exports import WorkspaceRepository
+from app.modules.users.exports.services import UserService
+from app.modules.users.models import AdminUser
+from app.modules.workspaces.exports.services import WorkspaceInfo, WorkspaceService
 from app.core.config import settings
 
 logger = logging.getLogger(__name__)
@@ -48,8 +46,8 @@ class AdminDeactivatedError(AuthError):
 class AuthService:
     def __init__(self, db: AsyncSession):
         self.db = db
-        self.users = UserRepository(db)
-        self.workspaces = WorkspaceRepository(db)
+        self.users = UserService(db)
+        self.workspaces = WorkspaceService(db)
 
     @staticmethod
     def verify_password(plain_password: str, hashed_password: str) -> bool:
@@ -85,7 +83,7 @@ class AuthService:
     async def authenticate_admin(
         self, email: str, password: str
     ) -> AdminUser:
-        admin = await self.users.get_by_email(email)
+        admin = await self.users.get_row_by_email(email)
 
         if not admin:
             raise AdminNotFoundError("No account found with this email")
@@ -115,7 +113,7 @@ class AuthService:
         except JWTError:
             raise TokenInvalidError("Invalid token")
 
-        admin = await self.users.get_by_id(int(admin_id))
+        admin = await self.users.get_row_by_id(int(admin_id))
 
         if admin is None:
             raise AdminNotFoundError("Admin user not found")
@@ -140,20 +138,20 @@ class AuthService:
             is_active=True,
             workspace_id=workspace_id,
         )
-        self.users.add(admin)
+        self.users.add_row(admin)
         await self.db.commit()
-        await self.users.refresh(admin)
+        await self.users.refresh_row(admin)
         return admin
 
     async def count_admins(self) -> int:
         return await self.users.count_all()
 
     async def get_by_email(self, email: str) -> Optional[AdminUser]:
-        return await self.users.get_by_email(email)
+        return await self.users.get_row_by_email(email)
 
     async def bootstrap_workspace(
         self, *, owner_email: str, name: str = "Default Workspace"
-    ) -> Workspace:
+    ) -> WorkspaceInfo:
         """Создать default workspace+quota (flush); commit — у вызывающего сценария."""
         return await self.workspaces.create_with_default_quota(
             name=name, owner_email=owner_email
@@ -162,21 +160,25 @@ class AuthService:
     async def list_workspace_admins(
         self, workspace_id: int
     ) -> Sequence[AdminUser]:
-        return await self.users.list_by_workspace(workspace_id)
+        # ORM-строки нужны auth.router для мутаций в той же сессии.
+        return await self.users.list_rows_by_workspace(workspace_id)
 
     async def get_admin_in_workspace(
         self, admin_id: int, workspace_id: int
     ) -> Optional[AdminUser]:
-        return await self.users.get_in_workspace(admin_id, workspace_id)
+        return await self.users.get_row_in_workspace(admin_id, workspace_id)
 
     async def clear_agent_memberships(self, admin_user_id: int) -> None:
-        await AgentRepository(self.db).delete_all_memberships_for_admin(admin_user_id)
+        # Публичный AgentService.delete_memberships_for_admin — без прямого repo.
+        from app.modules.agents.exports.services import AgentService
+
+        await AgentService(self.db).delete_memberships_for_admin(admin_user_id)
 
     async def delete_admin(self, admin: AdminUser) -> None:
-        await self.users.delete(admin)
+        await self.users.delete_row(admin)
         await self.db.commit()
 
     async def save_admin(self, admin: AdminUser) -> AdminUser:
         await self.db.commit()
-        await self.users.refresh(admin)
+        await self.users.refresh_row(admin)
         return admin

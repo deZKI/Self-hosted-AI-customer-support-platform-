@@ -13,7 +13,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 import app.core.database as database
 from app.modules.agents.models import Agent
-from app.modules.knowledge.exports import KeywordHit, QaService, match_for_kb
+from app.modules.knowledge.exports.services import (
+    KeywordHit,
+    QaService,
+    match_for_kb,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -24,6 +28,11 @@ FALLBACK_MODES = Agent._FALLBACK_MODES
 SCRIPTED_MODE = "scripted"
 SCRIPTED_MATCHED_BY = "keyword"
 RATE_LIMITED_MODE = "rate_limited"
+
+# Совпадает с chat.answer_quality.DEFAULT_RESTRICTED_REPLY (без импорта chat на load).
+_DEFAULT_RESTRICTED_REPLY = (
+    "Извините, сервис временно недоступен. Попробуйте позже."
+)
 
 
 def get_restricted_reply(
@@ -87,9 +96,6 @@ async def build_scripted_turn(
     force: bool = False,
 ) -> Dict[str, Any]:
     """Payload scripted-хода: hit пары или ``restricted_reply`` при промахе."""
-    # Константа ответа — в chat; ленивый импорт, чтобы не замыкать Agents↔Chat на load.
-    from app.modules.chat.services.answer_quality import DEFAULT_RESTRICTED_REPLY
-
     hit = await scripted_answer(agent, message, db, force=force)
     if hit is not None:
         return {
@@ -102,7 +108,7 @@ async def build_scripted_turn(
     return {
         "qa_id": None,
         "reply": get_restricted_reply(
-            getattr(agent, "restricted_reply", None), DEFAULT_RESTRICTED_REPLY
+            getattr(agent, "restricted_reply", None), _DEFAULT_RESTRICTED_REPLY
         ),
         "score": None,
         "matched": [],
@@ -137,8 +143,3 @@ async def failure_scripted_turn(
         "score": None,
     }
 
-
-# Совместимые имена для exports (прежний публичный контракт тестов/роутера).
-_build_scripted_turn = build_scripted_turn
-_failure_scripted_turn = failure_scripted_turn
-_scripted_answer = scripted_answer

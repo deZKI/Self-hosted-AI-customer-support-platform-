@@ -6,7 +6,7 @@ from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator
 
-from app.modules.agents.exports import AgentConfig
+from app.modules.agents.exports.services import AgentConfig
 from app.modules.knowledge.entities import (
     FileItem,
     KbDetail,

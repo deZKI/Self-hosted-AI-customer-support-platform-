@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
-from app.modules.auth.exports import require_chat_operator
+from app.modules.auth.exports.services import require_chat_operator
 from app.modules.chat.deps import require_workspace
 from app.modules.chat.entities import MacroPayload
 from app.modules.chat.schemas import (
@@ -15,7 +15,7 @@ from app.modules.chat.schemas import (
     MacroUpdateRequest,
 )
 from app.modules.chat.services.macros import MacroService
-from app.modules.users.exports import AdminUser
+from app.modules.users.exports.services import AdminPrincipal as AdminUser
 
 router = APIRouter(prefix="/api/v1", tags=["macros"])
 

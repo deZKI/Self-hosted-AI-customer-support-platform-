@@ -18,7 +18,7 @@ from app.modules.agents.exceptions import (
 )
 from app.modules.agents.models import Agent
 from app.modules.agents.repository import AgentRepository
-from app.modules.users.exports import AdminUser
+from app.modules.users.exports.services import AdminPrincipal as AdminUser
 
 logger = logging.getLogger(__name__)
 
@@ -86,8 +86,9 @@ def enforce_widget_origin_whitelist(
 
 def enforce_signed_visitor_identity(agent: Agent, visitor_id: Optional[str]) -> None:
     """#46 — отклонить identity, не сходящуюся с HMAC agent."""
-    # Ленивый импорт: visitors в chat; не замыкаем Agents↔Chat на load модуля.
-    from app.modules.chat.services.visitors import verify_visitor_identity
+    # Обратная зависимость agents→chat: только в runtime. На load модуля
+    # chat.exports тянет agents.exports — module-level импорт дал бы цикл.
+    from app.modules.chat.exports.services import verify_visitor_identity
 
     if verify_visitor_identity(agent, visitor_id):
         return

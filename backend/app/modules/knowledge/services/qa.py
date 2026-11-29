@@ -189,9 +189,9 @@ class QaService:
 
         `max_qa_items` — лимит пар, считается по строкам, не по колонке-счётчику.
         """
-        from app.modules.workspaces.exports import WorkspaceRepository
+        from app.modules.workspaces.exports.services import WorkspaceService
 
-        quota = await WorkspaceRepository(db).get_quota(workspace_id)
+        quota = await WorkspaceService(db).get_quota_row(workspace_id)
         if not quota or quota.max_qa_items is None:
             return False
         used = await QaRepository(db).count_items_in_workspace(workspace_id)
@@ -208,7 +208,10 @@ class QaService:
 
     def validate_keywords(self, keywords: Optional[list[str]]) -> list[str]:
         """Нормализация, отказ, dedupe — write-time половина контракта #60."""
-        from app.modules.knowledge.exports import MIN_KEYWORD_LENGTH, normalize
+        from app.modules.knowledge.services.keyword_match import (
+            MIN_KEYWORD_LENGTH,
+            normalize,
+        )
 
         if not keywords:
             return []

@@ -6,7 +6,7 @@ import pytest
 from sqlalchemy import select
 
 import app.core.database as database
-from app.modules.knowledge.exports import QaItem
+from app.modules.knowledge.models import QaItem
 from app.integrations.embeddings.document_parser import DocumentParser
 # `fake_qa_index` is the #39 in-memory Qdrant stand-in; importing it here
 # registers the fixture (it lives beside the tests, not in conftest).
@@ -233,20 +233,21 @@ async def test_create_helper_carries_keywords_on_the_correction_branch(
     revise-answer, not from `POST /qa-items` (which 409s), so it is exercised at
     the helper it lives in.
     """
-    from app.modules.knowledge.exports import _create_qa_item
-    from app.modules.knowledge.exports import KnowledgeBase
+    from app.modules.knowledge.exports.services import QaService
+    from app.modules.knowledge.models import KnowledgeBase
 
     async with database.AsyncSessionLocal() as session:
         kb_row = await session.get(KnowledgeBase, bound_kb_id)
         assert kb_row is not None
+        qa = QaService()
 
-        first, replaced_first = await _create_qa_item(
+        first, replaced_first = await qa.create_or_replace_item(
             session, kb_row, question=QUESTION, answer=ANSWER, keywords=["退款"]
         )
         assert replaced_first is False
         assert first.keywords == ["退款"]
 
-        second, replaced = await _create_qa_item(
+        second, replaced = await qa.create_or_replace_item(
             session,
             kb_row,
             question=QUESTION,
@@ -260,7 +261,7 @@ async def test_create_helper_carries_keywords_on_the_correction_branch(
         )
 
         # `keywords=None` (the transcript write-back routes) leaves them alone.
-        third, _ = await _create_qa_item(
+        third, _ = await qa.create_or_replace_item(
             session, kb_row, question=QUESTION, answer="退款窗口 7 天。"
         )
         assert third.keywords == ["退货"]

@@ -7,12 +7,12 @@ from sqlalchemy import select
 
 import app.core.database as database
 from app.core.encryption import encrypt_api_key
-from app.modules.agents.exports import Agent
-from app.modules.chat.exports import (
+from app.modules.agents.models import Agent
+from app.modules.chat.models import (
     ChatMessage,
     ChatSession,
 )
-from app.modules.chat.exports import spam_check
+import app.modules.chat.services.spam_check as spam_check
 
 BENIGN = "请问你们的退款窗口是多长时间呢？"
 SPAM = (

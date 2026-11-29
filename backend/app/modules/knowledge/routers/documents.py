@@ -7,14 +7,18 @@ from typing import Literal
 from fastapi import APIRouter, Depends, File, Request, UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.modules.auth.exports import (
+from app.modules.auth.exports.services import (
+
     get_current_admin,
+
     require_admin_or_super_admin,
+
     require_super_admin,
+
 )
 from app.modules.knowledge.schemas import FileListResponse, FileUploadResponse
 from app.core.database import get_db
-from app.modules.users.exports import AdminUser
+from app.modules.users.exports.services import AdminPrincipal as AdminUser
 from app.modules.knowledge.deps import load_kb_in_workspace
 from app.modules.knowledge.services import sources as sources_service
 

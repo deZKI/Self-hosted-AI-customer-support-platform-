@@ -11,11 +11,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import AsyncSessionLocal
 from app.modules.agents.models import Agent
 from app.modules.agents.repository import AgentRepository
-from app.modules.chat.exports import (
-    ChatMessageRepository,
-    ChatSessionRepository,
-)
-from app.modules.workspaces.exports import WorkspaceRepository
+from app.modules.chat.exports.services import ChatSessionService
+from app.modules.workspaces.exports.services import WorkspaceService
 
 logger = logging.getLogger(__name__)
 
@@ -67,15 +64,10 @@ class AgentPurgeScheduler:
             await db.commit()
 
     async def _purge_agent(self, db: AsyncSession, agent: Agent):
-        sessions = ChatSessionRepository(db)
-        messages = ChatMessageRepository(db)
+        await ChatSessionService(db).purge_agent_transcripts(agent.id)
         agents = AgentRepository(db)
-        workspaces = WorkspaceRepository(db)
+        workspaces = WorkspaceService(db)
 
-        ids = await sessions.list_ids_for_agent(agent.id)
-        if ids:
-            await messages.delete_for_sessions(ids)
-        await sessions.delete_for_agent(agent.id)
         # URL и документы — у KB, она переживает агента.
         await agents.delete_members_for_agent(agent.id)
         workspace_id = agent.workspace_id

@@ -167,7 +167,7 @@ class TestSystemRobustness:
         """Параллельные запросы с одним session_id."""
         import app.core.database as database
         from sqlalchemy import func, select
-        from app.modules.chat.exports import (
+        from app.modules.chat.models import (
             ChatMessage,
             ChatSession,
         )

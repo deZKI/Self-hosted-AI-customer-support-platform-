@@ -10,8 +10,13 @@ from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+import logging
+
 from app.middleware import get_request_client_ip
-from app.modules.agents.exports import Agent, AgentRepository, logger, require_agent_for_admin
+from app.modules.agents.exports.services import AgentService, require_agent_for_admin
+
+logger = logging.getLogger(__name__)
+Agent = Any  # duck-typed agent from AgentService
 from app.modules.chat.entities import SessionListItem
 from app.modules.chat.models import ChatMessage, ChatSession
 from app.modules.chat.repositories.message_repository import ChatMessageRepository
@@ -19,9 +24,12 @@ from app.modules.chat.repositories.session_repository import ChatSessionReposito
 from app.modules.chat.schemas import ChatRequest, SessionListResponse
 from app.modules.chat.services.answer_quality import LOW_CONFIDENCE_THRESHOLD
 from app.modules.chat.models.session import session_mode
-from app.modules.leads.exports import SOURCE_PRECHAT, LeadService
-from app.modules.users.exports import AdminUser
-from app.modules.webhooks.exports import enqueue_webhook
+from app.modules.leads.exports.services import (
+    SOURCE_PRECHAT,
+    LeadService,
+)
+from app.modules.users.exports.services import AdminPrincipal as AdminUser
+from app.modules.webhooks.exports.services import enqueue_webhook
 
 # Грубый map timezone → страна для visitor_country в admin list.
 # Потребитель: SessionListItem.visitor_country; удалять нельзя без замены поля.
@@ -50,7 +58,7 @@ class ChatSessionService:
         self._db = db
         self._repo = ChatSessionRepository(db)
         self._messages = ChatMessageRepository(db)
-        self._agents = AgentRepository(db)
+        self._agents = AgentService(db)
 
     async def get_or_create(
         self,
@@ -169,6 +177,34 @@ class ChatSessionService:
             "updated_at": session.updated_at.isoformat() if session.updated_at else None,
         }
 
+    async def count_active_for_agent(self, agent_id: str) -> int:
+        return await self._repo.count_active_for_agent(agent_id)
+
+    async def count_visitors_for_agent(self, agent_id: str) -> int:
+        return await self._repo.count_visitors_for_agent(agent_id)
+
+    async def purge_agent_transcripts(self, agent_id: str) -> None:
+        """Удалить сессии и сообщения агента (purge soft-delete)."""
+        ids = await self._repo.list_ids_for_agent(agent_id)
+        if ids:
+            await self._messages.delete_for_sessions(ids)
+        await self._repo.delete_for_agent(agent_id)
+
+    async def get_message(self, message_id: int):
+        return await self._messages.get_by_id(message_id)
+
+    async def last_user_message(self, session_db_id: str):
+        return await self._messages.last_user_message(session_db_id)
+
+    async def preceding_user_message(self, session_db_id: str, message_id: int):
+        return await self._messages.preceding_user_message(session_db_id, message_id)
+
+    async def list_unanswered(self, **kwargs):
+        return await self._messages.list_unanswered(**kwargs)
+
+    async def get_session_row(self, session_pk: str):
+        return await self._repo.get_by_id(session_pk)
+
     async def visible_agent_ids(self, current_user: AdminUser) -> List[str]:
         """Агенты в scope оператора (workspace или membership)."""
         if current_user.role == "super_admin":
@@ -204,7 +240,7 @@ class ChatSessionService:
             raise HTTPException(status_code=404, detail="Visitor not found")
 
         email = None
-        for candidate in await self._agents.list_by_ids(agent_ids):
+        for candidate in await self._agents.list_rows_by_ids(agent_ids):
             email = verified_identity_email(candidate, visitor_key)
             if email:
                 break

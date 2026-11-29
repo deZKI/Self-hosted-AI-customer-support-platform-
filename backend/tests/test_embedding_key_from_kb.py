@@ -12,16 +12,16 @@ from sqlalchemy import select
 
 import app.core.database as database
 from app.core.encryption import encrypt_api_key
-from app.modules.agents.exports import Agent
-from app.modules.knowledge.exports import (
+from app.modules.agents.models import Agent
+from app.modules.knowledge.models import (
     KbDocument,
     KnowledgeBase,
 )
-from app.modules.workspaces.exports import (
+from app.modules.workspaces.models import (
     Workspace,
     WorkspaceQuota,
 )
-from app.modules.knowledge.exports import (
+from app.modules.knowledge.services.documents import (
     KbDocumentProcessor,
     get_embedding_api_key,
 )
@@ -194,7 +194,7 @@ async def test_retrieve_passes_the_kb_key_to_embed_texts(
     setup_test_db, tmp_path, monkeypatch
 ):
     """Retrieval тоже берёт ключ query-embedding из KB."""
-    from app.modules.knowledge.exports import KbRetrievalService
+    from app.modules.knowledge.exports.services import KbRetrievalService
 
     agent_id, kb_id, _ = await _seed_custom_provider_agent_and_kb(tmp_path)
 

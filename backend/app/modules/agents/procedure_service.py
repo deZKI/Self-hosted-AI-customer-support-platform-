@@ -17,7 +17,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.agents.models import Agent, Procedure
 from app.modules.agents.repository import AgentRepository
-from app.modules.chat.exports import ChatSession
+from typing import Any
+ChatSession = Any  # сессия duck-typed; без ORM chat
 
 logger = logging.getLogger(__name__)
 
@@ -82,7 +83,8 @@ async def select_procedure(db: AsyncSession, agent_id: str) -> Procedure | None:
 
 def build_procedure_block(procedure: Procedure, step_index: int) -> str:
     """Нумерованные шаги и правило одного шага за ход."""
-    from app.modules.chat.exports import load_chat_prompt
+    # Обратная зависимость agents→chat: template loader живёт в chat.
+    from app.modules.chat.exports.services import load_chat_prompt
 
     steps = _normalise_steps(procedure.steps)
     # Шаблон — инструкция; тексты шагов добавляются как данные.

@@ -14,11 +14,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response,
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.common import parse_iso_datetime
-from app.modules.auth.exports import require_chat_operator
-from app.modules.agents.exports import require_agent_for_admin
-from app.modules.agents.exports import AgentRepository
+from app.modules.auth.exports.services import require_chat_operator
+from app.modules.agents.exports.services import require_agent_for_admin
+from app.modules.agents.exports.services import AgentService
 from app.core.database import get_db
-from app.modules.users.exports import AdminUser
+from app.modules.users.exports.services import AdminPrincipal as AdminUser
 from app.modules.analytics import service as analytics_service
 from app.modules.analytics.queries import AnalyticsQueries
 from app.modules.analytics.service import (
@@ -61,7 +61,7 @@ async def _visible_agent_ids(
     if agent_id:
         await require_agent_for_admin(db, agent_id, current_user)
         return [agent_id]
-    repo = AgentRepository(db)
+    repo = AgentService(db)
     if current_user.role == "super_admin":
         if not current_user.workspace_id:
             raise HTTPException(
@@ -69,7 +69,7 @@ async def _visible_agent_ids(
                 detail="Current admin has no workspace assigned",
             )
         return list(
-            await repo.list_active_ids_in_workspace(current_user.workspace_id)
+            await repo.list_ids_in_workspace(current_user.workspace_id)
         )
     return list(await repo.list_member_agent_ids(current_user.id))
 

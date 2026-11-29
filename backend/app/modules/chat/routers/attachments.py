@@ -22,10 +22,9 @@ from fastapi import (
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
-from app.modules.agents.exports import (
-    Agent,
-    AgentRepository,
-    agent_paused_forbidden,
+from app.modules.agents.exports.services import AgentService
+from app.modules.agents.exports.services import agent_paused_forbidden
+from app.modules.agents.exports.services import (
     enforce_signed_visitor_identity,
     enforce_widget_origin_whitelist,
 )
@@ -65,7 +64,7 @@ SESSION_NOT_FOUND_DETAIL = "Session not found"
 
 async def _load_live_agent(db: AsyncSession, agent_id: str) -> Agent:
     """Агент существует, не удалён и активен — как у соседних маршрутов."""
-    agent = await AgentRepository(db).get_by_id(agent_id)
+    agent = await AgentService(db).get_row_by_id(agent_id)
     if not agent or agent.is_deleted:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Agent not found"
@@ -188,7 +187,7 @@ async def get_chat_attachment(
             status_code=status.HTTP_404_NOT_FOUND, detail="Attachment not found"
         )
 
-    agent = await AgentRepository(db).get_by_id(session.agent_id)
+    agent = await AgentService(db).get_row_by_id(session.agent_id)
     if agent is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Attachment not found"
